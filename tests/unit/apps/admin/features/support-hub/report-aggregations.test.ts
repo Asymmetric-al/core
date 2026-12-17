@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   buildReportSeries,
@@ -27,40 +27,6 @@ afterAll(() => {
   } else {
     process.env.TZ = ORIGINAL_TZ;
   }
-});
-
-it("includes the first-response sample count", () => {
-  const series = buildReportSeries(buildRequest({ slice: "first-response" }), {
-    conversations: [
-      buildConversation({ firstRespondedAt: "2026-04-15T12:05:00.000Z" }),
-    ],
-    messages: [],
-    labels: [],
-  });
-
-  expect(
-    series.buckets.find((bucket) => bucket.key === "responded")?.value,
-  ).toBe(1);
-});
-
-it("counts everyone waiting now, not only conversations started in the range", () => {
-  const series = buildReportSeries(
-    buildRequest({ slice: "customer-waiting" }),
-    {
-      conversations: [
-        buildConversation({ createdAt: "2026-01-01T00:00:00.000Z" }),
-      ],
-      messages: [],
-      labels: [],
-      businessHours: null,
-      now: NOW,
-    },
-  );
-
-  expect(
-    series.buckets.find((bucket) => bucket.key === "conversations-waiting")
-      ?.value,
-  ).toBe(1);
 });
 
 function buildConversation(
@@ -143,6 +109,40 @@ function buildRequest(
     ...overrides,
   };
 }
+
+test("includes the first-response sample count", () => {
+  const series = buildReportSeries(buildRequest({ slice: "first-response" }), {
+    conversations: [
+      buildConversation({ firstRespondedAt: "2026-04-15T12:05:00.000Z" }),
+    ],
+    messages: [],
+    labels: [],
+  });
+
+  expect(
+    series.buckets.find((bucket) => bucket.key === "responded")?.value,
+  ).toBe(1);
+});
+
+test("counts everyone waiting now, not only conversations started in the range", () => {
+  const series = buildReportSeries(
+    buildRequest({ slice: "customer-waiting" }),
+    {
+      conversations: [
+        buildConversation({ createdAt: "2026-01-01T00:00:00.000Z" }),
+      ],
+      messages: [],
+      labels: [],
+      businessHours: null,
+      now: NOW,
+    },
+  );
+
+  expect(
+    series.buckets.find((bucket) => bucket.key === "conversations-waiting")
+      ?.value,
+  ).toBe(1);
+});
 
 describe("filterConversationsByScope", () => {
   it("returns rows unchanged when scope is 'all'", () => {

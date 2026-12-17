@@ -16,44 +16,54 @@ const ORIGIN = "https://admin.example.org";
 const MESSAGE = "Web Studio only accepts changes made from Web Studio itself.";
 const OVERRIDE_LOCK_MESSAGE = OVERRIDE_LOCK_WRITE_MESSAGE;
 
-type Handler = (request: Request, args: unknown) => Promise<Response>;
+type Handler = (
+  request: Request,
+  args: { params: Promise<{ slug: string[] }> },
+) => Promise<Response>;
 
-let rest: Record<string, Handler>;
+const methods: ("PATCH" | "PUT" | "DELETE" | "POST")[] = [
+  "PATCH",
+  "PUT",
+  "DELETE",
+  "POST",
+];
+
+let rest: Record<(typeof methods)[number], Handler>;
 
 beforeAll(async () => {
   vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
   vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
   vi.stubEnv("RESEND_API_KEY", undefined);
   rest =
-    (await import("../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route")) as never;
+    await import("../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route");
 }, 60_000);
 
 afterAll(() => vi.unstubAllEnvs());
 
 async function expectRefused(response: Response, message = MESSAGE) {
-  expect(response.status).toBe(403);
   expect(response.headers.get("content-type")).toContain("application/json");
   expect(response.headers.get("cache-control")).toBe("no-store");
   await expect(response.json()).resolves.toEqual({ errors: [{ message }] });
 }
 
 describe("Payload's REST route module under /web-studio/api after WP6 part 2a retires GraphQL and refuses overrideLock", () => {
-  it.each(["PATCH", "PUT", "DELETE", "POST"])(
+  it.each(methods)(
     "REST %s from another origin gets 403 and the JSON message",
     async (method) => {
-      await expectRefused(
-        await rest[method]!(
-          new Request(`${ORIGIN}/web-studio/api/pages/7`, {
-            method,
-            headers: { origin: "https://evil.example" },
-          }),
-          { params: Promise.resolve({ slug: ["pages", "7"] }) },
-        ),
+      const response = await rest[method](
+        new Request(`${ORIGIN}/web-studio/api/pages/7`, {
+          method,
+          headers: { origin: "https://evil.example" },
+        }),
+        { params: Promise.resolve({ slug: ["pages", "7"] }) },
       );
+
+      expect(response.status).toBe(403);
+      await expectRefused(response);
     },
   );
 
-  it.each(["PATCH", "PUT", "DELETE", "POST"])(
+  it.each(methods)(
     "same-origin REST %s carrying overrideLock gets 403 before Payload runs",
     async (method) => {
       for (const query of [
@@ -67,16 +77,16 @@ describe("Payload's REST route module under /web-studio/api after WP6 part 2a re
         "?%5BoverrideLock%5D=true",
         "?%5BoverrideLock]=true",
       ]) {
-        await expectRefused(
-          await rest[method]!(
-            new Request(`${ORIGIN}/web-studio/api/pages/7${query}`, {
-              method,
-              headers: { origin: ORIGIN },
-            }),
-            { params: Promise.resolve({ slug: ["pages", "7"] }) },
-          ),
-          OVERRIDE_LOCK_MESSAGE,
+        const response = await rest[method](
+          new Request(`${ORIGIN}/web-studio/api/pages/7${query}`, {
+            method,
+            headers: { origin: ORIGIN },
+          }),
+          { params: Promise.resolve({ slug: ["pages", "7"] }) },
         );
+
+        expect(response.status).toBe(403);
+        await expectRefused(response, OVERRIDE_LOCK_MESSAGE);
       }
     },
   );

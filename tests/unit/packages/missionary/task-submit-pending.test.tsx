@@ -1,5 +1,6 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { serveWorkspace } from "../../apps/missionary/layout-shell";
 import {
   act,
   cleanup,
@@ -8,7 +9,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
 import type { Task } from "../../../../packages/missionary/types";
 
@@ -21,17 +22,39 @@ import type { Task } from "../../../../packages/missionary/types";
  * table write's result before.
  */
 const mutation = vi.hoisted(() => ({
-  write: vi.fn(),
-  single: vi.fn(),
+  write:
+    vi.fn<
+      (request: {
+        method: string | undefined;
+        path: string;
+        body: unknown;
+      }) => void
+    >(),
+  single:
+    vi.fn<
+      () => Promise<
+        { data: Task; error: null } | { data: null; error: { message: string } }
+      >
+    >(),
 }));
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "missionary-1" } }),
-}));
+async function saveTask(path: string, init: RequestInit) {
+  const body: unknown = JSON.parse(await new Response(init.body).text());
+  mutation.write({ method: init.method, path, body });
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: async (path: string, init: RequestInit = {}) => {
-    if (path.startsWith("/api/missionary/donors")) {
+  const { data, error } = await mutation.single();
+
+  return error
+    ? Response.json({ error: error.message }, { status: 500 })
+    : Response.json({ task: data });
+}
+
+beforeEach(() => {
+  serveWorkspace("missionary-1", (path, init) => {
+    if (
+      path === "/api/missionary/donors?limit=100&offset=0" &&
+      (init.method ?? "GET") === "GET"
+    ) {
       return Response.json({
         donors: [{ id: "partner-1", name: "Existing partner" }],
         hasMore: false,
@@ -39,25 +62,20 @@ vi.mock("@asym/database/own-api", () => ({
       });
     }
 
-    mutation.write({
-      method: init.method,
-      path,
-      body: JSON.parse(String(init.body)),
-    });
+    if (
+      (init.method === "POST" && path === "/api/missionary/tasks") ||
+      (init.method === "PATCH" && path === "/api/missionary/tasks/task-1")
+    ) {
+      return saveTask(path, init);
+    }
 
-    const { data, error } = (await mutation.single()) as {
-      data: unknown;
-      error: { message: string } | null;
-    };
-
-    return error
-      ? Response.json({ error: error.message }, { status: 500 })
-      : Response.json({ task: data });
-  },
-}));
+    throw new Error(`Unexpected request ${init.method} ${path}`);
+  });
+});
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -73,7 +91,7 @@ const task: Task = {
   updated_at: "2026-10-03T00:00:00Z",
 };
 
-it.each([
+test.each([
   { editing: false, action: "Create Task", pending: "Creating task…" },
   { editing: true, action: "Update Task", pending: "Updating task…" },
 ])(
@@ -85,15 +103,17 @@ it.each([
         finish = resolve;
       }),
     );
-    const onSuccess = vi.fn();
-    render(
-      <TaskDialog
-        open
-        task={editing ? task : undefined}
-        onOpenChange={vi.fn()}
-        onSuccess={onSuccess}
-      />,
-    );
+    const onSuccess = vi.fn<() => void>();
+    await act(async () => {
+      render(
+        <TaskDialog
+          open
+          task={editing ? task : undefined}
+          onOpenChange={vi.fn<() => void>()}
+          onSuccess={onSuccess}
+        />,
+      );
+    });
 
     if (!editing) {
       fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
@@ -113,14 +133,19 @@ it.each([
     fireEvent.click(button);
     // The route takes the missionary from the resolved assignment, so the
     // body names the task and never the missionary.
+
+    const expectedBody: unknown = expect.objectContaining({
+      title: task.title,
+    });
+
     expect(mutation.write).toHaveBeenCalledExactlyOnceWith({
       method: editing ? "PATCH" : "POST",
       path: editing ? "/api/missionary/tasks/task-1" : "/api/missionary/tasks",
-      body: expect.objectContaining({ title: task.title }),
+      body: expectedBody,
     });
-    expect(mutation.write.mock.calls[0]![0].body).not.toHaveProperty(
-      "missionary_id",
-    );
+    const firstCall = mutation.write.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0].body).not.toHaveProperty("missionary_id");
     await act(async () => {
       finish({ data: task, error: null });
     });
@@ -130,14 +155,14 @@ it.each([
 
 /** Opens the dialog and waits for its first field to take focus. */
 async function openTaskDialog() {
-  render(<TaskDialog open onOpenChange={vi.fn()} />);
+  render(<TaskDialog open onOpenChange={vi.fn<() => void>()} />);
   const title = screen.getByRole("textbox", { name: /Title/ });
   await waitFor(() => expect(document.activeElement).toBe(title));
 
   return title;
 }
 
-it("parks focus on the form while saving, then returns it to Create Task on failure", async () => {
+test("parks focus on the form while saving, then returns it to Create Task on failure", async () => {
   let finish!: (value: { data: null; error: { message: string } }) => void;
   mutation.single.mockReturnValueOnce(
     new Promise((resolve) => {
@@ -163,7 +188,7 @@ it("parks focus on the form while saving, then returns it to Create Task on fail
   );
 });
 
-it("moves focus to the title when validation stops the save", async () => {
+test("moves focus to the title when validation stops the save", async () => {
   const title = await openTaskDialog();
   const save = screen.getByRole("button", { name: "Create Task", exact: true });
   save.focus();

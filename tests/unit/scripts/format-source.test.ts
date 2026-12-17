@@ -2,10 +2,11 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
+import { z } from "zod";
 import { formatSource } from "../../../scripts/lib/format-source.mts";
 
-it("uses only trusted options; managed content keeps its package order", async () => {
+test("uses only trusted options; managed content keeps its package order", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "managed-format-"));
 
   try {
@@ -18,12 +19,20 @@ it("uses only trusted options; managed content keeps its package order", async (
     );
     const file = path.join(root, "package.json");
     const input = '{"dependencies":{"z":"1","a":"2"},"name":"demo"}';
+
+    const manifest = z.object({
+      dependencies: z.record(z.string(), z.string()),
+    });
+
     const managed = await formatSource(file, input, "managed");
     expect(managed).toContain("\n");
-    expect(Object.keys(JSON.parse(managed).dependencies)).toEqual(["z", "a"]);
+    expect(
+      Object.keys(manifest.parse(JSON.parse(managed)).dependencies),
+    ).toEqual(["z", "a"]);
     expect(
       Object.keys(
-        JSON.parse(await formatSource(file, input, "trusted")).dependencies,
+        manifest.parse(JSON.parse(await formatSource(file, input, "trusted")))
+          .dependencies,
       ),
     ).toEqual(["a", "z"]);
     await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });

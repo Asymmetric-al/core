@@ -1,5 +1,7 @@
 // @vitest-environment node
 
+import config from "../../../../apps/admin/payload.config";
+import { BasePayload } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,8 +9,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WebStudioPageScope } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { WEB_STUDIO_SEGMENT } from "../../../../packages/auth/web-studio";
 import { DocumentScopeProvider } from "../../../../packages/database/document-scope";
-
-import type { ReactElement, ReactNode } from "react";
 
 /**
  * A client navigation inside Web Studio renders the page again but not the
@@ -48,20 +48,13 @@ vi.mock("../../../../apps/admin/src/cms/web-studio-access", () => ({
   },
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Run both Web Studio page functions in Node without a Next render pass so their gate and Payload read order can be checked.
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Provide the catch-all document pathname to the draft render outside the Next request store.
 vi.mock("next/headers", () => ({
   headers: async () =>
     new Headers({ "x-asym-pathname": "/web-studio/collections/pages/7" }),
-}));
-
-vi.mock("next/navigation", () => ({
-  notFound: () => {
-    throw new Error("NEXT_NOT_FOUND");
-  },
-  redirect: (target: string) => {
-    throw new Error(`NEXT_REDIRECT:${target}`);
-  },
 }));
 
 // The catch-all page: Payload's own admin view.
@@ -71,6 +64,7 @@ vi.mock("../../../../apps/admin/app/(payload)/web-studio/importMap", () => ({
   importMap: {},
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record the first Payload admin render after the scope check without booting the Payload admin application.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/next/dist/exports/views.js",
   () => ({
@@ -84,41 +78,39 @@ vi.mock(
 );
 
 // The draft preview: its reads, as a signed-in editor sees them.
-vi.mock("../../../../apps/admin/src/cms/get-payload", () => ({
-  getPayloadClient: async () => {
-    state.order.push("payload");
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the draft store at Payload initialization without opening Postgres while retaining the real request and authentication functions.
+vi.mock(
+  "../../../../apps/admin/node_modules/payload/dist/index.js",
+  async (original) => ({
+    ...(await original<
+      typeof import("../../../../apps/admin/node_modules/payload/dist/index.js")
+    >()),
+    getPayload: async () => {
+      state.order.push("payload");
+      const payload = new BasePayload();
+      payload.config = await config;
+      payload.authStrategies = [
+        {
+          name: "editor",
+          authenticate: async () => ({
+            user: { id: "editor", collection: payload.config.admin.user },
+          }),
+        },
+      ];
 
-    return {
-      auth: async () => ({ user: { id: "editor" } }),
-      findByID: async () => ({ id: "7", _status: "draft" }),
-    };
-  },
-}));
-
-vi.mock("../../../../apps/admin/node_modules/payload/dist/index.js", () => ({
-  createPayloadRequest: async () => ({}),
-  executeAuthStrategies: async () => ({ user: { id: "editor" } }),
-}));
-
-vi.mock("../../../../apps/admin/src/cms/preview/authenticated-preview", () => ({
-  isWebStudioPreviewCollection: () => true,
-  buildWebStudioPreviewModel: () => ({
-    id: "7",
-    title: "Draft preview title",
-    content: null,
-    layout: [],
-    summary: null,
+      return Object.assign(payload, {
+        findByID: async () => ({
+          id: "7",
+          _status: "draft",
+          title: "Draft preview title",
+          layout: [],
+          content: null,
+          summary: null,
+        }),
+      });
+    },
   }),
-  getWebStudioPreviewCollectionLabel: () => "Pages",
-}));
-
-vi.mock("../../../../packages/lib/cms/public-page-renderer", () => ({
-  renderPublicCmsPageContent: () => null,
-}));
-
-vi.mock("../../../../packages/ui/components/public/blocks", () => ({
-  renderPublicBlocks: () => [],
-}));
+);
 
 const { default: CatchAllPage } =
   await import("../../../../apps/admin/app/(payload)/web-studio/[[...segments]]/page");
@@ -153,16 +145,18 @@ describe.each([
   ],
 ])("%s", (_label, open, pathname, content) => {
   it("asks the gate on its own render, before any Payload read, and renders under its scope", async () => {
-    const page: unknown = await open();
+    const element: unknown = await open();
 
     expect(state.gate).toEqual([pathname]);
     expect(state.order[0]).toBe("gate");
-    expect(isValidElement(page)).toBe(true);
+    expect(isValidElement(element)).toBe(true);
 
-    const element = page as ReactElement<{
-      scope: unknown;
-      children: ReactNode;
-    }>;
+    if (
+      !isValidElement<Parameters<typeof WebStudioPageScope>[0]>(element) ||
+      element.type !== WebStudioPageScope
+    ) {
+      throw new TypeError("Expected the Web Studio scope component");
+    }
 
     // Web Studio's own client wrapper of DocumentScopeProvider: the segment
     // carries a function, which cannot pass from this server component
@@ -171,9 +165,14 @@ describe.each([
     expect(element.props.scope).toEqual(SCOPE_B);
 
     // Valid on Web Studio's pages only, as its document's scope is.
-    const provider = WebStudioPageScope(
-      element.props as Parameters<typeof WebStudioPageScope>[0],
-    ) as ReactElement<{ scope: unknown; segment?: unknown }>;
+    const provider = WebStudioPageScope(element.props);
+
+    if (
+      !isValidElement<Parameters<typeof DocumentScopeProvider>[0]>(provider) ||
+      provider.type !== DocumentScopeProvider
+    ) {
+      throw new TypeError("Expected the document scope provider");
+    }
 
     expect(provider.type).toBe(DocumentScopeProvider);
     expect(provider.props.scope).toEqual(SCOPE_B);

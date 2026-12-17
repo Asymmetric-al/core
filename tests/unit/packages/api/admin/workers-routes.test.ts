@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   POST_CONFIRM,
@@ -17,7 +18,7 @@ import {
   GET_UNREVIEWED_COUNT,
 } from "../../../../../packages/api/src/admin/workers/read";
 
-import type * as SessionModule from "../../../../../packages/api/src/shared/request-session-client";
+import type { JsonObject } from "@asym/database/types";
 import type * as AuthModule from "../../../../../packages/auth/context";
 import type { AuthContext } from "../../../../../packages/auth/context";
 
@@ -39,7 +40,6 @@ const OUTCOME_UNKNOWN =
 
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
-  session: vi.fn(),
   serviceKeyUsed: vi.fn(),
   captureError: vi.fn(),
   auditLog: vi.fn(),
@@ -48,19 +48,12 @@ const h = vi.hoisted(() => ({
   inviteMail: vi.fn(),
 }));
 
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: "00000000-0000-4000-9000-000000000001",
-    sessionId: "session",
-    proof: "password",
-  }),
-}));
-
 vi.mock(
   "../../../../../packages/api/src/auth/invitation-link",
   async (importActual) => ({
-    ...(await importActual<Record<string, unknown>>()),
+    ...(await importActual<
+      typeof import("../../../../../packages/api/src/auth/invitation-link")
+    >()),
     readyToInvite: h.inviteReady,
     mailInvitationLink: h.inviteMail,
   }),
@@ -105,13 +98,8 @@ vi.mock("@asym/lib/monitoring/sentry", () => ({
   captureError: h.captureError,
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof SessionModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
+const requests = vi.fn<typeof fetch>();
+let sessionRead: (url: URL, request: Request) => Promise<Response>;
 
 type Who = "admin" | "staff" | "missionary" | "donor";
 
@@ -146,10 +134,20 @@ function makeAuth(who: Who): AuthContext {
     assignmentDenial: null,
     profileId: "00000000-0000-4000-8000-000000000001",
     isAuthenticated: true,
-  } as AuthContext;
+  };
 }
 
-function row(overrides: Record<string, unknown> = {}) {
+function row(
+  overrides: {
+    assignment_id?: string;
+    display_name?: string;
+    public_alias?: string | null;
+    security_level?: string;
+    security_level_source?: string;
+    has_legal_identity?: boolean | null;
+    has_login?: boolean;
+  } = {},
+) {
   return {
     assignment_id: WORKER,
     party_id: PARTY,
@@ -165,7 +163,13 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function commandAnswer(overrides: Record<string, unknown> = {}) {
+function commandAnswer(
+  overrides: {
+    tenant_id?: string;
+    party_id?: string;
+    legal_name?: string;
+  } = {},
+) {
   return {
     tenant_id: TENANT,
     party_id: PARTY,
@@ -178,73 +182,110 @@ function commandAnswer(overrides: Record<string, unknown> = {}) {
 
 type Answer = { data?: unknown; error?: unknown; count?: number | null };
 
-interface Query {
-  order: (column: string) => Query;
-  range: (from: number, to: number) => Query;
-  then: <R>(
-    resolve: (value: {
-      data: unknown;
-      error: unknown;
-      count?: number | null;
-    }) => R,
-  ) => Promise<R>;
-}
-
 function stubSession(
-  answers: Record<string, Answer | ((page: number) => Answer)>,
+  answers: Record<string, Answer | { readPage: (page: number) => Answer }>,
   cap = Number.POSITIVE_INFINITY,
 ) {
   const orders: string[][] = [];
   const ranges: [number, number][] = [];
   let pages = 0;
 
-  const rpc = vi.fn((fn: string) => {
-    const order: string[] = [];
-    orders.push(order);
-    let range: [number, number] | null = null;
+  const rpc = vi.fn(
+    (
+      fn: string,
+      _args: JsonObject,
+      _options?: { count: string; head: boolean },
+    ) => {
+      const answer = answers[fn];
 
-    const query: Query = {
-      order: (column) => {
-        order.push(column);
+      if (!answer) {
+        throw new Error(`unexpected rpc ${fn}`);
+      }
 
-        return query;
-      },
-      range: (from, to) => {
-        range = [from, to];
-        ranges.push(range);
+      return "readPage" in answer ? answer.readPage(pages++) : answer;
+    },
+  );
 
-        return query;
-      },
-      then: async (resolve) => {
-        const answer = answers[fn];
+  sessionRead = async ({ pathname, searchParams }, request) => {
+    if (!pathname.startsWith("/rest/v1/rpc/")) {
+      throw new Error(`Unexpected worker path ${pathname}`);
+    }
 
-        if (!answer) {
-          throw new Error(`unexpected rpc ${fn}`);
-        }
+    const name = pathname.slice("/rest/v1/rpc/".length);
 
-        const value = typeof answer === "function" ? answer(pages++) : answer;
-        let data = value.data ?? null;
+    if (
+      name === "unreviewed_worker_security_levels" &&
+      request.method === "HEAD" &&
+      request.headers.get("prefer") === "count=exact" &&
+      searchParams.size === 0
+    ) {
+      const result = rpc(name, {}, { count: "exact", head: true });
+      const headers = new Headers();
 
-        if (range && Array.isArray(data)) {
-          data = data.slice(range[0], range[1] + 1);
-        }
+      if (result.count !== undefined && result.count !== null) {
+        headers.set("content-range", `*/${result.count}`);
+      }
 
-        if (Array.isArray(data)) {
-          data = data.slice(0, cap);
-        }
+      return new Response(null, {
+        status: result.error === undefined || result.error === null ? 200 : 400,
+        headers,
+      });
+    }
 
-        return resolve({
-          data,
-          error: value.error ?? null,
-          count: value.count,
-        });
-      },
-    };
+    if (request.method !== "POST") {
+      throw new Error(`Unexpected worker method ${request.method}`);
+    }
 
-    return query;
-  });
+    const args = z.record(z.string(), z.json()).parse(await request.json());
 
-  h.session.mockResolvedValue({ rpc });
+    if (name === "check_staff_session") {
+      return Response.json({
+        state: "active",
+        user_id: "00000000-0000-4000-9000-000000000001",
+        session_id: "session",
+        proof: "password",
+      });
+    }
+
+    const value = rpc(name, args);
+    const order = searchParams.get("order");
+    orders.push(
+      order ? order.split(",").map((term) => term.replace(/\.asc$/, "")) : [],
+    );
+    let data = value.data ?? null;
+
+    if (searchParams.size > 0) {
+      if (
+        name !== "worker_records" ||
+        order !== "display_name.asc,assignment_id.asc" ||
+        searchParams.size !== 3
+      ) {
+        throw new Error(`Unexpected worker query ${searchParams.toString()}`);
+      }
+
+      const offset = Number(
+        z.string().regex(/^\d+$/).parse(searchParams.get("offset")),
+      );
+
+      const limit = Number(
+        z.string().regex(/^\d+$/).parse(searchParams.get("limit")),
+      );
+
+      ranges.push([offset, offset + limit - 1]);
+
+      if (Array.isArray(data)) {
+        data = data.slice(offset, offset + limit);
+      }
+    }
+
+    if (Array.isArray(data)) {
+      data = data.slice(0, cap);
+    }
+
+    return Response.json(value.error ?? data, {
+      status: value.error === undefined || value.error === null ? 200 : 400,
+    });
+  };
 
   return Object.assign(rpc, { orders, ranges });
 }
@@ -260,24 +301,21 @@ function get(path: string) {
 }
 
 function post(path: string, body: unknown, type = "application/json") {
+  const raw = z.string().safeParse(body);
+
   return new NextRequest(`https://admin.example.test${path}`, {
     method: "POST",
     headers: { "content-type": type, authorization: "Bearer worker-fixture" },
-    body: typeof body === "string" ? body : JSON.stringify(body),
+    body: raw.success ? raw.data : JSON.stringify(body),
   });
 }
 
 async function read(response: Response) {
   expect(response.headers.get("cache-control")).toBe("no-store");
 
-  const { requestId, ...body } = (await response.json()) as Record<
-    string,
-    unknown
-  >;
-
-  if (requestId !== undefined) {
-    expect(requestId).toBeTypeOf("string");
-  }
+  const { requestId, ...body } = z
+    .looseObject({ requestId: z.string().optional() })
+    .parse(await response.json());
 
   return body;
 }
@@ -292,7 +330,32 @@ const COMMANDS = [
 describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, alias rule, confirm's pre-check)", () => {
   beforeEach(() => {
     h.auth.mockReset();
-    h.session.mockReset();
+    sessionRead = async (url) => {
+      throw new Error(`Unexpected worker query ${url.pathname}`);
+    };
+
+    requests.mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+
+      if (
+        new URL(request.url).origin !== process.env.NEXT_PUBLIC_SUPABASE_URL
+      ) {
+        throw new Error("Unexpected database destination");
+      }
+
+      const assignment = request.headers.get("x-asym-assignment");
+
+      if (
+        request.headers.get("authorization") !== "Bearer worker-fixture" ||
+        request.headers.get("x-asym-tenant") !== TENANT ||
+        (assignment !== ADMIN_ROW && assignment !== STAFF_ROW)
+      ) {
+        throw new Error("Missing worker session scope");
+      }
+
+      return await sessionRead(new URL(request.url), request);
+    });
+    vi.stubGlobal("fetch", requests);
     h.serviceKeyUsed.mockReset();
     h.captureError.mockReset();
     h.auditLog.mockReset();
@@ -306,6 +369,18 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       },
     });
     h.inviteMail.mockReset().mockResolvedValue("sent");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+
+    for (const result of requests.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error(`Unexpected worker request: ${String(result.value)}`, {
+          cause: result.value,
+        });
+      }
+    }
   });
 
   it("the directory answers every staff member the ten fields in camelCase with no-store, has_legal_identity passed as it came (null without the capability)", async () => {
@@ -358,9 +433,9 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     const response = await GET(get("/api/admin/workers"));
     expect(response.status).toBe(200);
 
-    const body = (await read(response)) as {
-      workers: { assignmentId: string }[];
-    };
+    const body = z
+      .object({ workers: z.array(z.object({ assignmentId: z.string() })) })
+      .parse(await read(response));
 
     expect(body.workers.map((w) => w.assignmentId)).toEqual(ids);
     expect(rpc.orders.length).toBeGreaterThan(1);
@@ -385,16 +460,22 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
     stubSession(
       {
-        worker_records: (page) =>
-          page === 0
-            ? { data: rows }
-            : { error: { code: "57014", message: "canceling statement" } },
+        worker_records: {
+          readPage: (page) =>
+            page === 0
+              ? { data: rows }
+              : { error: { code: "57014", message: "canceling statement" } },
+        },
       },
       2,
     );
     const response = await GET(get("/api/admin/workers"));
     expect(response.status).toBe(500);
-    const raw = (await response.clone().json()) as Record<string, unknown>;
+
+    const raw = z
+      .looseObject({ requestId: z.string() })
+      .parse(await response.clone().json());
+
     expect(raw.requestId).toBeTypeOf("string");
     await expect(read(response)).resolves.toEqual({ error: FAILURE });
     expect(h.captureError).toHaveBeenCalledOnce();
@@ -802,11 +883,13 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     let reads = 0;
 
     const rpc = stubSession({
-      worker_records: () => ({
-        data: [
-          reads++ === 0 ? row() : row({ security_level_source: "manual" }),
-        ],
-      }),
+      worker_records: {
+        readPage: () => ({
+          data: [
+            reads++ === 0 ? row() : row({ security_level_source: "manual" }),
+          ],
+        }),
+      },
       confirm_worker_security_level: { data: commandAnswer() },
     });
 
@@ -973,13 +1056,19 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
       expect(response.status).toBe(403);
       expect(response.headers.get("cache-control")).toBe("no-store");
-      const raw = (await response.json()) as Record<string, unknown>;
+      const raw: unknown = await response.json();
       expect(raw).toEqual({
         error: NOT_PERMITTED,
         code: "NOT_PERMITTED",
-        requestId: expect.stringMatching(
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-        ),
+        requestId: z
+          .object({
+            requestId: z
+              .string()
+              .regex(
+                /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+              ),
+          })
+          .parse(raw).requestId,
       });
     },
   );
@@ -1006,8 +1095,10 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     async (_name, _path, handler, body, extra, reread) => {
       h.auth.mockResolvedValue(makeAuth("admin"));
       stubSession({
-        worker_records: (page) =>
-          page === 0 || reread === null ? { data: [row()] } : reread,
+        worker_records: {
+          readPage: (page) =>
+            page === 0 || reread === null ? { data: [row()] } : reread,
+        },
         restrict_worker_publication: { data: commandAnswer(extra) },
         lift_worker_restriction: { data: commandAnswer(extra) },
         confirm_worker_security_level: { data: commandAnswer(extra) },
@@ -1019,7 +1110,11 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       );
 
       expect(response.status).toBe(500);
-      const raw = (await response.clone().json()) as Record<string, unknown>;
+
+      const raw = z
+        .looseObject({ requestId: z.string() })
+        .parse(await response.clone().json());
+
       expect(raw.requestId).toBeTypeOf("string");
       const answer = await read(response);
       expect(answer).toEqual({
@@ -1319,7 +1414,9 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   const SELECTOR = "s".repeat(32);
   const VERIFIER = "v".repeat(43);
 
-  const inviteAnswer = (overrides: Record<string, unknown> = {}) => ({
+  const inviteAnswer = (
+    overrides: { tenant_id?: string; party_id?: string; extra?: number } = {},
+  ) => ({
     invitation_id: INVITATION,
     tenant_id: TENANT,
     selector: SELECTOR,
@@ -1630,32 +1727,25 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   );
 
   it("W1 (fix round of 2869): the legal-entities read answers this organization's entities, id and name only, ordered by name, with no-store, to staff holding Restrict publication; a missionary is refused 403 and nothing is read (red: no read)", async () => {
-    const calls: unknown[][] = [];
+    const from = vi.fn((table: string, query: [string, string][]) => {
+      if (table !== "legal_entities" || query.length !== 3) {
+        throw new Error("Unexpected legal entities query");
+      }
 
-    const query = {
-      select: (...args: unknown[]) => (calls.push(["select", ...args]), query),
-      eq: (...args: unknown[]) => (calls.push(["eq", ...args]), query),
-      order: (...args: unknown[]) => (calls.push(["order", ...args]), query),
-      then: <R>(resolve: (value: { data: unknown; error: null }) => R) =>
-        Promise.resolve(
-          resolve({
-            data: [
-              {
-                id: "00000000-0000-4000-8000-0000000000e1",
-                name: "Give Hope UK",
-              },
-              {
-                id: "00000000-0000-4000-8000-0000000000e2",
-                name: "Give Hope US",
-              },
-            ],
-            error: null,
-          }),
-        ),
+      return Response.json([
+        { id: "00000000-0000-4000-8000-0000000000e1", name: "Give Hope UK" },
+        { id: "00000000-0000-4000-8000-0000000000e2", name: "Give Hope US" },
+      ]);
+    });
+
+    sessionRead = async ({ pathname, searchParams }, request) => {
+      if (request.method !== "GET" || !pathname.startsWith("/rest/v1/")) {
+        throw new Error("Expected the legal entities read");
+      }
+
+      return from(pathname.slice("/rest/v1/".length), [...searchParams]);
     };
 
-    const from = vi.fn(() => query);
-    h.session.mockResolvedValue({ rpc: vi.fn(), from });
     h.auth.mockResolvedValue(makeAuth("admin"));
 
     const response = await GET_LEGAL_ENTITIES(
@@ -1669,12 +1759,10 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         { id: "00000000-0000-4000-8000-0000000000e2", name: "Give Hope US" },
       ],
     });
-    expect(from).toHaveBeenCalledWith("legal_entities");
-    expect(calls).toEqual([
-      ["select", "id, name"],
-      ["eq", "tenant_id", TENANT],
-      ["order", "name", { ascending: true }],
-      ["order", "id", { ascending: true }],
+    expect(from).toHaveBeenCalledExactlyOnceWith("legal_entities", [
+      ["select", "id,name"],
+      ["tenant_id", `eq.${TENANT}`],
+      ["order", "name.asc,id.asc"],
     ]);
     from.mockClear();
     h.auth.mockResolvedValue(makeAuth("missionary"));

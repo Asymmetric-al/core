@@ -6,9 +6,11 @@
  *
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
+import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { isObject } from "../../helpers/workflow-values";
 
 import {
   D,
@@ -50,7 +52,8 @@ describe("#2251 In 1: the migration, by exact file name", () => {
       all,
       "no other file (forward or rollback_) reuses the version",
     ).toEqual([FILE]);
-    expect(FILE > TENANT_GUARD_MIGRATION.slice(MIG.length + 1)).toBe(true);
+    const followsGuard = FILE > TENANT_GUARD_MIGRATION.slice(MIG.length + 1);
+    expect(followsGuard).toBe(true);
   });
 
   it("has a -- Down: header: NO FORCE except crm_notes, DISABLE on exactly the 3 RLS-off tables", () => {
@@ -127,7 +130,8 @@ describe("#2251 In 2: docs/security/rls-deny-by-default-exceptions.json", () => 
 
   it("exists with version 1, the Q5 ruling, and one entry per line", () => {
     expect(existsSync(EXCEPTIONS)).toBe(true);
-    const doc = JSON.parse(raw()) as Record<string, unknown>;
+    const doc: unknown = JSON.parse(raw());
+    assert.ok(isObject(doc) && "version" in doc && "ruling" in doc);
     expect(Object.keys(doc).sort()).toEqual(["entries", "ruling", "version"]);
     expect(doc.version).toBe(1);
     expect(doc.ruling).toBe(RULING);
@@ -139,7 +143,9 @@ describe("#2251 In 2: docs/security/rls-deny-by-default-exceptions.json", () => 
     expect(lines).toHaveLength(exceptions().length);
 
     for (const l of lines) {
-      expect(() => JSON.parse(l.trim().replace(/,$/, "")), l).not.toThrow();
+      expect(() => {
+        JSON.parse(l.trim().replace(/,$/, ""));
+      }, l).not.toThrow();
     }
   });
 
@@ -219,7 +225,9 @@ describe("#2251 In 3 / criterion 7: the doc section", () => {
     const doc = read(DOC);
     const at = doc.search(/^#+\s*Tenant table RLS posture\s*$/m);
     expect(at, "section heading").toBeGreaterThanOrEqual(0);
-    const level = /^#+/.exec(doc.slice(at))![0].length;
+    const heading = /^#+/.exec(doc.slice(at));
+    assert.ok(heading);
+    const level = heading[0].length;
     const rest = doc.slice(at).split("\n").slice(1).join("\n");
     const end = rest.search(new RegExp(`^#{1,${level}}\\s`, "m"));
     const section = end < 0 ? rest : rest.slice(0, end);

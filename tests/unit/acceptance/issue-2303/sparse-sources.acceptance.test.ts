@@ -7,8 +7,11 @@
  * to satisfy their PR.
  */
 
+import { compileFunction } from "node:vm";
+
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import * as H from "../issue-492/harness";
 
@@ -45,8 +48,12 @@ const fin = H.assignment("staff", "finance");
 const admin = H.named("tenant_admin");
 
 /** `length` real holes with `entries` set (H.ctx would spread holes into undefined). */
-function sparse(length: number, entries: Record<number, object>) {
-  const out = new Array<unknown>(length);
+function sparse(
+  length: number,
+  entries: Record<number, typeof fin | typeof admin>,
+) {
+  const out: unknown[] = [];
+  out.length = length;
 
   for (const [i, v] of Object.entries(entries)) {
     out[Number(i)] = v;
@@ -80,25 +87,37 @@ const HOLES: [string, () => unknown[]][] = [
 
 const at = (sources: unknown) => ({ tenantId: H.T, sources });
 
-type Resolve = (...args: unknown[]) => unknown;
+const capabilities = z.object({
+  resolveEffectiveCapabilities: z.function({ input: [z.unknown()] }),
+});
 
-function codeOf(resolve: Resolve, sources: unknown[]) {
+function codeOf(
+  resolve: Awaited<ReturnType<typeof variant>>,
+  sources: unknown[],
+) {
   try {
     resolve(at(sources));
 
     return "returned a result";
   } catch (error) {
-    return (error as { code?: string }).code ?? String(error);
+    return (
+      z.object({ code: z.string().optional() }).safeParse(error).data?.code ??
+      String(error)
+    );
   }
 }
 
 /** The resolver module, edited in memory and evaluated against the real sibling modules. */
-async function variant(edit: (src: string) => string): Promise<Resolve> {
+async function variant(edit: (src: string) => string) {
   const src = edit(H.read(EFF));
   const deps = new Map<string, unknown>();
 
   for (const [, name] of src.matchAll(/from "\.\/([\w-]+)"/g)) {
-    deps.set(`./${name}`, await H.load(name!));
+    if (name === undefined) {
+      throw new Error("Missing sibling module");
+    }
+
+    deps.set(`./${name}`, await H.load(name));
   }
 
   const { outputText } = ts.transpileModule(src, {
@@ -108,7 +127,7 @@ async function variant(edit: (src: string) => string): Promise<Resolve> {
     },
   });
 
-  const exports: Record<string, unknown> = {};
+  const exports = {};
 
   const require = (id: string) => {
     if (!deps.has(id)) {
@@ -118,9 +137,13 @@ async function variant(edit: (src: string) => string): Promise<Resolve> {
     return deps.get(id);
   };
 
-  new Function("exports", "require", outputText)(exports, require);
+  const evaluate = z
+    .function({ input: [z.unknown(), z.unknown()], output: z.void() })
+    .parse(compileFunction(outputText, ["exports", "require"]));
 
-  return exports.resolveEffectiveCapabilities as Resolve;
+  evaluate(exports, require);
+
+  return capabilities.parse(exports).resolveEffectiveCapabilities;
 }
 
 describe("#2303 criterion 10: holes in sources throw missing_context", () => {
@@ -132,15 +155,15 @@ describe("#2303 criterion 10: holes in sources throw missing_context", () => {
   );
 
   it("criterion 10: the dense equivalent [assignment, named] resolves to the develop result", async () => {
-    const { resolveEffectiveCapabilities: resolve } = await H.load(
-      "effective-capabilities",
+    const { resolveEffectiveCapabilities: resolve } = capabilities.parse(
+      await H.load("effective-capabilities"),
     );
 
     const want = H.sorted(
       new Set([...H.expected("staff:finance"), ...H.expected("tenant_admin")]),
     );
 
-    expect(Reflect.apply(resolve, undefined, [at([fin, admin])])).toEqual(want);
+    expect(resolve(at([fin, admin]))).toEqual(want);
   });
 });
 

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
-import { join, relative } from "node:path";
+import path from "node:path";
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -20,7 +20,7 @@ function taggedErrors() {
   return readdirSync(DIR)
     .filter((file) => file.endsWith(".ts"))
     .flatMap((file) =>
-      readFileSync(join(DIR, file), "utf-8")
+      readFileSync(path.join(DIR, file), "utf-8")
         .split(/\r?\n/)
         .flatMap((line, index) => {
           const match = TAG.exec(line);
@@ -32,7 +32,7 @@ function taggedErrors() {
 
 function compilerErrors() {
   const config = ts.getParsedCommandLineOfConfigFile(
-    join(DIR, "tsconfig.json"),
+    path.join(DIR, "tsconfig.json"),
     {},
     { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
   );
@@ -52,7 +52,7 @@ function compilerErrors() {
 
     const { line } = file.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
 
-    return `${relative(DIR, file.fileName)}:${line + 1} TS${diagnostic.code}`;
+    return `${path.relative(DIR, file.fileName)}:${line + 1} TS${diagnostic.code}`;
   });
 }
 

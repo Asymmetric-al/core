@@ -1,8 +1,17 @@
-import { EventEmitter, getEventListeners } from "node:events";
-import { PassThrough, Writable } from "node:stream";
+import { ChildProcess } from "node:child_process";
+import { getEventListeners } from "node:events";
+import { PassThrough } from "node:stream";
 import { finished } from "node:stream/promises";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import {
   ProcessError,
@@ -10,7 +19,7 @@ import {
   runProcess,
 } from "../../../scripts/archon-factory/pack/.shared/proc.mjs";
 
-import type { spawn as nodeSpawn } from "node:child_process";
+import type { spawn as nodeSpawn, SpawnOptions } from "node:child_process";
 
 type Signal = "SIGTERM" | "SIGKILL";
 
@@ -30,36 +39,24 @@ function harness({
 }: ChildSettings = {}) {
   const pid = started ? 4242 : undefined;
   const stdinChunks: string[] = [];
-  let stdinEnded = false;
-
-  const stdin = new Writable({
-    write(chunk: Buffer, _encoding, callback) {
-      stdinChunks.push(chunk.toString("utf-8"));
-      callback();
-    },
-    final(callback) {
-      stdinEnded = true;
-      callback();
-    },
+  const stdin = new PassThrough();
+  stdin.on("data", (chunk: Buffer) => {
+    stdinChunks.push(chunk.toString("utf-8"));
   });
 
   const signals: string[] = [];
+  const exits: Promise<void>[] = [];
+  onTestFinished(async () => {
+    await Promise.all(exits);
+  });
 
-  const child = Object.assign(new EventEmitter(), {
+  const child = Object.assign(new ChildProcess(), {
     pid,
     stdin,
     stdout: new PassThrough(),
     stderr: new PassThrough(),
     unref: vi.fn(),
-    kill: vi.fn((signal: Signal) => {
-      signals.push(signal);
-
-      if (exitsOn.includes(signal)) {
-        void exit(null, signal);
-      }
-
-      return true;
-    }),
+    kill: vi.fn<(signal: Signal) => boolean>(),
   });
 
   async function exit(code: number | null, signal: string | null = null) {
@@ -75,14 +72,24 @@ function harness({
     child.emit("close", code, signal);
   }
 
+  child.kill.mockImplementation((signal) => {
+    signals.push(signal);
+
+    if (exitsOn.includes(signal)) {
+      exits.push(exit(null, signal));
+    }
+
+    return true;
+  });
+
   const calls: {
     command: string;
     args: string[];
-    options: Record<string, unknown>;
+    options: SpawnOptions;
   }[] = [];
 
   const spawnImpl = vi.fn(
-    (command: string, args: string[], options: Record<string, unknown>) => {
+    (command: string, args: string[], options: SpawnOptions) => {
       calls.push({ command, args, options });
 
       return child;
@@ -95,21 +102,8 @@ function harness({
     signals,
     calls,
     spawnImpl,
-    stdin: () => ({ chunks: stdinChunks, ended: stdinEnded }),
+    stdin: () => ({ chunks: stdinChunks, ended: stdin.writableFinished }),
   };
-}
-
-function track(promise: Promise<unknown>) {
-  const state: { outcome: "pending" | "resolved" | "rejected" } = {
-    outcome: "pending",
-  };
-
-  promise.then(
-    () => (state.outcome = "resolved"),
-    () => (state.outcome = "rejected"),
-  );
-
-  return state;
 }
 
 const argv = ["/opt/archon/archon", "state", "get", "core/factory"];
@@ -127,7 +121,7 @@ describe("runProcess", () => {
     const pending = runProcess(argv, { spawnImpl: fake.spawnImpl });
     fake.child.stdout.write('{"name":"core/factory"}');
     fake.child.stderr.write("warning: slow store");
-    void fake.exit(0);
+    await fake.exit(0);
     await expect(pending).resolves.toEqual({
       code: 0,
       signal: null,
@@ -139,14 +133,14 @@ describe("runProcess", () => {
   it("resolves a non-zero exit instead of rejecting it", async () => {
     const fake = harness();
     const pending = runProcess(argv, { spawnImpl: fake.spawnImpl });
-    void fake.exit(3);
+    await fake.exit(3);
     await expect(pending).resolves.toMatchObject({ code: 3 });
   });
 
   it("reports a signal-ended exit as code -1 with that signal", async () => {
     const fake = harness();
     const pending = runProcess(argv, { spawnImpl: fake.spawnImpl });
-    void fake.exit(null, "SIGSEGV");
+    await fake.exit(null, "SIGSEGV");
     await expect(pending).resolves.toMatchObject({
       code: -1,
       signal: "SIGSEGV",
@@ -159,7 +153,7 @@ describe("runProcess", () => {
     const bytes = Buffer.from("café", "utf-8");
     fake.child.stdout.write(bytes.subarray(0, 4));
     fake.child.stdout.write(bytes.subarray(4));
-    void fake.exit(0);
+    await fake.exit(0);
     await expect(pending).resolves.toMatchObject({ stdout: "café" });
   });
 
@@ -172,7 +166,7 @@ describe("runProcess", () => {
       spawnImpl: fake.spawnImpl,
     });
 
-    void fake.exit(0);
+    await fake.exit(0);
     await pending;
     expect(fake.calls).toEqual([
       {
@@ -192,7 +186,7 @@ describe("runProcess", () => {
   it("gives the child an empty environment unless one is passed", async () => {
     const fake = harness();
     const pending = runProcess(argv, { spawnImpl: fake.spawnImpl });
-    void fake.exit(0);
+    await fake.exit(0);
     await pending;
     expect(fake.calls[0].options.env).toEqual({});
   });
@@ -206,7 +200,7 @@ describe("runProcess", () => {
     });
 
     await finished(fake.child.stdin);
-    void fake.exit(0);
+    await fake.exit(0);
     await pending;
     expect(fake.stdin()).toEqual({ chunks: ['{"v":1}'], ended: true });
   });
@@ -215,7 +209,7 @@ describe("runProcess", () => {
     const fake = harness();
     const pending = runProcess(argv, { spawnImpl: fake.spawnImpl });
     await finished(fake.child.stdin);
-    void fake.exit(0);
+    await fake.exit(0);
     await pending;
     expect(fake.stdin()).toEqual({ chunks: [], ended: true });
   });
@@ -228,7 +222,7 @@ describe("runProcess", () => {
   ])("rejects %s without spawning", async (_label, invalid) => {
     const fake = harness();
     await expect(
-      runProcess(invalid as string[], { spawnImpl: fake.spawnImpl }),
+      runProcess(invalid, { spawnImpl: fake.spawnImpl }),
     ).rejects.toMatchObject({
       name: "ProcessError",
       message: "Invalid command",
@@ -241,7 +235,7 @@ describe("runProcess", () => {
 
     const spawnImpl = vi.fn(() => {
       throw cause;
-    }) as unknown as typeof nodeSpawn;
+    });
 
     await expect(runProcess(argv, { spawnImpl })).rejects.toMatchObject({
       name: "ProcessError",
@@ -409,9 +403,10 @@ describe("runProcess", () => {
       spawnImpl: fake.spawnImpl,
     });
 
-    const state = track(pending);
+    const settled = vi.fn();
+    pending.then(settled).catch(settled);
     await vi.advanceTimersByTimeAsync(100 + 1000 + 999);
-    expect(state.outcome).toBe("pending");
+    expect(settled).not.toHaveBeenCalled();
   });
 
   it("says termination is unconfirmed when even SIGKILL produces no exit", async () => {
@@ -461,7 +456,7 @@ describe("runProcess", () => {
 
     fake.child.stdout.write("abc");
     fake.child.stderr.write("def");
-    void fake.exit(0);
+    await fake.exit(0);
     await expect(pending).resolves.toMatchObject({
       stdout: "abc",
       stderr: "def",
@@ -596,7 +591,7 @@ describe("runProcess", () => {
       spawnImpl: fake.spawnImpl,
     });
 
-    void fake.exit(0);
+    await fake.exit(0);
     await pending;
     expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
   });
@@ -610,7 +605,7 @@ describe("runProcess", () => {
       spawnImpl: fake.spawnImpl,
     });
 
-    void fake.exit(0);
+    await fake.exit(0);
     await pending;
     controller.abort();
     expect(fake.signals).toEqual([]);
@@ -619,7 +614,7 @@ describe("runProcess", () => {
   it("leaves no pending timer after the command completes", async () => {
     const fake = harness();
     const pending = runProcess(argv, { spawnImpl: fake.spawnImpl });
-    void fake.exit(0);
+    await fake.exit(0);
     await pending;
     expect(vi.getTimerCount()).toBe(0);
   });

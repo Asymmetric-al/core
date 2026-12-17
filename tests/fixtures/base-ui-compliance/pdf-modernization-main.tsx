@@ -107,6 +107,8 @@ function App() {
   const [snapshot, setSnapshot] = useState("");
   const [html, setHtml] = useState("");
 
+  const defaultContent = readOnly ? "<p>Reviewed legal wording</p>" : undefined;
+
   function inspect() {
     const editor = reference.current?.editor;
 
@@ -123,13 +125,7 @@ function App() {
       <h1>PDF editor contracts</h1>
       <section aria-label="PDF document" className="min-h-80 border">
         <PdfEditor
-          content={
-            customDocument
-              ? content
-              : readOnly
-                ? "<p>Reviewed legal wording</p>"
-                : undefined
-          }
+          content={customDocument ? content : defaultContent}
           extensions={customDocument ? extensions : baseExtensions}
           editable={!readOnly}
           onReady={(ref) => {
@@ -179,7 +175,7 @@ function App() {
   );
 }
 
-const root = document.getElementById("root");
+const root = document.querySelector("#root");
 
 if (!root) {
   throw new Error("PDF fixture root is missing");

@@ -9,7 +9,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   PIN,
@@ -115,7 +116,7 @@ describe("live-work interlock fails closed", () => {
     ).toMatch(/no documents array/);
     expect(
       liveWorkRefusal({
-        listing: { status: null, stdout: "" } as never,
+        listing: { status: null, stdout: "" },
         factory: paused,
       }),
     ).toMatch(/cannot list/);
@@ -362,21 +363,38 @@ describe("PreToolUse guard fails closed", () => {
   });
 
   it("installs the wrapped guard with a deadline inside the hook timeout", () => {
-    const settings = JSON.parse(
-      controlFiles({
-        node: "/opt/node/bin/node",
-        claude: "/claude",
-        runtime: "/control/.shared",
-      })[".claude/settings.json"],
-    );
+    const settings = z
+      .object({
+        hooks: z.object({
+          PreToolUse: z.array(
+            z.object({
+              hooks: z.array(
+                z.object({ command: z.string(), timeout: z.number() }),
+              ),
+            }),
+          ),
+        }),
+        permissions: z.object({ deny: z.array(z.string()) }),
+      })
+      .parse(
+        JSON.parse(
+          controlFiles({
+            node: "/opt/node/bin/node",
+            claude: "/claude",
+            runtime: "/control/.shared",
+          })[".claude/settings.json"],
+        ),
+      );
 
-    const hook = settings.hooks.PreToolUse[0].hooks[0];
+    const hook = settings.hooks.PreToolUse[0]?.hooks[0];
+    assert.isDefined(hook);
     expect(hook.command).toBe(command);
     expect(hook.command).toMatch(/\|\| \{ .* exit 2; \}$/);
 
-    const deadline =
-      Number(/timeout -k (\d+) (\d+) /.exec(hook.command)![2]) +
-      Number(/timeout -k (\d+)/.exec(hook.command)![1]);
+    const timeout = /timeout -k (\d+) (\d+) /.exec(hook.command);
+    assert.isNotNull(timeout);
+
+    const deadline = Number(timeout[2]) + Number(timeout[1]);
 
     expect(deadline).toBeLessThan(hook.timeout);
     expect(settings.permissions.deny).toEqual([
@@ -395,7 +413,7 @@ describe("PreToolUse guard fails closed", () => {
     encoding: "utf-8",
   });
 
-  const shell = sh.error || sh.status !== 0 ? it.skip : it;
+  const shellUnavailable = sh.error !== undefined || sh.status !== 0;
 
   const hook = (guardBody: string, seconds = 25) => {
     const dir = tempDir();
@@ -415,7 +433,7 @@ describe("PreToolUse guard fails closed", () => {
     );
   };
 
-  shell(
+  it.skipIf(shellUnavailable)(
     "blocks (exit 2) when the guard crashes, cannot start or overruns its deadline",
     () => {
       expect(hook("exit 1\n").status).toBe(2);
@@ -434,7 +452,7 @@ describe("PreToolUse guard fails closed", () => {
     },
   );
 
-  shell("passes the guard's own decision through", () => {
+  it.skipIf(shellUnavailable)("passes the guard's own decision through", () => {
     const result = hook('cat >/dev/null; echo \'{"decision":"allow"}\'\n');
     expect(result.status).toBe(0);
     expect(result.stdout.trim()).toBe('{"decision":"allow"}');
@@ -444,7 +462,8 @@ describe("PreToolUse guard fails closed", () => {
 describe("installed pieces are hash-verified", () => {
   it("pins the qualified check image and binds plugin receipts to their pinned executables", () => {
     expect(PIN.checkImage).toMatch(/^sha256:[a-f0-9]{64}$/);
-    const forge = PLUGINS.find((plugin) => plugin.name === "forge")!;
+    const forge = PLUGINS.find((plugin) => plugin.name === "forge");
+    assert.isDefined(forge);
     expect(forge).toMatchObject({
       executable: "archon-forge-github",
       sha256: PIN.forge,
@@ -518,21 +537,33 @@ describe("installed pieces are hash-verified", () => {
   // the engine binary and the webhook plugin from the installed copies, which
   // are checked against the same pins.
   it("finds a pinned file in the installed copy when the build copy is gone", () => {
-    const hashes: Record<string, string> = {
-      "/build/archon": "other",
-      "/opt/archon": "pinned",
-    };
+    const hashes = new Map([
+      ["/build/archon", "other"],
+      ["/opt/archon", "pinned"],
+    ]);
 
     const sha = (file: string) => {
-      if (!(file in hashes)) {
+      const hash = hashes.get(file);
+
+      if (hash === undefined) {
         throw new Error(`ENOENT ${file}`);
       }
 
-      return hashes[file];
+      return hash;
     };
 
-    const find = (candidates: string[], given?: string) =>
-      pinnedSource({ given, candidates, pin: "pinned", sha });
+    const find = (candidates: string[], given?: string) => {
+      const source: unknown = pinnedSource({
+        given,
+        candidates,
+        pin: "pinned",
+        sha,
+      });
+
+      assert.isString(source);
+
+      return source;
+    };
 
     expect(find(["/build/archon", "/opt/archon"], "/elsewhere")).toBe(
       "/elsewhere",
@@ -717,7 +748,7 @@ describe("recorded identity of the installed release", () => {
       settingsDigest({ ...files, "mcp/core-check.json": "{}" }, inputs),
     ).not.toBe(base);
     expect(() =>
-      settingsDigest({ ...files, "CLAUDE.md": undefined } as never, inputs),
+      settingsDigest({ ...files, "CLAUDE.md": undefined }, inputs),
     ).toThrow(/missing/);
     expect(installer).not.toContain("/home/admin/.claude/settings.json");
   });
@@ -755,12 +786,8 @@ describe("recorded identity of the installed release", () => {
       }),
     ).not.toBe(base);
     // Unread inputs never digest as "nothing there".
-    expect(() => settingsDigest(files, { archonHome } as never)).toThrow(
-      /managed/,
-    );
-    expect(() => settingsDigest(files, { managed: {} } as never)).toThrow(
-      /ARCHON_HOME/,
-    );
+    expect(() => settingsDigest(files, { archonHome })).toThrow(/managed/);
+    expect(() => settingsDigest(files, { managed: {} })).toThrow(/ARCHON_HOME/);
   });
 
   it("reads every managed policy file, and nothing when the directory is absent", () => {
@@ -879,8 +906,8 @@ describe("installed factory configuration", () => {
     const config = buildFactoryConfig({ ...where, existing: {} });
     expect(config).not.toHaveProperty("bindings");
     expect(config.reviewProviders).toEqual([]);
-    expect(config.limits.checkQueueMs).toBe(600_000);
-    expect(config.limits.heavyCheckSlots).toBe(1);
+    expect(config.limits).toHaveProperty("checkQueueMs", 600_000);
+    expect(config.limits).toHaveProperty("heavyCheckSlots", 1);
     expect(config.executor.image).toBe(PIN.checkImage);
   });
 
@@ -972,7 +999,8 @@ describe("legacy check slots", () => {
 });
 
 describe("provider and forge plugins", () => {
-  const plugin = PLUGINS.find((entry) => entry.name === "forge")!;
+  const plugin = PLUGINS.find((entry) => entry.name === "forge");
+  assert.isDefined(plugin);
 
   const home = () => {
     const dir = tempDir();

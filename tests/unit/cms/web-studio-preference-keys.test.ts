@@ -1,3 +1,4 @@
+import { isObjectValue, isString } from "../../../apps/admin/lib/value-guards";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,11 +7,11 @@ import {
 } from "../../../apps/admin/src/cms-ui/web-studio/preferences/keys";
 
 function flatten(value: unknown): string[] {
-  if (typeof value === "string") {
+  if (isString(value)) {
     return [value];
   }
 
-  if (value && typeof value === "object") {
+  if (isObjectValue(value)) {
     return Object.entries(value).flatMap(([key, inner]) => [
       key,
       ...flatten(inner),

@@ -17,7 +17,7 @@ const scratch = mkdtempSync(
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const fixtureText = (name: string) =>
-  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf-8");
+  readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf-8");
 
 /** Type-checks one fixture with packages/api's compiler options (pattern: payload-collection-type-boundary.test.ts). */
 function compile(fixture: string) {

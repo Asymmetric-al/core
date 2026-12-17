@@ -1,9 +1,17 @@
-import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
+import {
+  readBoolean,
+  readRowId,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { fixtureSessionId } from "../shared/provider-session";
 import { UNADMITTED_TABLE_GRANTS_SQL } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 import {
   CONSTRAINTS,
@@ -43,7 +51,13 @@ function profilesTenantIdReads(source: string): string[] {
   for (const match of source.matchAll(
     /(?<![\w$])"?profiles"?\s+(?:AS\s+)?"?(\w+)/gi,
   )) {
-    names.add(match[1]!.toLowerCase());
+    const alias = match[1];
+
+    if (alias === undefined) {
+      throw new Error("Missing profiles alias");
+    }
+
+    names.add(alias.toLowerCase());
   }
 
   return [...names]
@@ -55,7 +69,7 @@ function profilesTenantIdReads(source: string): string[] {
     .sort();
 }
 
-it("6: the profiles.tenant_id probe finds a read through the bare table name or any alias, the table name quoted or not", () => {
+test("6: the profiles.tenant_id probe finds a read through the bare table name or any alias, the table name quoted or not", () => {
   expect(
     profilesTenantIdReads(
       "SELECT x.tenant_id FROM public.profiles AS x WHERE x.id = $1",
@@ -86,25 +100,20 @@ it("6: the profiles.tenant_id probe finds a read through the bare table name or 
   ).toEqual([]);
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "OQ9: the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
 describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const id = () => randomUUID();
   const [A, B, PA, PB, MA] = [id(), id(), id(), id(), id()];
   const [DA1, DA2, DB] = [id(), id(), id()];
-  const USERS = ["staffA", "staffA_off", "staffB", "u"] as const;
-
-  const U = Object.fromEntries(USERS.map((k) => [k, id()])) as Record<
-    (typeof USERS)[number],
-    string
-  >;
+  const U = { staffA: id(), staffA_off: id(), staffB: id(), u: id() };
 
   const rows = async (sql: string, p: unknown[] = []) =>
-    (await db.query(sql, p)).rows;
+    readRows((await db.query(sql, p)).rows);
 
   const one = async (sql: string, p: unknown[] = []) =>
     Object.values((await rows(sql, p))[0] ?? {})[0];
@@ -134,11 +143,17 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
 
       const r = await db.query(sql, p);
 
-      return { rows: r.rows, code: undefined as unknown, constraint: "" };
+      return { rows: readRows(r.rows), code: undefined, constraint: "" };
     } catch (error) {
-      const err = error as { code?: string; constraint?: string };
+      if (!isRecord(error) || error.code === undefined) {
+        throw error;
+      }
 
-      return { rows: [], code: err.code, constraint: err.constraint ?? "" };
+      return {
+        rows: [],
+        code: readText(error.code),
+        constraint: error.constraint ?? "",
+      };
     } finally {
       await db.query("ROLLBACK TO SAVEPOINT s");
     }
@@ -157,7 +172,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "SELECT id FROM public.parties WHERE id = ANY($1::uuid[]) ORDER BY id",
         [[PA, PB]],
       )
-    ).rows.map((r) => r.id as string);
+    ).rows.map(readRowId);
 
   async function fixture() {
     await db.query(
@@ -190,17 +205,16 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
     );
   }
 
-  const tx = (name: string, fn: () => Promise<void>) =>
-    it(name, async () => {
-      await db.query("BEGIN");
+  const tx = async (fn: () => Promise<void>) => {
+    await db.query("BEGIN");
 
-      try {
-        await fixture();
-        await fn();
-      } finally {
-        await db.query("ROLLBACK");
-      }
-    });
+    try {
+      await fixture();
+      await fn();
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  };
 
   beforeAll(() => db.connect());
 
@@ -229,7 +243,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
           `SELECT conname, pg_get_constraintdef(oid) d FROM pg_constraint WHERE conrelid = 'public.parties'::regclass AND contype IN ('p', 'u', 'f') ORDER BY conname`,
         )
       )
-        .map((r) => r.d)
+        .map((r) => readText(r.d))
         .sort(),
     ).toEqual(
       [
@@ -245,29 +259,27 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
     ).resolves.toBe(true);
   });
 
-  tx(
-    "2: staff see only their tenant's parties; inactive staff and non-members see 0",
-    async () => {
+  it("2: staff see only their tenant's parties; inactive staff and non-members see 0", () =>
+    tx(async () => {
       await expect(partyIds("staffA")).resolves.toEqual([PA]);
       await expect(partyIds("staffB")).resolves.toEqual([PB]);
       await expect(partyIds("staffA_off")).resolves.toEqual([]);
       await expect(partyIds("u")).resolves.toEqual([]);
-    },
-  );
+    }));
 
-  tx("2: staff INSERT/UPDATE/DELETE on parties fail with 42501", async () => {
-    for (const sql of [
-      `INSERT INTO public.parties (tenant_id, display_name) VALUES ('${A}', 'x')`,
-      `UPDATE public.parties SET display_name = 'x' WHERE id = '${PA}'`,
-      `DELETE FROM public.parties WHERE id = '${PA}'`,
-    ]) {
-      expect((await as("staffA", sql)).code, sql).toBe("42501");
-    }
-  });
+  it("2: staff INSERT/UPDATE/DELETE on parties fail with 42501", () =>
+    tx(async () => {
+      for (const sql of [
+        `INSERT INTO public.parties (tenant_id, display_name) VALUES ('${A}', 'x')`,
+        `UPDATE public.parties SET display_name = 'x' WHERE id = '${PA}'`,
+        `DELETE FROM public.parties WHERE id = '${PA}'`,
+      ]) {
+        expect((await as("staffA", sql)).code, sql).toBe("42501");
+      }
+    }));
 
-  tx(
-    "2: anon has no privilege and SELECT fails 42501; authenticated SELECT only; exactly one signed-in policy; not published",
-    async () => {
+  it("2: anon has no privilege and SELECT fails 42501; authenticated SELECT only; exactly one signed-in policy; not published", () =>
+    tx(async () => {
       expect((await run("SELECT 1 FROM public.parties", [], "anon")).code).toBe(
         "42501",
       );
@@ -288,12 +300,10 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
           "SELECT count(*) FROM pg_publication_tables WHERE schemaname = 'public' AND tablename = 'parties'",
         ),
       ).resolves.toBe("0");
-    },
-  );
+    }));
 
-  tx(
-    "3: after a hosted-style GRANT ALL to anon/authenticated/PUBLIC, the catalog gate names every widened grant on parties",
-    async () => {
+  it("3: after a hosted-style GRANT ALL to anon/authenticated/PUBLIC, the catalog gate names every widened grant on parties", () =>
+    tx(async () => {
       await db.query(
         "GRANT ALL ON TABLE public.parties TO anon, authenticated, PUBLIC",
       );
@@ -305,12 +315,10 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       expect(new Set(widened.map((r) => r.grantee))).toEqual(
         new Set(["PUBLIC", "anon", "authenticated"]),
       );
-    },
-  );
+    }));
 
-  tx(
-    "4/5: the Party keys are same-tenant only; a missionary names exactly one Party; a donor naming a Party carries a tenant",
-    async () => {
+  it("4/5: the Party keys are same-tenant only; a missionary names exactly one Party; a donor naming a Party carries a tenant", () =>
+    tx(async () => {
       await expect(
         one(
           "SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'missionaries' AND column_name = 'party_id'",
@@ -346,12 +354,10 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
           [CONSTRAINTS],
         ),
       ).resolves.toBe("0");
-    },
-  );
+    }));
 
-  tx(
-    "4: no donors.person_id; donors.party_id is the donor's Party key",
-    async () => {
+  it("4: no donors.person_id; donors.party_id is the donor's Party key", () =>
+    tx(async () => {
       expect(
         (
           await rows(
@@ -359,24 +365,20 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
           )
         ).map((r) => r.column_name),
       ).toEqual(["party_id"]);
-    },
-  );
+    }));
 
-  tx(
-    "5: a referenced Party can't be deleted (23503); an unreferenced one can",
-    async () => {
+  it("5: a referenced Party can't be deleted (23503); an unreferenced one can", () =>
+    tx(async () => {
       await expect(
         fails("DELETE FROM public.parties WHERE id = $1", [PA]),
       ).resolves.toBe("23503");
       await expect(
         fails("DELETE FROM public.parties WHERE id = $1", [PB]),
       ).resolves.toBeUndefined();
-    },
-  );
+    }));
 
-  tx(
-    `6: profiles.tenant_id is a nullable uuid FK -> tenants(id); the reader set equals §1.3 (${POINTER}; D-18, AL-2678 WP5 rest: the Party writer names profiles and tenant_id but reads only a profile's display_name and full_name by id, never profiles.tenant_id, so it is no reader, as the temporary fill trigger is not; D-18, AL-2678 WP5 rest part B: private.accept_worker_invitation checks that a profile row exists by its id and never reads profiles.tenant_id, so it is no reader either; AL-2680: the posts review trigger reads only a profile's user_id by id, so it is no reader either; AL-2680 WP7 PR 3: private.withheld_folded_names_for_parties reads only profile names by id or account_links.user_id, never profiles.tenant_id, so it is no reader either)`,
-    async () => {
+  it(`6: profiles.tenant_id is a nullable uuid FK -> tenants(id); the reader set equals §1.3 (${POINTER}; D-18, AL-2678 WP5 rest: the Party writer names profiles and tenant_id but reads only a profile's display_name and full_name by id, never profiles.tenant_id, so it is no reader, as the temporary fill trigger is not; D-18, AL-2678 WP5 rest part B: private.accept_worker_invitation checks that a profile row exists by its id and never reads profiles.tenant_id, so it is no reader either; AL-2680: the posts review trigger reads only a profile's user_id by id, so it is no reader either; AL-2680 WP7 PR 3: private.withheld_folded_names_for_parties reads only profile names by id or account_links.user_id, never profiles.tenant_id, so it is no reader either)`, () =>
+    tx(async () => {
       await expect(
         one(
           `SELECT data_type || ' ' || is_nullable || ' ' || (SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.profiles'::regclass
@@ -390,7 +392,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
           "SELECT schemaname, tablename, policyname, qual, with_check FROM pg_policies",
         )
       ).filter((p) => {
-        const expr = `${p.qual ?? ""} ${p.with_check ?? ""}`;
+        const expr = `${readText(p.qual ?? "")} ${readText(p.with_check ?? "")}`;
 
         if (p.tablename === "profiles" && /\btenant_id\b/.test(expr)) {
           return true;
@@ -407,7 +409,10 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
 
       expect(
         pols
-          .map((p) => `${p.schemaname}.${p.tablename} ${p.policyname}`)
+          .map(
+            (p) =>
+              `${readText(p.schemaname)}.${readText(p.tablename)} ${readText(p.policyname)}`,
+          )
           .sort(),
         `policy readers of profiles.tenant_id changed; ${POINTER}`,
       ).toEqual(READER_POLICIES.filter(() => false));
@@ -443,7 +448,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       expect(
         fns
           .filter((f) => !receiptLookups.has(String(f.signature)))
-          .map((f) => `${f.proname} ${f.prosecdef}`)
+          .map((f) => `${readText(f.proname)} ${readBoolean(f.prosecdef)}`)
           .filter((f) => !NOT_A_TENANT_READER.has(f))
           .sort(),
         `function readers of profiles.tenant_id changed; ${POINTER}`,
@@ -593,12 +598,10 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       );
 
       expect(profilesTenantIdReads(String(updateOwnProfileSrc))).toEqual([]);
-    },
-  );
+    }));
 
-  tx(
-    "8: donor_merge_candidates: same-tenant pair is 'open'; cross-tenant pairs 23503 on the composite FKs; no trigger",
-    async () => {
+  it("8: donor_merge_candidates: same-tenant pair is 'open'; cross-tenant pairs 23503 on the composite FKs; no trigger", () =>
+    tx(async () => {
       const pair = (t: string, e: string, i: string | null) =>
         run(
           "INSERT INTO public.donor_merge_candidates (tenant_id, existing_donor_id, incoming_donor_id, confidence) VALUES ($1, $2, $3, 'possible') RETURNING status",
@@ -621,8 +624,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
            WHERE d.adrelid = 'public.donor_merge_candidates'::regclass AND a.attname = 'status'`,
         ),
       ).resolves.toBe("0 'open'::text");
-    },
-  );
+    }));
 
   it("9: field_policies holds no person_id row, and five rows for every column of parties", async () => {
     await expect(
@@ -645,9 +647,11 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
   });
 
   it("10: parties is not an RLS exception; its owner is superuser or BYPASSRLS (D-18, AL-2678 bot review #9: persons and parties are each checked on their own)", async () => {
-    const exceptionTables = JSON.parse(read(EXCEPTIONS)).entries.map(
-      (e: { table: string }) => e.table,
-    );
+    const { entries } = z
+      .object({ entries: z.array(z.object({ table: z.string() })) })
+      .parse(JSON.parse(read(EXCEPTIONS)));
+
+    const exceptionTables = entries.map((e) => e.table);
 
     expect(exceptionTables).not.toContain("parties");
     expect(exceptionTables).not.toContain("persons");

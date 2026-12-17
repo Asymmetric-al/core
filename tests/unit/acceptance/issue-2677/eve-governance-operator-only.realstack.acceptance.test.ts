@@ -1,13 +1,15 @@
+import type { Tables } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
 import {
   EVE_LAUNCH_COMPOSITION_CHECK_IDS,
   EVE_LAUNCH_REVERSAL_CHECK_IDS,
   EVE_LAUNCH_RUNBOOKS,
+  EVE_LAUNCH_RUNBOOK_IDS,
   EVE_LAUNCH_SLICE_IDS,
 } from "../../../../packages/api/src/eve/launch-readiness/types";
 import {
@@ -21,6 +23,13 @@ import {
   onOperatorList,
 } from "../issue-2681/eve-human-commands-harness";
 import type { Answer, Caller } from "../issue-2681/eve-human-commands-harness";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readRowId,
+} from "../../../fixtures/pg-results";
 
 type Aal = "aal1" | "aal2";
 
@@ -33,7 +42,7 @@ const POLICY_HASH = "d".repeat(64);
 const EVAL_REVISION = "c".repeat(64);
 const MIGRATION = "20270122010000_eve_launch_commands";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -41,7 +50,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2910: Eve's commands, reads and rows answer only a verified platform operator on an aal2 session (ADR-0241:23-24; real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -67,7 +76,7 @@ describe.skipIf(!ADMIN_URL)(
       const ctx = await humanContext(db, who);
 
       const claims = JSON.stringify({
-        ...(JSON.parse(ctx.claims) as Record<string, unknown>),
+        ...readRow(JSON.parse(ctx.claims)),
         aal,
       });
 
@@ -94,11 +103,11 @@ describe.skipIf(!ADMIN_URL)(
     ] as const;
 
     async function governance() {
-      return (
-        await db.query(
-          "SELECT to_jsonb(g) AS row FROM public.eve_governance_state AS g WHERE g.id = 'global'",
-        )
-      ).rows[0]!.row as Record<string, unknown> & { state_version: number };
+      const result = await db.query<{ row: Tables<"eve_governance_state"> }>(
+        "SELECT to_jsonb(g) AS row FROM public.eve_governance_state AS g WHERE g.id = 'global'",
+      );
+
+      return readRequiredRow(result.rows[0]).row;
     }
 
     async function eveState() {
@@ -115,11 +124,13 @@ describe.skipIf(!ADMIN_URL)(
       const state: Record<string, string> = {};
 
       for (const table of tables) {
-        state[table] = (
-          await db.query<{ h: string }>(
-            `SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM public.${table} AS x`,
-          )
-        ).rows[0]!.h;
+        state[table] = readRequiredRow(
+          (
+            await db.query<{ h: string }>(
+              `SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM public.${table} AS x`,
+            )
+          ).rows[0],
+        ).h;
       }
 
       return state;
@@ -186,17 +197,13 @@ describe.skipIf(!ADMIN_URL)(
           checkId,
           evidence: proof(`reversal/${checkId}`),
         })),
-        runbooks: (
-          Object.keys(
-            EVE_LAUNCH_RUNBOOKS,
-          ) as (keyof typeof EVE_LAUNCH_RUNBOOKS)[]
-        ).map((runbookId) => ({
+        runbooks: EVE_LAUNCH_RUNBOOK_IDS.map((runbookId) => ({
           evidence: proof(`runbook/${runbookId}`),
           owner: "Eve operations",
           path: EVE_LAUNCH_RUNBOOKS[runbookId],
           runbookId,
         })),
-        schemaVersion: "eve-launch-manifest-v1",
+        schemaVersion: "eve-launch-manifest-v1" as const,
         slices: EVE_LAUNCH_SLICE_IDS.map((sliceId) => ({
           acceptanceEvidence: proof(`slice/${sliceId}/acceptance`),
           implementationRevision: REVISION,
@@ -253,9 +260,10 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     async function auditRow(tenant: string, profile: string) {
-      return (
-        await db.query(
-          `INSERT INTO public.eve_audit_events (
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.eve_audit_events (
              tenant_id, actor_id, actor_profile_id, actor_role, identity_mode,
              initiator_type, initiator_id, policy_id, policy_status, action, target,
              result, model_role, evidence_summary, change_summary, decision_summary,
@@ -264,9 +272,10 @@ describe.skipIf(!ADMIN_URL)(
              'eve-final-launch-v1', 'ready', 'launch.manifest_created', 'launch-target:fixture',
              'succeeded', 'not_used', '{}', '{}', 'Fixture row.', '{}', 'eve-audit-v1')
            RETURNING id`,
-          [tenant, profile],
-        )
-      ).rows[0]!.id as string;
+            [tenant, profile],
+          )
+        ).rows[0],
+      );
     }
 
     const refusedByTheOperatorCheck = (answer: Answer) => {
@@ -279,12 +288,14 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { adminA } = await world();
 
-        const held = (
-          await db.query<{ caps: string[] }>(
-            "SELECT authz.assignment_capabilities($1::uuid) AS caps",
-            [adminA.assignment],
-          )
-        ).rows[0]!.caps;
+        const held = readRequiredRow(
+          (
+            await db.query<{ caps: string[] }>(
+              "SELECT authz.assignment_capabilities($1::uuid) AS caps",
+              [adminA.assignment],
+            )
+          ).rows[0],
+        ).caps;
 
         expect(held).toContain("people.manage_members");
         expect(held).not.toContain("eve.manage");
@@ -408,12 +419,17 @@ describe.skipIf(!ADMIN_URL)(
             refusedByTheOperatorCheck(answer);
             await expect(eveState()).resolves.toEqual(before);
             expect(
-              (
-                await db.query(
-                  "SELECT count(*)::int AS n FROM public.eve_launch_manifests WHERE tenant_id = $1",
-                  [A],
-                )
-              ).rows[0]!.n,
+              readInteger(
+                readColumn(
+                  (
+                    await db.query(
+                      "SELECT count(*)::int AS n FROM public.eve_launch_manifests WHERE tenant_id = $1",
+                      [A],
+                    )
+                  ).rows[0],
+                  "n",
+                ),
+              ),
             ).toBe(0);
           }),
       );
@@ -475,6 +491,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it.each(NOT_AN_OPERATOR)("refuse %s", (_label, aal) =>
         inTx(db, async () => {
+          expect.hasAssertions();
           const { A, adminA } = await world();
 
           for (const sql of READS) {
@@ -490,17 +507,20 @@ describe.skipIf(!ADMIN_URL)(
           for (const sql of READS) {
             const answer = await as(opA, "aal2", sql, [A]);
             expect(answer.ok, `${sql}: ${answer.message}`).toBe(true);
-            expect(answer.rows[0]!.r).not.toBeNull();
+            expect(readColumn(answer.rows[0], "r")).not.toBeNull();
           }
 
-          const snapshot = (
-            await as(
-              opA,
-              "aal2",
-              "SELECT public.read_eve_governance_snapshot_for_session($1::uuid) AS r",
-              [A],
-            )
-          ).rows[0]!.r as Record<string, unknown>;
+          const snapshot = readColumn(
+            (
+              await as(
+                opA,
+                "aal2",
+                "SELECT public.read_eve_governance_snapshot_for_session($1::uuid) AS r",
+                [A],
+              )
+            ).rows[0],
+            "r",
+          );
 
           expect(snapshot).toMatchObject({ id: "global" });
         }));
@@ -522,7 +542,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(answer.ok, answer.message).toBe(true);
 
-        return answer.rows[0]!.n as number;
+        return readInteger(readColumn(answer.rows[0], "n"));
       };
 
       it("a tenant administrator who is not an operator reads no Eve row of the organization, at aal1 or aal2; an aal1 operator reads none; an aal2 operator reads them; another organization's operator reads none", () =>
@@ -539,12 +559,17 @@ describe.skipIf(!ADMIN_URL)(
             "eve_policy_decisions",
           ]) {
             expect(
-              (
-                await db.query(
-                  `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1`,
-                  [A],
-                )
-              ).rows[0]!.n,
+              readInteger(
+                readColumn(
+                  (
+                    await db.query(
+                      `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1`,
+                      [A],
+                    )
+                  ).rows[0],
+                  "n",
+                ),
+              ),
               `${table} fixture`,
             ).toBeGreaterThan(0);
             await expect(count(adminA, "aal1", table, A)).resolves.toBe(0);

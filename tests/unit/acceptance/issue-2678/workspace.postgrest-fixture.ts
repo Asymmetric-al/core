@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { expect } from "vitest";
 
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
@@ -13,35 +13,65 @@ import {
 } from "./identity-keys.postgrest-fixture";
 
 import type { AuthContext } from "../../../../packages/auth/context";
+import { fixtureSetting, readResponseText } from "./harness";
 
 export const PEOPLE = ["X", "Y", "U", "S"] as const;
 
 export type Person = (typeof PEOPLE)[number];
 
-const KEYS = [
-  "TA",
-  "TB",
-  ...["mXA", "mXB", "mYA", "mYB", "mUA", "mSA"],
-  ...["pXA", "pXB", "pY", "pYB", "wXA", "wXB", "wYB"],
-  ...["pdXA", "pdXB", "pdY", "pdYB", "pdAnon"],
-  ...["dXA", "dXB", "dY", "dYB", "dAnon"],
-  ...["tXA", "tXB", "tY", "tYB", "tNull"],
-  ...["frXA", "frXB", "frY", "frYB", "frAnon"],
-  ...["aXA", "aY", "gXA", "gXB", "gY", "gYB", "plXA"],
-  ...["postXA", "postXB", "postY", "postYB"],
-] as const;
-
-export type Key = (typeof KEYS)[number];
-
 export function workspaceFixture() {
-  const id = Object.fromEntries(KEYS.map((k) => [k, randomUUID()])) as Record<
-    Key,
-    string
-  >;
+  const id = {
+    TA: randomUUID(),
+    TB: randomUUID(),
+    mXA: randomUUID(),
+    mXB: randomUUID(),
+    mYA: randomUUID(),
+    mYB: randomUUID(),
+    mUA: randomUUID(),
+    mSA: randomUUID(),
+    pXA: randomUUID(),
+    pXB: randomUUID(),
+    pY: randomUUID(),
+    pYB: randomUUID(),
+    wXA: randomUUID(),
+    wXB: randomUUID(),
+    wYB: randomUUID(),
+    pdXA: randomUUID(),
+    pdXB: randomUUID(),
+    pdY: randomUUID(),
+    pdYB: randomUUID(),
+    pdAnon: randomUUID(),
+    dXA: randomUUID(),
+    dXB: randomUUID(),
+    dY: randomUUID(),
+    dYB: randomUUID(),
+    dAnon: randomUUID(),
+    tXA: randomUUID(),
+    tXB: randomUUID(),
+    tY: randomUUID(),
+    tYB: randomUUID(),
+    tNull: randomUUID(),
+    frXA: randomUUID(),
+    frXB: randomUUID(),
+    frY: randomUUID(),
+    frYB: randomUUID(),
+    frAnon: randomUUID(),
+    aXA: randomUUID(),
+    aY: randomUUID(),
+    gXA: randomUUID(),
+    gXB: randomUUID(),
+    gY: randomUUID(),
+    gYB: randomUUID(),
+    plXA: randomUUID(),
+    postXA: randomUUID(),
+    postXB: randomUUID(),
+    postY: randomUUID(),
+    postYB: randomUUID(),
+  };
 
-  const user = {} as Record<Person, string>;
-  const token = {} as Record<Person, string>;
-  const db = new pg.Client({ connectionString: database });
+  const user: Partial<Record<Person, string>> = {};
+  const token: Partial<Record<Person, string>> = {};
+  const db = new Client({ connectionString: database });
   let connected = false;
 
   const publicEnv = {
@@ -49,7 +79,13 @@ export function workspaceFixture() {
     key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   };
 
-  const api = (path: string, init: RequestInit & { key: string }) =>
+  const api = (
+    path: string,
+    init: Omit<RequestInit, "headers"> & {
+      key: string;
+      headers?: Record<string, string>;
+    },
+  ) =>
     fetch(`${url}/${path}`, {
       ...init,
       headers: {
@@ -60,7 +96,7 @@ export function workspaceFixture() {
       },
     });
 
-  const wY = () => user.X;
+  const wY = () => readResponseText(user, "X");
 
   const membership = (who: Person, tenant: "TA" | "TB") =>
     ({
@@ -71,19 +107,20 @@ export function workspaceFixture() {
     })[who];
 
   function auth(who: Person, tenant: "TA" | "TB" = "TA"): AuthContext {
+    const userId = readResponseText(user, who);
     const role = who === "S" ? "staff" : "missionary";
 
     return {
-      userId: user[who],
+      userId,
       email: null,
       tenantId: id[tenant],
       role,
       memberships: membershipsForRole(role, id[tenant]),
-      profileId: user[who],
+      profileId: userId,
       isAuthenticated: true,
       assignment: {
         assignmentId: membership(who, tenant),
-        userId: user[who],
+        userId,
         tenantId: id[tenant],
         revision: "1",
         membershipRole: role,
@@ -91,7 +128,7 @@ export function workspaceFixture() {
         isTenantAdmin: false,
       },
       assignmentDenial: null,
-    } as AuthContext;
+    };
   }
 
   function request(
@@ -100,16 +137,23 @@ export function workspaceFixture() {
     path: string,
     body?: unknown,
   ): NextRequest {
-    return new NextRequest(`http://localhost${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${token[who]}`,
-        "sec-fetch-site": "same-origin",
-        "idempotency-key": randomUUID(),
-        ...(body ? { "content-type": "application/json" } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
+    const headers = {
+      authorization: `Bearer ${token[who]}`,
+      "sec-fetch-site": "same-origin",
+      "idempotency-key": randomUUID(),
+    };
+
+    const hasBody = Boolean(body);
+
+    const init = hasBody
+      ? {
+          method,
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }
+      : { method, headers };
+
+    return new NextRequest(`http://localhost${path}`, init);
   }
 
   async function provision() {
@@ -141,7 +185,7 @@ export function workspaceFixture() {
       });
 
       expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
-      user[who] = (await created.json()).id;
+      user[who] = readResponseText(await created.json(), "id");
 
       const login = await api("auth/v1/token?grant_type=password", {
         key: anon,
@@ -150,12 +194,12 @@ export function workspaceFixture() {
       });
 
       expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
-      token[who] = (await login.json()).access_token;
+      token[who] = readResponseText(await login.json(), "access_token");
     }
 
     await db.connect();
     connected = true;
-    const q = (k: Key) => `'${id[k]}'::uuid`;
+    const q = (k: keyof typeof id) => `'${id[k]}'::uuid`;
     const u = (who: Person) => `'${user[who]}'::uuid`;
     await db.query("begin");
 
@@ -287,7 +331,7 @@ export function workspaceFixture() {
       for (const who of PEOPLE) {
         if (user[who]) {
           const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
-            key: service!,
+            key: fixtureSetting(service),
             method: "DELETE",
           });
 
@@ -303,3 +347,5 @@ export function workspaceFixture() {
 
   return { id, user, token, db, wY, auth, request, provision, cleanup };
 }
+
+export type Key = keyof ReturnType<typeof workspaceFixture>["id"];

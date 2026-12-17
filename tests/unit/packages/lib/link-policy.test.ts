@@ -23,8 +23,8 @@ describe("posts/link-policy", () => {
     expect(normalizePostLinkHref("http://example.com/")).toBe(
       "http://example.com/",
     );
-    expect(normalizePostLinkHref("javascript:alert(1)")).toBe(null);
-    expect(normalizePostLinkHref("ftp://files.example/")).toBe(null);
+    expect(normalizePostLinkHref("javascript:alert(1)")).toBeNull();
+    expect(normalizePostLinkHref("ftp://files.example/")).toBeNull();
   });
 
   it("accepts bare hostnames by assuming https", () => {
@@ -32,9 +32,9 @@ describe("posts/link-policy", () => {
   });
 
   it("rejects empty, leading/trailing whitespace, and internal spaces", () => {
-    expect(normalizePostLinkHref("")).toBe(null);
-    expect(normalizePostLinkHref("  https://a.com  ")).toBe(null);
-    expect(normalizePostLinkHref("https://a com")).toBe(null);
+    expect(normalizePostLinkHref("")).toBeNull();
+    expect(normalizePostLinkHref("  https://a.com  ")).toBeNull();
+    expect(normalizePostLinkHref("https://a com")).toBeNull();
   });
 
   it("keeps a mailto link to one plain address and nothing more (ruling of 29 November, WP7 1d item 16)", () => {
@@ -61,7 +61,7 @@ describe("posts/link-policy", () => {
       "mailto:pat@example",
       "mailto:pat@@example.org",
     ]) {
-      expect(normalizePostLinkHref(refused), refused).toBe(null);
+      expect(normalizePostLinkHref(refused), refused).toBeNull();
     }
   });
 

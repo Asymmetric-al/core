@@ -1,4 +1,12 @@
+import type { AuthenticatedContext } from "@asym/auth/context";
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { createMissionaryPost } from "../../../../../packages/api/src/posts/create";
 import { FEED_POST_SELECT } from "../../../../../packages/api/src/posts/select";
@@ -16,13 +24,23 @@ const auth = {
   profileId: "profile-1",
   tenantId: "tenant-1",
   role: "missionary",
-} as never;
+  email: null,
+  memberships: membershipsForRole("missionary", "tenant-1"),
+} satisfies AuthenticatedContext;
 
 function sessionClient(
   refusal: { code: string; message: string; hint?: string } | null = null,
   readBack: "row" | "fails" = "row",
 ) {
-  const rpc = vi.fn(async () =>
+  const rpc = vi.fn<
+    (
+      name: string,
+      args: unknown,
+    ) => Promise<{
+      data: { id: string; revision: string } | string | null;
+      error: typeof refusal;
+    }>
+  >(async () =>
     refusal
       ? { data: null, error: refusal }
       : {
@@ -45,30 +63,40 @@ function sessionClient(
     review_state: "submitted",
   };
 
-  const from = vi.fn((table: string) => {
-    reads.push(["from", table]);
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
 
-    const chain = {
-      select: (columns: string) => {
-        reads.push(["select", columns]);
+    if (pathname.startsWith("/rest/v1/rpc/")) {
+      const result = await rpc(
+        pathname.slice("/rest/v1/rpc/".length),
+        await parsePostgrestJsonBody(init, z.json()),
+      );
 
-        return chain;
-      },
-      eq: (column: string, value: unknown) => {
-        reads.push(["eq", column, value]);
+      return result.error
+        ? Response.json(result.error, { status: 400 })
+        : Response.json(result.data);
+    }
 
-        return chain;
-      },
-      single: async () =>
-        readBack === "row"
-          ? { data: created, error: null }
-          : { data: null, error: { message: "read-back detail" } },
-    };
+    reads.push(["from", pathname.replace("/rest/v1/", "")]);
 
-    return chain;
+    for (const [key, value] of searchParams) {
+      if (key === "select") {
+        reads.push(["select", value]);
+      } else {
+        reads.push([
+          value.slice(0, value.indexOf(".")),
+          key,
+          value.slice(value.indexOf(".") + 1),
+        ]);
+      }
+    }
+
+    return readBack === "row"
+      ? Response.json(created)
+      : Response.json({ message: "read-back detail" }, { status: 400 });
   });
 
-  return { client: { rpc, from } as never, rpc, reads };
+  return { client, rpc, reads };
 }
 
 describe("postWriteSchema", () => {
@@ -97,7 +125,7 @@ describe("postWriteSchema", () => {
     ]) {
       expect(() =>
         postWriteSchema.parse({ content: doc("Hi"), ...bad }),
-      ).toThrow();
+      ).toThrow(z.ZodError);
     }
   });
 
@@ -112,8 +140,10 @@ describe("postWriteSchema", () => {
   });
 
   it("refuses an update with no words or images", () => {
-    expect(() => postWriteSchema.parse({ content: doc("   ") })).toThrow();
-    expect(() => postWriteSchema.parse({ content: "" })).toThrow();
+    expect(() => postWriteSchema.parse({ content: doc("   ") })).toThrow(
+      z.ZodError,
+    );
+    expect(() => postWriteSchema.parse({ content: "" })).toThrow(z.ZodError);
   });
 
   it("only accepts image or video media with real URLs", () => {
@@ -122,7 +152,7 @@ describe("postWriteSchema", () => {
         content: doc("Hi"),
         media: [{ url: "javascript:alert(1)", type: "image" }],
       }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 });
 
@@ -157,18 +187,21 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     expect(FEED_POST_SELECT).not.toContain("*");
     expect(reads).toEqual([
       ["from", "posts"],
-      ["select", FEED_POST_SELECT],
+      ["select", FEED_POST_SELECT.replaceAll(" ", "")],
       ["eq", "id", "post-1"],
     ]);
+
+    const post: unknown = expect.objectContaining({
+      id: "post-1",
+      review_state: "submitted",
+      media: [],
+      image_url: null,
+    });
+
     expect(result).toEqual({
       ok: true,
       revision: "2026-11-11T12:00:01.000Z",
-      post: expect.objectContaining({
-        id: "post-1",
-        review_state: "submitted",
-        media: [],
-        image_url: null,
-      }),
+      post,
     });
   });
 
@@ -263,7 +296,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
   it("WP7 1e fix round F4: a command that committed but named no revision answers the bare id and reads nothing back, so no read's updated_at stands in for a revision", async () => {
     const log = vi.spyOn(console, "error").mockReturnValue(undefined);
     const { client, rpc, reads } = sessionClient();
-    rpc.mockResolvedValueOnce({ data: "post-1", error: null } as never);
+    rpc.mockResolvedValueOnce({ data: "post-1", error: null });
 
     const result = await createMissionaryPost({
       supabase: client,

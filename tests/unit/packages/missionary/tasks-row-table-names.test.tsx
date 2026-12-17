@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { TaskRow } from "../../../../packages/missionary/components/tasks/task-row";
 import { TaskTable } from "../../../../packages/missionary/components/tasks/task-table";
@@ -34,7 +34,7 @@ const ben = makeTask({
   status: "completed",
 });
 
-it("names each task card's actions menu for its own task", async () => {
+test("names each task card's actions menu for its own task", async () => {
   render(
     <>
       {[anna, ben].map((task, index) => (
@@ -42,9 +42,9 @@ it("names each task card's actions menu for its own task", async () => {
           key={task.id}
           task={task}
           index={index}
-          onComplete={vi.fn()}
-          onEdit={vi.fn()}
-          onDelete={vi.fn()}
+          onComplete={vi.fn<() => void>()}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
         />
       ))}
     </>,
@@ -67,8 +67,8 @@ it("names each task card's actions menu for its own task", async () => {
   ).resolves.toBeTruthy();
 });
 
-it("gives a task card's completion checkbox one name in both states", () => {
-  const onComplete = vi.fn();
+test("gives a task card's completion checkbox one name in both states", () => {
+  const onComplete = vi.fn<(id: Task["id"]) => void>();
   render(
     <>
       {[anna, ben].map((task, index) => (
@@ -77,8 +77,8 @@ it("gives a task card's completion checkbox one name in both states", () => {
           task={task}
           index={index}
           onComplete={() => onComplete(task.id)}
-          onEdit={vi.fn()}
-          onDelete={vi.fn()}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
         />
       ))}
     </>,
@@ -100,18 +100,18 @@ it("gives a task card's completion checkbox one name in both states", () => {
   expect(onComplete).toHaveBeenCalledWith("task-2");
 });
 
-it("names each table row's actions menu for its own task", async () => {
-  const onEdit = vi.fn();
+test("names each table row's actions menu for its own task", async () => {
+  const onEdit = vi.fn<() => void>();
   render(
     <TaskTable
       tasks={[anna, ben]}
       selectedTaskIds={[]}
-      onToggleSelection={vi.fn()}
-      onSelectAll={vi.fn()}
-      onTaskClick={vi.fn()}
-      onStatusChange={vi.fn()}
+      onToggleSelection={vi.fn<() => void>()}
+      onSelectAll={vi.fn<() => void>()}
+      onTaskClick={vi.fn<() => void>()}
+      onStatusChange={vi.fn<() => void>()}
       onEdit={onEdit}
-      onDelete={vi.fn()}
+      onDelete={vi.fn<() => void>()}
     />,
   );
 

@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { ROOT, SCRIPT, SCRIPT_REL } from "./harness";
 
@@ -31,12 +32,19 @@ const keySiteLines = (text: string) =>
     ),
   ].map((m) => text.slice(0, m.index).split("\n").length);
 
-type Entry = { file: string; kind: string; count: number; lines: number[] };
+const allowlist = z.object({
+  entries: z.array(
+    z.object({
+      file: z.string(),
+      kind: z.string(),
+      count: z.number(),
+      lines: z.array(z.number()),
+    }),
+  ),
+});
 
 const entry = () => {
-  const doc = JSON.parse(readFileSync(ALLOWLIST, "utf-8")) as {
-    entries: Entry[];
-  };
+  const doc = allowlist.parse(JSON.parse(readFileSync(ALLOWLIST, "utf-8")));
 
   const matches = doc.entries.filter(
     (e) => e.file === SCRIPT_REL && e.kind === "service_role_key",
@@ -44,7 +52,13 @@ const entry = () => {
 
   expect(matches, "exactly one verify-money-units entry").toHaveLength(1);
 
-  return matches[0]!;
+  const match = matches[0];
+
+  if (!match) {
+    throw new Error("Missing verify-money-units allowlist entry");
+  }
+
+  return match;
 };
 
 describe("#2419 static contract", () => {

@@ -1,7 +1,8 @@
+import { readStrings, readColumn } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   leftovers,
@@ -28,8 +29,15 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { createProviderSession } from "../shared/provider-session";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the direct refund guard database",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -49,7 +57,7 @@ const READ_PAGE =
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8c-2: the direct refund commands check the refund capability, the approval policy and open disputes themselves (plan:1145-1147; real stack, every case rolled back; tests/docs/adr/0010)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -69,14 +77,18 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(db, intake);
-      const stage = (await giftOf(db, intake.donationId))!;
+      const stage = readStagedGift(await giftOf(db, intake.donationId));
 
-      const revision = (
-        await db.query(
-          "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
-          [stage.id],
-        )
-      ).rows[0].rev as string;
+      const revision = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
+              [stage.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const approved = await asCaller(
         db,
@@ -87,8 +99,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(approved.ok, approved.message).toBe(true);
 
-      const gift = (approved.rows[0]!.r as { posted_gift_id: string })
-        .posted_gift_id;
+      const gift = readText(readCommand(approved.rows[0]).posted_gift_id);
 
       await db.query(
         "INSERT INTO private.staff_refund_activation(tenant_id) VALUES ($1)",
@@ -103,28 +114,34 @@ describe.skipIf(!ADMIN_URL)(
     async function capabilities(who: Staff) {
       await role(db, null);
 
-      return (
-        await db.query("SELECT authz.assignment_capabilities($1) AS caps", [
-          who.assignment,
-        ])
-      ).rows[0].caps as string[];
+      return readStrings(
+        readRow(
+          (
+            await db.query("SELECT authz.assignment_capabilities($1) AS caps", [
+              who.assignment,
+            ])
+          ).rows[0],
+        ).caps,
+      );
     }
 
     async function refundWrites(f: Posted) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT
+      return readRow(
+        (
+          await db.query(
+            `SELECT
              (SELECT count(*)::int FROM private.posted_refund_reservations
                WHERE tenant_id=$1 AND posted_gift_id=$2) AS reserved,
              (SELECT count(*)::int FROM public.donation_saga_outbox
                WHERE tenant_id=$1 AND donation_id=$3 AND request_kind='refund') AS queued,
              (SELECT count(*)::int FROM private.posted_item_commands
                WHERE tenant_id=$1 AND posted_gift_id=$2) AS items`,
-          [f.A.tenant, f.gift, f.intake.donationId],
-        )
-      ).rows[0] as { reserved: number; queued: number; items: number };
+            [f.A.tenant, f.gift, f.intake.donationId],
+          )
+        ).rows[0],
+      );
     }
 
     const nothingWritten = { reserved: 0, queued: 0, items: 0 };
@@ -146,12 +163,14 @@ describe.skipIf(!ADMIN_URL)(
     async function applyRefundItem(who: Staff, f: Posted, cents: number) {
       await role(db, null);
 
-      const revision = (
-        await db.query(
-          "SELECT revision FROM private.posted_gift_revision_state WHERE tenant_id=$1 AND posted_gift_id=$2",
-          [f.A.tenant, f.gift],
-        )
-      ).rows[0]?.revision as number;
+      const revision = readRow(
+        (
+          await db.query(
+            "SELECT revision FROM private.posted_gift_revision_state WHERE tenant_id=$1 AND posted_gift_id=$2",
+            [f.A.tenant, f.gift],
+          )
+        ).rows[0],
+      ).revision;
 
       expect(revision).toEqual(expect.any(Number));
 
@@ -172,7 +191,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
       expect(result.ok, result.message).toBe(true);
 
-      return result.rows[0]!.r as Record<string, unknown>;
+      return readCommand(result.rows[0]);
     }
 
     async function disputeEvent(f: Posted, id: string, status: string) {
@@ -214,12 +233,16 @@ describe.skipIf(!ADMIN_URL)(
     async function openDisputes(f: Posted) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT count(*)::int AS n FROM public.gift_disputes WHERE tenant_id=$1 AND donation_id=$2 AND status='open'",
-          [f.A.tenant, f.intake.donationId],
-        )
-      ).rows[0].n as number;
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.gift_disputes WHERE tenant_id=$1 AND donation_id=$2 AND status='open'",
+              [f.A.tenant, f.intake.donationId],
+            )
+          ).rows[0],
+        ).n,
+      );
     }
 
     it("a finance member without contributions.run_refunds is refused by request_gift_refund and by the refund item, under no_approval_required, with nothing reserved or queued (plan:1146)", () =>
@@ -254,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const allowed = await requestRefund(f.admin, f.gift, 1000);
         expect(allowed.ok, allowed.message).toBe(true);
-        expect(allowed.rows[0]!.r).toMatchObject({ status: "queued" });
+        expect(readRow(allowed.rows[0]).r).toMatchObject({ status: "queued" });
         await expect(refundWrites(f)).resolves.toEqual({
           reserved: 1,
           queued: 1,
@@ -274,23 +297,28 @@ describe.skipIf(!ADMIN_URL)(
             "contributions.run_refunds",
           );
 
-          if (mode) {
-            expect((await setPolicy(f.admin, mode)).ok).toBe(true);
-          }
+          const policy = mode ? await setPolicy(f.admin, mode) : undefined;
+          expect(policy?.ok).toBe(mode ? true : undefined);
 
           await role(db, null);
           expect(
-            (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.contribution_approval_policies WHERE tenant_id=$1",
-                [f.A.tenant],
-              )
-            ).rows[0].n,
+            readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.contribution_approval_policies WHERE tenant_id=$1",
+                    [f.A.tenant],
+                  )
+                ).rows[0],
+              ).n,
+            ),
           ).toBe(mode ? 1 : 0);
 
           const waiting = await requestRefund(f.admin, f.gift, 1000);
           expect(waiting.ok, waiting.message).toBe(true);
-          expect(waiting.rows[0]!.r).toEqual({ status: "approval_required" });
+          expect(readRow(waiting.rows[0]).r).toEqual({
+            status: "approval_required",
+          });
           await expect(refundWrites(f)).resolves.toEqual(nothingWritten);
 
           expect((await setPolicy(f.admin, "no_approval_required")).ok).toBe(
@@ -298,7 +326,9 @@ describe.skipIf(!ADMIN_URL)(
           );
           const allowed = await requestRefund(f.admin, f.gift, 1000);
           expect(allowed.ok, allowed.message).toBe(true);
-          expect(allowed.rows[0]!.r).toMatchObject({ status: "queued" });
+          expect(readRow(allowed.rows[0]).r).toMatchObject({
+            status: "queued",
+          });
           await expect(refundWrites(f)).resolves.toMatchObject({
             reserved: 1,
             queued: 1,
@@ -332,7 +362,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(openDisputes(f)).resolves.toBe(0);
         const allowed = await requestRefund(f.admin, f.gift, 500);
         expect(allowed.ok, allowed.message).toBe(true);
-        expect(allowed.rows[0]!.r).toMatchObject({ status: "queued" });
+        expect(readRow(allowed.rows[0]).r).toMatchObject({ status: "queued" });
       }));
   },
 );
@@ -340,15 +370,14 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8c-2: the local reconciliation check reports its findings and changes nothing (plan:1152; real stack, fixture committed so a write in the check's own transaction shows; tests/docs/adr/0010)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let fx: Fixture;
     let finance: Staff;
     let admin: Staff;
 
-    const ids = {} as Record<
-      "planted" | "afterAbandon" | "staged" | "posted",
-      string
-    >;
+    const ids: Partial<
+      Record<"planted" | "afterAbandon" | "staged" | "posted", string>
+    > = {};
 
     async function moneyDigest(tenant: string) {
       await role(db, null);
@@ -372,16 +401,18 @@ describe.skipIf(!ADMIN_URL)(
       const digest: Record<string, string> = {};
 
       for (const table of [...tables, "public.tenants"]) {
-        const row = (
-          await db.query(
-            `SELECT count(*)::int AS n,
+        const row = readRow(
+          (
+            await db.query(
+              `SELECT count(*)::int AS n,
                     md5(coalesce(string_agg(t::text || '@' || t.xmin::text, '|' ORDER BY t::text), '')) AS d
                FROM ${table} AS t WHERE ${table === "public.tenants" ? "t.id" : "t.tenant_id"}=$1`,
-            [tenant],
-          )
-        ).rows[0];
+              [tenant],
+            )
+          ).rows[0],
+        );
 
-        digest[table] = `${row.n}:${row.d}`;
+        digest[table] = `${readInteger(row.n)}:${readText(row.d)}`;
       }
 
       expect(digest["public.posted_gifts"]).toMatch(/^1:/);
@@ -484,14 +515,18 @@ describe.skipIf(!ADMIN_URL)(
         ids.staged = staged.donationId;
         const postedIntake = await giftIntake(db, A);
         await pay(db, postedIntake);
-        const stage = (await giftOf(db, postedIntake.donationId))!;
+        const stage = readStagedGift(await giftOf(db, postedIntake.donationId));
 
-        const revision = (
-          await db.query(
-            "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
-            [stage.id],
-          )
-        ).rows[0].rev as string;
+        const revision = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
+                [stage.id],
+              )
+            ).rows[0],
+          ).rev,
+        );
 
         const approved = await asCaller(
           db,
@@ -511,10 +546,12 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       try {
-        if (fx) {
+        if (fx !== undefined) {
           const made = {
             tenants: [fx.A.tenant, fx.B.tenant],
-            users: [finance, admin].filter(Boolean).map((s) => s.user),
+            users: [finance, admin].flatMap((person) =>
+              person === undefined ? [] : [person.user],
+            ),
           };
 
           await removeTenantsAndLogins(db, made);
@@ -538,9 +575,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(before[runs]).toMatch(/^0:/);
         const page = await readPageSignedIn(finance, session);
         expect(page.ok, page.message).toBe(true);
-        const unstaged = [ids.planted, ids.afterAbandon].sort();
+
+        const unstaged = [
+          readText(ids.planted),
+          readText(ids.afterAbandon),
+        ].sort();
+
         const checkedCounts = { intakes: 4, paid: 4, staged: 2, posted: 1 };
-        expect(page.rows[0]!.page).toMatchObject({
+        expect(readRow(page.rows[0]).page).toMatchObject({
           status: "failed",
           nextCursor: null,
           checkedCounts,
@@ -560,7 +602,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(recorded.rows).toEqual([
           {
-            id: (page.rows[0]!.page as { runId: string }).runId,
+            id: readColumn(page.rows[0], "page", "runId"),
             status: "failed",
             checked_counts: checkedCounts,
           },

@@ -2,7 +2,15 @@ import { createHash } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import sharp from "sharp";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const {
   getAuthContextMock,
@@ -11,9 +19,16 @@ const {
   uploadMock,
   getPublicUrlMock,
   storageFromMock,
-  envState,
 } = vi.hoisted(() => {
-  const upload = vi.fn().mockResolvedValue({ data: null, error: null });
+  const upload = vi
+    .fn<
+      (
+        path: string,
+        body: unknown,
+        options: unknown,
+      ) => Promise<{ data: null; error: null }>
+    >()
+    .mockResolvedValue({ data: null, error: null });
 
   const getPublicUrl = vi.fn(() => ({
     data: { publicUrl: "https://storage.example/email-assets/file.png" },
@@ -28,12 +43,6 @@ const {
     uploadMock: upload,
     getPublicUrlMock: getPublicUrl,
     storageFromMock: storageFrom,
-    envState: {
-      NEXT_PUBLIC_CLOUDINARY_ENABLED: false as boolean,
-      NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: undefined as string | undefined,
-      NEXT_PUBLIC_CLOUDINARY_API_KEY: undefined as string | undefined,
-      CLOUDINARY_API_SECRET: undefined as string | undefined,
-    },
   };
 });
 
@@ -51,25 +60,15 @@ vi.mock("@asym/auth/context", () => ({
   }),
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createRequestSessionClient: async () => ({}),
-  }),
-);
-
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
 
-vi.mock("@asym/env", () => ({
-  serverEnv: envState,
-  clientEnv: envState,
-}));
+async function postUpload(request: NextRequest) {
+  const { POST } = await import("../../../../../packages/api/src/email/assets");
 
-import { POST } from "../../../../../packages/api/src/email/assets";
-import { generateCloudinarySignature } from "../../../../../packages/lib/cloudinary-server";
+  return await POST(request);
+}
 
 const PNG_TRUNCATED = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
@@ -103,7 +102,7 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xff_ff_ff_ff) >>> 0;
 }
 
-function pngBytesOfLength(size: number): Uint8Array {
+function pngBytesOfLength(size: number) {
   const iendOffset = REAL_PNG.byteLength - 12;
   const textPayloadSize = size - REAL_PNG.byteLength - 12;
 
@@ -157,15 +156,16 @@ function createUploadRequest(
 }
 
 function resetEnv() {
-  envState.NEXT_PUBLIC_CLOUDINARY_ENABLED = false;
-  envState.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME = undefined;
-  envState.NEXT_PUBLIC_CLOUDINARY_API_KEY = undefined;
-  envState.CLOUDINARY_API_SECRET = undefined;
+  vi.stubEnv("NEXT_PUBLIC_CLOUDINARY_ENABLED", undefined);
+  vi.stubEnv("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME", undefined);
+  vi.stubEnv("NEXT_PUBLIC_CLOUDINARY_API_KEY", undefined);
+  vi.stubEnv("CLOUDINARY_API_SECRET", undefined);
 }
 
 describe("api/email/assets/upload", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.resetModules();
     resetEnv();
     vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue("uuid-1234");
     getAuthContextMock.mockResolvedValue({
@@ -188,6 +188,7 @@ describe("api/email/assets/upload", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it.each([
@@ -203,15 +204,22 @@ describe("api/email/assets/upload", () => {
       expect((await req.clone().arrayBuffer()).byteLength).toBeLessThan(
         4_500_000,
       );
-      const response = await POST(req);
+      const response = await postUpload(req);
       expect(response.status).toBe(status);
 
-      if (status === 413) {
-        await expect(response.json()).resolves.toEqual({
-          error: "Image file must be 4 MB or smaller.",
-          requestId: "uuid-1234",
-        });
-      }
+      const payload: unknown = await response.json();
+
+      const refusal = {
+        error: "Image file must be 4 MB or smaller.",
+        requestId: "uuid-1234",
+      };
+
+      const success: unknown = expect.objectContaining({
+        success: true,
+        url: "https://storage.example/email-assets/file.png",
+      });
+
+      expect(payload).toEqual(status === 413 ? refusal : success);
     },
   );
 
@@ -229,7 +237,7 @@ describe("api/email/assets/upload", () => {
 
       const parse = vi.spyOn(Response.prototype, "formData");
       const originalParse = vi.spyOn(req, "formData");
-      const response = await POST(req);
+      const response = await postUpload(req);
       expect(response.status).toBe(413);
       await expect(response.json()).resolves.toEqual({
         error: "Image file must be 4 MB or smaller.",
@@ -242,34 +250,34 @@ describe("api/email/assets/upload", () => {
   );
 
   it("rejects unsupported image MIME types", async () => {
-    const response = await POST(
+    const response = await postUpload(
       createUploadRequest(
         new File(["not an image"], "file.svg", { type: "image/svg+xml" }),
       ),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(415);
-    expect(body.error).toContain("Unsupported image type");
+    await expect(response.json()).resolves.toHaveProperty(
+      "error",
+      expect.stringContaining("Unsupported image type"),
+    );
     expect(uploadMock).not.toHaveBeenCalled();
   });
 
   it("stores images in tenant-scoped Supabase Storage paths", async () => {
-    const response = await POST(
+    const response = await postUpload(
       createUploadRequest(
         new File([REAL_PNG], "hero.png", { type: "image/png" }),
         "template_9",
       ),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(201);
-    expect(body.url).toBe("https://storage.example/email-assets/file.png");
-    expect(body.asset.url).toBe(
-      "https://storage.example/email-assets/file.png",
-    );
+    await expect(response.json()).resolves.toMatchObject({
+      success: true,
+      url: "https://storage.example/email-assets/file.png",
+      asset: { url: "https://storage.example/email-assets/file.png" },
+    });
     expect(storageFromMock).toHaveBeenCalledWith("email-assets");
     expect(uploadMock).toHaveBeenCalledWith(
       "email-assets/tenant_1/template_9/uuid-1234.png",
@@ -282,44 +290,48 @@ describe("api/email/assets/upload", () => {
   });
 
   it("returns 503 when Cloudinary is enabled but not fully configured", async () => {
-    envState.NEXT_PUBLIC_CLOUDINARY_ENABLED = true;
-    const fetchMock = vi.spyOn(globalThis, "fetch");
+    vi.stubEnv("NEXT_PUBLIC_CLOUDINARY_ENABLED", "true");
 
-    const response = await POST(
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("Unexpected asset upload"));
+
+    const response = await postUpload(
       createUploadRequest(
         new File([REAL_PNG], "hero.png", { type: "image/png" }),
       ),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(503);
-    expect(body.error).toBe(
-      "Cloudinary image upload is enabled but not fully configured.",
-    );
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Cloudinary image upload is enabled but not fully configured.",
+    });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(uploadMock).not.toHaveBeenCalled();
   });
 
   it("signs live Cloudinary uploads with SHA-256 via generateCloudinarySignature", async () => {
-    envState.NEXT_PUBLIC_CLOUDINARY_ENABLED = true;
-    envState.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME = "demo";
-    envState.NEXT_PUBLIC_CLOUDINARY_API_KEY = "1234";
-    envState.CLOUDINARY_API_SECRET = "abcd";
+    vi.stubEnv("NEXT_PUBLIC_CLOUDINARY_ENABLED", "true");
+    vi.stubEnv("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME", "demo");
+    vi.stubEnv("NEXT_PUBLIC_CLOUDINARY_API_KEY", "1234");
+    vi.stubEnv("CLOUDINARY_API_SECRET", "abcd");
 
     vi.useFakeTimers();
     vi.setSystemTime(new Date(1_315_060_510 * 1000));
 
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
+      Response.json(
+        {
           secure_url:
             "https://res.cloudinary.com/demo/image/upload/v1/email-assets/tenant_1/template_1/uuid-1234.png",
           public_id: "email-assets/tenant_1/template_1/uuid-1234",
-        }),
+        },
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     );
+
+    const { generateCloudinarySignature } =
+      await import("../../../../../packages/lib/cloudinary-server");
 
     const expected = generateCloudinarySignature({
       folder: "email-assets/tenant_1/template_1",
@@ -337,27 +349,27 @@ describe("api/email/assets/upload", () => {
       .update(liveStringToSign)
       .digest("hex");
 
-    const response = await POST(
+    const response = await postUpload(
       createUploadRequest(
         new File([REAL_PNG], "hero.png", { type: "image/png" }),
       ),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(201);
-    expect(body.url).toBe(
-      "https://res.cloudinary.com/demo/image/upload/v1/email-assets/tenant_1/template_1/uuid-1234.png",
-    );
-    expect(body.asset.provider).toBe("cloudinary");
+    await expect(response.json()).resolves.toMatchObject({
+      success: true,
+      url: "https://res.cloudinary.com/demo/image/upload/v1/email-assets/tenant_1/template_1/uuid-1234.png",
+      asset: { provider: "cloudinary" },
+    });
     expect(fetchMock).toHaveBeenCalledOnce();
 
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe("https://api.cloudinary.com/v1_1/demo/image/upload");
     expect(init).toMatchObject({ method: "POST" });
 
-    const uploaded = init?.body as FormData;
-    const signature = String(uploaded.get("signature"));
+    const uploaded = init?.body;
+    assert(uploaded instanceof FormData, "the upload sends form data");
+    const signature = uploaded.get("signature");
     expect(independentLiveDigest).toBe(
       "54071de8e8ab0810fa44e425dc682d2caa5982f50f470ec1a7cdddcb8970ccc3",
     );
@@ -424,7 +436,7 @@ describe("api/email/assets/upload", () => {
       new File([REAL_PNG], "wrong.jpg", { type: "image/png" }),
     ],
   ])("refuses %s with 415 before any upload", async (_label, file) => {
-    const response = await POST(createUploadRequest(file));
+    const response = await postUpload(createUploadRequest(file));
     expect(response.status).toBe(415);
     expect(uploadMock).not.toHaveBeenCalled();
   });
@@ -437,16 +449,18 @@ describe("api/email/assets/upload", () => {
   ] as const)(
     "accepts verified %s bytes and derives stored extension and MIME type from bytes",
     async (_label, bytes, filename, expectedMime, expectedExt) => {
-      const response = await POST(
+      const response = await postUpload(
         createUploadRequest(
           new File([bytes], filename, { type: expectedMime }),
           "template_2",
         ),
       );
 
-      const body = await response.json();
       expect(response.status).toBe(201);
-      expect(body.asset.contentType).toBe(expectedMime);
+      await expect(response.json()).resolves.toMatchObject({
+        success: true,
+        asset: { contentType: expectedMime },
+      });
       expect(uploadMock).toHaveBeenCalledWith(
         `email-assets/tenant_1/template_2/uuid-1234.${expectedExt}`,
         expect.any(File),
@@ -458,15 +472,21 @@ describe("api/email/assets/upload", () => {
   it.each(["../other-tenant/evil", "a/b", "..", "a\\b", "a%2fb", "bad id"])(
     "rejects malformed or traversal templateId %s with 400 before Storage or Cloudinary",
     async (badTemplateId) => {
-      const fetchMock = vi.spyOn(globalThis, "fetch");
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockRejectedValue(new Error("Unexpected asset upload"));
 
       for (const useCloudinary of [false, true]) {
-        envState.NEXT_PUBLIC_CLOUDINARY_ENABLED = useCloudinary;
-        envState.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME = "demo";
-        envState.NEXT_PUBLIC_CLOUDINARY_API_KEY = "1234";
-        envState.CLOUDINARY_API_SECRET = "abcd";
+        vi.resetModules();
+        vi.stubEnv(
+          "NEXT_PUBLIC_CLOUDINARY_ENABLED",
+          useCloudinary ? "true" : undefined,
+        );
+        vi.stubEnv("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME", "demo");
+        vi.stubEnv("NEXT_PUBLIC_CLOUDINARY_API_KEY", "1234");
+        vi.stubEnv("CLOUDINARY_API_SECRET", "abcd");
 
-        const response = await POST(
+        const response = await postUpload(
           createUploadRequest(
             new File([REAL_PNG], "hero.png", { type: "image/png" }),
             badTemplateId,
@@ -491,7 +511,7 @@ describe("api/email/assets/upload", () => {
     ]);
 
     for (const payload of [PNG_TRUNCATED, corrupted]) {
-      const response = await POST(
+      const response = await postUpload(
         createUploadRequest(
           new File([payload], "broken.png", { type: "image/png" }),
         ),
@@ -509,7 +529,7 @@ describe("api/email/assets/upload", () => {
     polyglot.set(REAL_PNG, 0);
     polyglot.set(marker, REAL_PNG.byteLength);
 
-    const response = await POST(
+    const response = await postUpload(
       createUploadRequest(
         new File([polyglot], "hero.png", { type: "image/png" }),
         "template_2",
@@ -517,7 +537,8 @@ describe("api/email/assets/upload", () => {
     );
 
     expect(response.status).toBe(201);
-    const uploadedFile = uploadMock.mock.calls[0]?.[1] as File;
+    const uploadedFile = uploadMock.mock.calls[0]?.[1];
+    assert(uploadedFile instanceof File, "the upload sends the file");
     const uploadedBytes = new Uint8Array(await uploadedFile.arrayBuffer());
     const uploadedText = new TextDecoder("latin1").decode(uploadedBytes);
     expect(uploadedText).not.toContain("<script>alert(1)</script>");

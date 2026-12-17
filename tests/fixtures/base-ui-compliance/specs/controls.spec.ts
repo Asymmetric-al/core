@@ -1,4 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
 import { test, expect } from "./test";
 
@@ -228,7 +228,7 @@ test("TanStack fields preserve relationships, numeric semantics and native pendi
   await expect(count).toHaveText("1");
   await name.focus();
   await name.press("Enter");
-  await pending.evaluate((button) => (button as HTMLButtonElement).click());
+  await pending.evaluate((button: HTMLElement) => button.click());
   await expect(count).toHaveText("1");
   await scope.getByRole("button", { name: "Complete fixture save" }).click();
   await expect(
@@ -252,7 +252,12 @@ test("TanStack fields preserve relationships, numeric semantics and native pendi
 
     return nodes
       .map((node) => node.id)
-      .filter((id) => seen.has(id) || !seen.add(id));
+      .filter((id) => {
+        const duplicate = seen.has(id);
+        seen.add(id);
+
+        return duplicate;
+      });
   });
 
   expect(duplicateIds).toEqual([]);

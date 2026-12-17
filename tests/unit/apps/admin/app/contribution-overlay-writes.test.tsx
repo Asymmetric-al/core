@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { SHARED_PAYMENT_STATUS_LABELS } from "@asym/api/admin/contribution-shared";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
@@ -11,9 +11,20 @@ import {
   within,
 } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import { actionAnswer } from "./contribution-action-answer-fixture";
+import {
+  actionAnswer,
+  readActionBody,
+} from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
 import { LinkedReceiptResendForm } from "../../../../../apps/admin/app/(app)/contributions/receipt-file-field";
@@ -31,20 +42,6 @@ import {
   forgetUnconfirmedWrites,
   useRereadAfterUnknown,
 } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
-
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
-    "admin",
-    "mission-control",
-    "needs-attention",
-  ],
-}));
-
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
 
 const DONATION_ID = "00000000-0000-4000-8000-0000000000e1";
 
@@ -104,7 +101,11 @@ function stubRoutes(answerAction: () => Promise<Response>) {
   let detailReads = 0;
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-    if (String(input).includes("/actions")) {
+    if (
+      (input instanceof Request ? input.url : String(input)).includes(
+        "/actions",
+      )
+    ) {
       return await answerAction();
     }
 
@@ -128,7 +129,7 @@ function overlayOf(donationId: string) {
       <ContributionDetailOverlay
         donationId={donationId}
         sourceSurface="contribution_hub"
-        onClose={vi.fn()}
+        onClose={vi.fn<() => void>()}
       />
     </QueryProvider>
   );
@@ -138,10 +139,11 @@ function renderOverlay() {
   return render(overlayOf(DONATION_ID));
 }
 
+const notificationId: unknown = expect.any(Number);
+let toastStart = 0;
+
 beforeEach(() => {
-  vi.mocked(toast.info).mockClear();
-  vi.mocked(toast.error).mockClear();
-  vi.mocked(toast.success).mockClear();
+  toastStart = toast.getHistory().length;
   getQueryClient().setQueryDefaults(ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY, {
     retry: false,
   });
@@ -160,8 +162,14 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     ["a 2xx of the wrong shape", async () => Response.json({ ok: true })],
     [
       "a 2xx whose approval status the screen does not know",
-      async () =>
-        Response.json(actionAnswer({ approvalStatus: "queued" as never })),
+      async () => {
+        const answer = actionAnswer();
+
+        return Response.json({
+          ...answer,
+          result: { ...answer.result, approvalStatus: "queued" },
+        });
+      },
     ],
     [
       "a 5xx",
@@ -188,11 +196,17 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       );
 
       await waitFor(() =>
-        expect(toast.error).toHaveBeenCalledWith("Receipt may have been sent", {
+        expect(toast.getHistory().slice(toastStart)).toContainEqual({
+          type: "error",
+          title: "Receipt may have been sent",
           description: UNKNOWN,
+          dismissible: true,
+          id: notificationId,
         }),
       );
-      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+        expect.objectContaining({ type: "success" }),
+      );
       await waitFor(() => expect(routes.detailReads()).toBeGreaterThan(1));
       expect(
         view.getByRole("button", { name: /send receipt/i }),
@@ -219,12 +233,18 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
 
     fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Receipt may have been sent", {
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Receipt may have been sent",
         description: UNKNOWN,
+        dismissible: true,
+        id: notificationId,
       }),
     );
     await waitFor(() => expect(routes.detailReads()).toBeGreaterThan(1));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
     expect(view.getByRole("button", { name: /send receipt/i })).toHaveProperty(
       "disabled",
       true,
@@ -244,7 +264,11 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        if (String(input).includes("/actions")) {
+        if (
+          (input instanceof Request ? input.url : String(input)).includes(
+            "/actions",
+          )
+        ) {
           return Response.json(
             { error: "Internal error", requestId: "req-5xx" },
             { status: 500 },
@@ -282,7 +306,14 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
   it("while an approval's outcome is unknown, the gift's status says Not confirmed instead of its old status, until the gift is read again (red: the old status shown as current)", async () => {
     const routes = stubRoutes(async () => Response.json({ ok: true }));
     const view = renderOverlay();
-    const statusRow = () => within(view.getByText("Amount").parentElement!);
+
+    const statusRow = () => {
+      const row = view.getByText("Amount").parentElement;
+      assert.isNotNull(row);
+
+      return within(row);
+    };
+
     await view.findByText("Amount");
     expect(
       statusRow().getByText(SHARED_PAYMENT_STATUS_LABELS.completed),
@@ -315,7 +346,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
+        const url = input instanceof Request ? input.url : String(input);
 
         if (url.includes("/actions")) {
           await approval.opened;
@@ -340,7 +371,14 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       }),
     );
     const view = renderOverlay();
-    const statusRow = () => within(view.getByText("Amount").parentElement!);
+
+    const statusRow = () => {
+      const row = view.getByText("Amount").parentElement;
+      assert.isNotNull(row);
+
+      return within(row);
+    };
+
     fireEvent.click(
       await view.findByRole("button", { name: /approve and post/i }),
     );
@@ -355,8 +393,12 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     );
     approval.open();
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Gift may have been approved", {
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Gift may have been approved",
         description: UNKNOWN,
+        dismissible: true,
+        id: notificationId,
       }),
     );
     expect(
@@ -418,7 +460,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
         <ContributionDetailOverlay
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
         />
         <HeldElsewhere />
       </QueryProvider>,
@@ -449,8 +491,12 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     const view = renderOverlay();
     fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Receipt may have been sent", {
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Receipt may have been sent",
         description: UNKNOWN,
+        dismissible: true,
+        id: notificationId,
       }),
     );
 
@@ -474,8 +520,12 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     );
 
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Gift may have been approved", {
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Gift may have been approved",
         description: UNKNOWN,
+        dismissible: true,
+        id: notificationId,
       }),
     );
   });
@@ -493,9 +543,12 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
 
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        "The receipt can't be sent for this gift.",
-      ),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "The receipt can't be sent for this gift.",
+        dismissible: true,
+        id: notificationId,
+      }),
     );
     expect(routes.detailReads()).toBe(1);
     await waitFor(() =>
@@ -513,9 +566,16 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
 
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith(RECEIPT_QUEUED_MESSAGE),
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "success",
+        title: RECEIPT_QUEUED_MESSAGE,
+        dismissible: true,
+        id: notificationId,
+      }),
     );
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+      expect.objectContaining({ type: "error" }),
+    );
   });
 });
 
@@ -540,7 +600,9 @@ describe("Posted changes in the contribution detail", () => {
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: RequestInfo | URL) =>
-          String(input).includes("posted-changes")
+          (input instanceof Request ? input.url : String(input)).includes(
+            "posted-changes",
+          )
             ? readPosted()
             : Response.json({
                 ...detail,
@@ -555,16 +617,15 @@ describe("Posted changes in the contribution detail", () => {
       const view = renderOverlay();
       await view.findByRole("button", { name: /send receipt/i });
 
-      if (allowed) {
-        await expect(
-          view.findByText("No change requests."),
-        ).resolves.toBeTruthy();
-      } else {
-        expect(
-          view.queryByRole("region", { name: "Posted gift requests" }),
-        ).toBeNull();
-        expect(readPosted).not.toHaveBeenCalled();
-      }
+      const empty = allowed
+        ? await view.findByText("No change requests.")
+        : view.queryByText("No change requests.");
+
+      expect(empty !== null).toBe(allowed === true);
+      expect(
+        view.queryByRole("region", { name: "Posted gift requests" }) !== null,
+      ).toBe(allowed === true);
+      expect(readPosted).toHaveBeenCalledTimes(allowed ? 1 : 0);
     },
   );
 });
@@ -631,14 +692,16 @@ function stubReceiptRoutes(input: {
   previouslyAccepted?: true;
   answer?: () => Response;
 }) {
-  const bodies: Record<string, unknown>[] = [];
+  const bodies: ReturnType<typeof readActionBody>[] = [];
   let reads = 0;
 
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
-      if (String(url).includes("/actions")) {
-        bodies.push(JSON.parse(String(init?.body)));
+      if (
+        (url instanceof Request ? url.url : String(url)).includes("/actions")
+      ) {
+        bodies.push(readActionBody(init));
 
         return input.answer ? input.answer() : Response.json(queuedAnswer());
       }
@@ -651,8 +714,11 @@ function stubReceiptRoutes(input: {
         ...answer,
         contribution: {
           ...answer.contribution,
-          ...(input.factsVersion
-            ? {
+          ...(input.factsVersion === undefined ||
+          input.factsVersion === 0 ||
+          Number.isNaN(input.factsVersion)
+            ? undefined
+            : {
                 receiptState: {
                   state: input.receiptState ?? "sent",
                   previouslyAccepted: input.previouslyAccepted,
@@ -662,8 +728,7 @@ function stubReceiptRoutes(input: {
                   nextAttemptAt: null,
                   reason: null,
                 },
-              }
-            : {}),
+              }),
         },
       });
     }),
@@ -710,15 +775,25 @@ describe("a receipt send from the gift detail is queued", () => {
 
     fireEvent.click(await view.findByRole("button", { name: "Send receipt" }));
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalledOnce());
-    const [message] = vi.mocked(toast.success).mock.calls[0]!;
-    expect(String(message)).toMatch(/queued/i);
-    expect(String(message)).not.toMatch(/\bsent\b/i);
+    const successes = () =>
+      toast
+        .getHistory()
+        .slice(toastStart)
+        .filter((item) => "type" in item && item.type === "success");
+
+    await waitFor(() => expect(successes()).toHaveLength(1));
+    const [success] = successes();
+    assert.isDefined(success);
+    assert("title" in success);
+    expect(success.title).toMatch(/queued/i);
+    expect(success.title).not.toMatch(/\bsent\b/i);
     expect(routes.bodies).toHaveLength(1);
+    expect(routes.bodies[0]?.idempotencyKey).toEqual(
+      expect.stringMatching(UUID),
+    );
     expect(routes.bodies[0]).toMatchObject({
       actionType: "resend_receipt",
       sourceSurface: "contribution_hub",
-      idempotencyKey: expect.stringMatching(UUID),
     });
   });
 
@@ -788,10 +863,10 @@ describe("a receipt send from the gift detail is queued", () => {
     await waitFor(() => expect(routes.bodies).toHaveLength(2));
 
     const [first, second] = routes.bodies;
+    expect(first?.idempotencyKey).toEqual(expect.stringMatching(UUID));
     expect(first).toMatchObject({
       payload: { resendOf: PARENT_ID },
       sourceSurface: "contribution_hub",
-      idempotencyKey: expect.stringMatching(UUID),
     });
     expect(second?.idempotencyKey).toEqual(expect.stringMatching(UUID));
     expect(second?.idempotencyKey).not.toBe(first?.idempotencyKey);
@@ -865,7 +940,7 @@ describe("a receipt send from the gift detail is queued", () => {
 });
 
 describe("a linked resend is queued", () => {
-  function linkedForm(onQueued = vi.fn()) {
+  function linkedForm(onQueued = vi.fn<() => void>()) {
     return render(
       <QueryProvider>
         <LinkedReceiptResendForm
@@ -894,7 +969,7 @@ describe("a linked resend is queued", () => {
 
   it("names its screen, makes its key when the confirmation opens, and says queued", async () => {
     const routes = stubReceiptRoutes({ attemptForRead: () => null });
-    const onQueued = vi.fn();
+    const onQueued = vi.fn<() => void>();
     const view = linkedForm(onQueued);
 
     fireEvent.click(view.getByRole("button", { name: "Review linked resend" }));
@@ -902,9 +977,11 @@ describe("a linked resend is queued", () => {
     fireEvent.click(view.getByRole("button", { name: "Authorize one resend" }));
 
     await waitFor(() => expect(onQueued).toHaveBeenCalledOnce());
+    expect(routes.bodies[0]?.idempotencyKey).toEqual(
+      expect.stringMatching(UUID),
+    );
     expect(routes.bodies[0]).toMatchObject({
       sourceSurface: "donor_crm_record",
-      idempotencyKey: expect.stringMatching(UUID),
       payload: { resendOf: PARENT_ID, expectedFactsVersion: 2 },
     });
     expect(view.getByText(/queued/i)).toBeTruthy();

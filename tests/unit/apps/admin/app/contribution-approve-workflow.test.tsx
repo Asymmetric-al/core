@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { OPERATION_DEFINITIONS } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { boneyardContributionsFixture } from "../../../../../apps/admin/app/(app)/contributions/data";
@@ -149,10 +157,13 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
   });
 
   it("renders the Approve button in ContributionDetailSheet when approve_staged_gift is available", () => {
-    const onApprove = vi.fn();
+    const onApprove = vi.fn<() => void>();
+
+    const [first] = boneyardContributionsFixture;
+    assert.isDefined(first);
 
     const contribution = {
-      ...boneyardContributionsFixture[0]!,
+      ...first,
       stagedGiftId: STAGED_GIFT_ID,
       stagedGiftStatus: "needs_review" as const,
       receiptSent: false,
@@ -162,7 +173,7 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
       <QueryProvider>
         <ContributionDetailSheet
           contribution={contribution}
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           onApproveStagedGift={onApprove}
           actionAvailability={[
             {
@@ -186,7 +197,7 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
   it("submits approve_staged_gift from ContributionOperationShell instead of blocking it as retired CRM posting", async () => {
     const detail = makeApproveDetail();
 
-    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+    const fetchMock = vi.fn(async (url: string) => {
       if (url.includes("/actions")) {
         return {
           ok: true,
@@ -216,7 +227,7 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.approve_staged_gift}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
@@ -233,11 +244,9 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
     fireEvent.click(submit);
 
     await waitFor(() => {
-      expect(
-        fetchMock.mock.calls.some(
-          ([url]) => typeof url === "string" && url.includes("/actions"),
-        ),
-      ).toBe(true);
+      expect(fetchMock.mock.calls.map(([url]) => url)).toContainEqual(
+        expect.stringContaining("/actions"),
+      );
     });
   });
 

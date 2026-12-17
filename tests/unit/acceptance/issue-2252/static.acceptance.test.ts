@@ -4,6 +4,7 @@
  * append-only pins and the pure evaluator cases of criterion 5/6/12.
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 
@@ -182,8 +183,9 @@ describe("#2252 C9 + 12.1: rollback discipline", () => {
 });
 
 describe("#2252 C10: no new objects or grants", () => {
-  for (const f of [MIGRATION, ROLLBACK]) {
-    it(`${f.split("/").pop()}: no CREATE <object>, GRANT, ALTER DEFAULT PRIVILEGES or OWNER TO`, () => {
+  it.each([MIGRATION, ROLLBACK].map((f) => [f.split("/").pop(), f] as const))(
+    "%s: no CREATE <object>, GRANT, ALTER DEFAULT PRIVILEGES or OWNER TO",
+    (_name, f) => {
       const s = code(read(f));
       expect(s.trim(), "file exists").not.toBe("");
       expect(s).not.toMatch(
@@ -192,8 +194,8 @@ describe("#2252 C10: no new objects or grants", () => {
       expect(s).not.toMatch(/\bGRANT\b/i);
       expect(s).not.toMatch(/ALTER\s+DEFAULT\s+PRIVILEGES/i);
       expect(s).not.toMatch(/\bOWNER\s+TO\b/i);
-    });
-  }
+    },
+  );
 });
 
 /** The dedented lines from the one holding "SELECT d.id AS donation_id" to the one ending "ORDER BY d.id;". */
@@ -206,7 +208,10 @@ function queryBlock(lines: string[]) {
   }
 
   const block = lines.slice(a, b + 1);
-  const pad = Math.min(...block.map((l) => l.match(/^ */)![0].length));
+
+  const pad = Math.min(
+    ...block.map((l) => l.length - l.replace(/^ */, "").length),
+  );
 
   return block.map((l) => l.slice(pad).trimEnd()).join("\n");
 }
@@ -250,10 +255,16 @@ describe("#2252 C7: docs/security/tenant-guard.md `## Composite tenant FKs`", ()
 
     const docQ =
       [...section().matchAll(fence)]
-        .map((m) => queryBlock(m[1]!.split("\n")))
+        .map((m) => {
+          assert.ok(m[1] !== undefined);
+
+          return queryBlock(m[1].split("\n"));
+        })
         .find(Boolean) ?? "";
 
-    const header = read(MIGRATION).split(/^\s*BEGIN\s*;\s*$/im)[0]!;
+    const source = read(MIGRATION);
+    const begin = source.search(/^\s*BEGIN\s*;\s*$/im);
+    const header = begin < 0 ? source : source.slice(0, begin);
 
     const migQ = queryBlock(
       header
@@ -324,7 +335,20 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
   ];
 
   const swap = (n: string, f: (r: FkRow) => FkRow | null) =>
-    good().flatMap((r) => (r.name === n ? (f(r) ? [f(r)!] : []) : [r]));
+    good().flatMap((r) => {
+      if (r.name !== n) {
+        return [r];
+      }
+
+      if (!f(r)) {
+        return [];
+      }
+
+      const replacement = f(r);
+      assert.ok(replacement);
+
+      return [replacement];
+    });
 
   it("a well-formed catalog has no problems", () =>
     expect(evaluate(good())).toEqual([]));
@@ -335,7 +359,11 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
       expect(evaluate(swap(n, () => null))).toContain(`${n}: missing`);
       expect(
         evaluate(
-          swap(n, (r) => ({ ...r, cols: [r.cols[1]!], refCols: ["id"] })),
+          swap(n, (r) => {
+            assert.ok(r.cols[1] !== undefined);
+
+            return { ...r, cols: [r.cols[1]], refCols: ["id"] };
+          }),
         ).join(","),
       ).toContain(`${n}: not composite`);
       expect(evaluate(swap(n, (r) => ({ ...r, validated: false })))).toContain(
@@ -400,6 +428,7 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
 
 describe("#2252 CI step (Samson's Q7 ruling: own migrate step)", () => {
   it("ci-integration.yml migrate has one blocking 'Verify donor spine composite FKs (real stack)' step that runs #2252's real-stack file", () => {
+    expect.hasAssertions();
     expectRealstackStep(CI_STEP.name, [CI_STEP_FILE], CI_STEP.env);
   });
 });

@@ -1,25 +1,34 @@
 import { readdirSync } from "node:fs";
-import path from "node:path";
+import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { z } from "zod";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { isPlainObject } from "../../../../packages/api/src/eve/value-guards";
+import { defined } from "../../../../packages/api/tests/fixtures/defined";
 import { admittedEveRouteExamples as ADMITTED } from "../../../../packages/api/tests/fixtures/eve-operator-route-examples";
 
-import type { AuthContext } from "@asym/auth/context";
+import { callerFetch } from "./admin/organization-funds-fixture";
 
-const h = vi.hoisted(() => ({
-  auth: null as unknown,
+type RouteState = {
+  operator: boolean;
+  operatorCheckFails: boolean;
+  calls: string[];
+};
+
+const h = vi.hoisted((): RouteState => ({
   operator: false,
   operatorCheckFails: false,
-  calls: [] as string[],
+  calls: [],
 }));
 
 function recordingClient() {
   const rows = Promise.resolve({ data: [], error: null, count: 0 });
 
-  const chain: object = new Proxy(
+  const chain = new Proxy(
     {},
     {
       get: (_target, prop) => {
@@ -44,18 +53,20 @@ function recordingClient() {
     },
     rpc: (name: string) => {
       if (name === "platform_operator_session") {
+        if (h.operatorCheckFails) {
+          return Promise.resolve({
+            data: null,
+            error: { code: "08006", message: "connection failure" },
+          });
+        }
+
         return Promise.resolve(
-          h.operatorCheckFails
-            ? {
+          h.operator
+            ? { data: { operator_id: USER }, error: null }
+            : {
                 data: null,
-                error: { code: "08006", message: "connection failure" },
-              }
-            : h.operator
-              ? { data: { operator_id: USER }, error: null }
-              : {
-                  data: null,
-                  error: { code: "42501", message: "not an operator" },
-                },
+                error: { code: "42501", message: "not an operator" },
+              },
         );
       }
 
@@ -75,22 +86,13 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: recordingClient(), error: null }),
 }));
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: async () => h.auth,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({}),
-}));
-
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000a2910";
 
 const NOT_AN_OPERATOR =
   "Forbidden: requires a platform operator whose session passed a second factor";
 
-type Handler = (request: NextRequest) => Promise<Response>;
+const handlerSchema = z.function({ input: [z.instanceof(NextRequest)] });
 
 const EVE_ROUTE_ROOT = fileURLToPath(
   new URL("../../../../apps/admin/app/api/admin/eve", import.meta.url),
@@ -98,7 +100,7 @@ const EVE_ROUTE_ROOT = fileURLToPath(
 
 function routeFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
+    const full = nodePath.join(dir, entry.name);
 
     if (entry.isDirectory()) {
       return routeFiles(full);
@@ -110,18 +112,22 @@ function routeFiles(dir: string): string[] {
 
 const ROUTE_FILES = routeFiles(EVE_ROUTE_ROOT).sort();
 
-const ROUTES: Record<string, Record<string, unknown>> = Object.fromEntries(
+const ROUTES = new Map(
   await Promise.all(
-    ROUTE_FILES.map(
-      async (file) =>
-        [
-          path
-            .relative(EVE_ROUTE_ROOT, path.dirname(file))
-            .split(path.sep)
-            .join("/"),
-          (await import(file)) as Record<string, unknown>,
-        ] as const,
-    ),
+    ROUTE_FILES.map(async (file) => {
+      const route: unknown = await import(file);
+
+      if (!isRecord(route)) {
+        throw new TypeError(`Invalid route module ${file}`);
+      }
+
+      const path = nodePath
+        .relative(EVE_ROUTE_ROOT, nodePath.dirname(file))
+        .split(nodePath.sep)
+        .join("/");
+
+      return [path, route] as const;
+    }),
   ),
 );
 
@@ -135,69 +141,91 @@ const METHODS = [
   "OPTIONS",
 ] as const;
 
-const CASES = Object.entries(ROUTES).flatMap(([path, route]) =>
-  METHODS.filter((method) => typeof route[method] === "function").map(
-    (method) => [`${method} /api/admin/eve/${path}`, path, method] as const,
+const CASES = [...ROUTES].flatMap(([path, route]) =>
+  METHODS.flatMap((method) =>
+    handlerSchema.safeParse(route[method]).success
+      ? [[`${method} /api/admin/eve/${path}`, path, method] as const]
+      : [],
   ),
 );
 
-function caller(isTenantAdmin: boolean): AuthContext {
-  return {
-    isAuthenticated: true,
-    userId: USER,
-    email: "staff@example.test",
-    tenantId: TENANT,
-    profileId: "00000000-0000-4000-8000-0000000b2910",
-    role: isTenantAdmin ? "admin" : "staff",
-    memberships: [
+const authTransport = vi.fn<typeof fetch>();
+
+function caller(isTenantAdmin: boolean) {
+  authTransport.mockImplementation(
+    callerFetch(
       {
+        userId: USER,
+        email: "staff@example.test",
         tenantId: TENANT,
+        profileId: "00000000-0000-4000-8000-0000000b2910",
+        assignmentId: "00000000-0000-4000-8000-0000000c2910",
+        revision: "1",
         role: "staff",
         staffRole: "development",
-        isActive: true,
         isTenantAdmin,
       },
-    ],
-    assignment: {
-      assignmentId: "00000000-0000-4000-8000-0000000c2910",
-      userId: USER,
-      tenantId: TENANT,
-      revision: "1",
-      membershipRole: "staff",
-      staffRole: "development",
-      isTenantAdmin,
-    },
-  } as unknown as AuthContext;
+      async (url) => {
+        throw new Error(`Unexpected operator identity request ${url.pathname}`);
+      },
+      "session",
+    ),
+  );
+  vi.stubGlobal("fetch", authTransport);
 }
 
 function requestFor(path: string, method: (typeof METHODS)[number]) {
   const origin = "https://admin.example.test";
   const carriesBody = method !== "GET" && method !== "HEAD";
 
+  const session = Buffer.from(
+    JSON.stringify({
+      access_token: "session",
+      refresh_token: "refresh-fixture",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      token_type: "bearer",
+      user: { id: USER, email: "staff@example.test" },
+    }),
+  ).toString("base64url");
+
+  const headers = new Headers({
+    cookie: `__Host-sb-127-auth-token=base64-${session}`,
+    "x-asym-role-class": "staff",
+    origin,
+    "sec-fetch-site": "same-origin",
+  });
+
+  if (carriesBody) {
+    headers.set("content-type", "application/json");
+  }
+
   return new NextRequest(`${origin}/api/admin/eve/${path}`, {
     method,
-    headers: {
-      cookie: "__Host-sb-127-auth-token=session",
-      origin,
-      "sec-fetch-site": "same-origin",
-      ...(carriesBody ? { "content-type": "application/json" } : {}),
-    },
+    headers,
     body: carriesBody ? "{}" : undefined,
   });
 }
 
-function call(path: string, method: (typeof METHODS)[number]) {
-  const handler = ROUTES[path]![method] as Handler;
+async function call(path: string, method: (typeof METHODS)[number]) {
+  const handler = handlerSchema.parse(defined(ROUTES.get(path))[method]);
+  const response = await handler(requestFor(path, method));
 
-  return handler(requestFor(path, method));
+  if (!(response instanceof Response)) {
+    throw new TypeError(`Invalid ${method} response for ${path}`);
+  }
+
+  return response;
 }
 
-async function errorOf(response: Response): Promise<unknown> {
-  try {
-    return ((await response.clone().json()) as { error?: unknown }).error;
-  } catch {
-    return undefined;
-  }
+async function errorOf(response: Response) {
+  const body: unknown = await response
+    .clone()
+    .json()
+    .catch(() => undefined);
+
+  return isPlainObject(body) && "error" in body
+    ? z.string().parse(body.error)
+    : undefined;
 }
 
 beforeEach(() => {
@@ -206,18 +234,30 @@ beforeEach(() => {
   h.operatorCheckFails = false;
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  for (const result of authTransport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected operator identity request", {
+        cause: result.value,
+      });
+    }
+  }
+});
+
 describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform operator's", () => {
   it("reads the Eve routes from the file tree, and probes every function each route file exports", () => {
     expect(ROUTE_FILES.length).toBeGreaterThan(0);
-    expect(Object.keys(ROUTES)).toHaveLength(ROUTE_FILES.length);
+    expect([...ROUTES.keys()]).toHaveLength(ROUTE_FILES.length);
     expect(CASES.map(([name]) => name).sort()).toEqual(
       Object.keys(ADMITTED).sort(),
     );
 
-    for (const [route, exports] of Object.entries(ROUTES)) {
-      const handlers = Object.entries(exports)
-        .filter(([, value]) => typeof value === "function")
-        .map(([name]) => name);
+    for (const [route, exports] of ROUTES) {
+      const handlers = Object.entries(exports).flatMap(([name, value]) =>
+        handlerSchema.safeParse(value).success ? [name] : [],
+      );
 
       expect(handlers.length, `${route} exports no handler`).toBeGreaterThan(0);
 
@@ -246,7 +286,7 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
   it.each(CASES)(
     "%s refuses tenant staff with 403 before any data access",
     async (_name, path, method) => {
-      h.auth = caller(false);
+      caller(false);
       const response = await call(path, method);
       expect(response.status).toBe(403);
       expect(h.calls).toEqual([]);
@@ -256,7 +296,7 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
   it.each(CASES)(
     "%s refuses a tenant administrator without a verified operator session with 403 before any data access",
     async (_name, path, method) => {
-      h.auth = caller(true);
+      caller(true);
       const response = await call(path, method);
       expect(response.status).toBe(403);
       await expect(errorOf(response)).resolves.toBe(NOT_AN_OPERATOR);
@@ -280,23 +320,25 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
   it.each(CASES)(
     "%s admits a verified AAL2 platform operator, and the route's own handler answers (AL-2910 fix round H7.5: an answer from the gate no longer passes)",
     async (name, path, method) => {
-      h.auth = caller(true);
+      caller(true);
       h.operator = true;
-      const expected = ADMITTED[name]!;
+      const expected = defined(ADMITTED[name]);
       const response = await call(path, method);
       expect(response.status).toBe(expected.status);
       expect(h.calls[0] ?? null).toBe(expected.firstCall);
 
-      if (expected.error !== null) {
-        await expect(errorOf(response)).resolves.toBe(expected.error);
+      if (expected.error === null) {
+        return;
       }
+
+      await expect(errorOf(response)).resolves.toBe(expected.error);
     },
   );
 
   it.each(CASES)(
     "%s refuses a tenant administrator when the operator check fails, before any data access",
     async (_name, path, method) => {
-      h.auth = caller(true);
+      caller(true);
       h.operator = true;
       h.operatorCheckFails = true;
       const response = await call(path, method);

@@ -1,14 +1,30 @@
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import { codeOf, createDomainWorld } from "./domain-world";
 import type { Org } from "./domain-world";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
 import type pg from "pg";
+import {
+  readColumn,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -43,13 +59,14 @@ describe.skipIf(!ADMIN_URL)(
         "select current_setting('request.jwt.claims')::jsonb->>'session_id' as sid",
       );
 
-      return res.rows[0]!.sid;
+      return readRequiredRow(res.rows[0]).sid;
     }
 
     async function asOwner<T>(client: pg.Client, work: () => Promise<T>) {
-      const role = (
-        await client.query<{ role: string }>("select current_user as role")
-      ).rows[0]!.role;
+      const role = readRequiredRow(
+        (await client.query<{ role: string }>("select current_user as role"))
+          .rows[0],
+      ).role;
 
       await client.query("reset role");
 
@@ -66,7 +83,7 @@ describe.skipIf(!ADMIN_URL)(
         [touch],
       );
 
-      return res.rows[0]!.state;
+      return readRequiredRow(res.rows[0]).state;
     }
 
     async function inStaffTx<T>(
@@ -143,12 +160,12 @@ describe.skipIf(!ADMIN_URL)(
 
         const lastSeen = () =>
           asOwner(s1, async () => {
-            const res = await s1.query<{ minutes: number }>(
+            const res = await s1.query<{ minutes: string }>(
               "select extract(epoch from clock_timestamp() - last_seen_at)/60 as minutes from private.staff_sessions where session_id=$1",
               [sid],
             );
 
-            return Number(res.rows[0]!.minutes);
+            return Number(readRequiredRow(res.rows[0]).minutes);
           });
 
         await age(59);
@@ -166,7 +183,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(ended.rows[0]!.ended).toBe(true);
+        expect(readRequiredRow(ended.rows[0]).ended).toBe(true);
         await expect(staffState(s1, true)).resolves.toBe("expired");
       });
     });
@@ -199,14 +216,19 @@ describe.skipIf(!ADMIN_URL)(
         const org = await w.seedReady("proof");
         const other = await w.seedOrganization("proof-other");
 
-        const attempt = (
-          await w.inTx<{ result: { attempt: { id: string } } }>(
-            s1,
-            (c) => w.asStaff(c, org),
-            "select public.start_domain_verification($1,$2,$3,array['website']::text[],'production') as result",
-            [org.tenantId, `www.${org.host}`, org.siteId],
-          )
-        ).result.attempt.id;
+        const attempt = readText(
+          readColumn(
+            await w.inTx(
+              s1,
+              (c) => w.asStaff(c, org),
+              "select public.start_domain_verification($1,$2,$3,array['website']::text[],'production') as result",
+              [org.tenantId, `www.${org.host}`, org.siteId],
+            ),
+            "result",
+            "attempt",
+            "id",
+          ),
+        );
 
         const commands: [string, unknown[]][] = [
           [
@@ -255,14 +277,18 @@ describe.skipIf(!ADMIN_URL)(
             });
             await s1.query("savepoint refused");
 
-            const refused = await s1
-              .query(sql, params)
-              .then(() => null)
-              .catch((error: { code?: string; hint?: string }) => error);
+            let refused: unknown;
+
+            try {
+              await s1.query(sql, params);
+            } catch (error) {
+              refused = error;
+            }
 
             await s1.query("rollback to savepoint refused");
-            expect(refused?.code, sql).toBe("42501");
-            expect(refused?.hint, sql).toBe("FRESH_PROOF_REQUIRED");
+            assert(isRecord(refused));
+            expect(refused.code, sql).toBe("42501");
+            expect(refused.hint, sql).toBe("FRESH_PROOF_REQUIRED");
           });
           await inStaffTx(org, async () => {
             await expect(codeOf(s1.query(sql, params))).resolves.toBeNull();
@@ -301,14 +327,14 @@ describe.skipIf(!ADMIN_URL)(
             [org.tenantId],
           );
 
-          expect(command.rows[0]!.result.role).toBe(role);
+          expect(readRequiredRow(command.rows[0]).result.role).toBe(role);
 
           const reads = await s1.query<{ admitted: boolean }>(
             "select $1::uuid in (select authz.caller_tenant_ids()) as admitted",
             [org.tenantId],
           );
 
-          expect(reads.rows[0]!.admitted).toBe(true);
+          expect(readRequiredRow(reads.rows[0]).admitted).toBe(true);
         } finally {
           await s1.query("rollback").catch(() => {});
         }

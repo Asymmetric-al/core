@@ -10,15 +10,19 @@
  * read (`HOSTED_DEFAULTS`; WP1.6). Lock and statement timeouts make a lock wait fail fast;
  * DROP DATABASE ... WITH (FORCE) cleans up.
  */
+import { isObject } from "../../helpers/workflow-values";
+import { readRows } from "../../../fixtures/pg-results";
+import { z } from "zod";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
 
-export const ROOT = path.resolve(__dirname, "../../../..");
+export const ROOT = path.resolve(import.meta.dirname, "../../../..");
 export const MIG = "supabase/migrations";
 export const BOOTSTRAP = "scripts/sql/supabase-compat-bootstrap.sql";
 
@@ -28,11 +32,19 @@ export const MANIFEST = "docs/security/field-policies/manifest.json";
 
 /** The manifest's classified columns, and five field_policies rows for each. */
 export function manifestTotals() {
-  const m = JSON.parse(readFileSync(path.join(ROOT, MANIFEST), "utf-8")) as {
-    surfaces: string[];
-    record_types: Record<string, object>;
-    derived_record_types?: Record<string, object>;
-  };
+  const source: unknown = JSON.parse(
+    readFileSync(path.join(ROOT, MANIFEST), "utf-8"),
+  );
+
+  const records = z.record(z.string(), z.looseObject({}));
+
+  const m = z
+    .object({
+      surfaces: z.array(z.string()),
+      record_types: records,
+      derived_record_types: records.optional(),
+    })
+    .parse(source);
 
   const columns = Object.values(m.record_types).reduce(
     (n, cols) => n + Object.keys(cols).length,
@@ -151,7 +163,7 @@ export const TWENTY_TYPES = [
 
 export const TWENTY_TYPES_DROP = `${MIG}/20270153010000_al2671_drop_retired_crm_enum_types.sql`;
 
-export const TWENTY_TYPE_LABELS: Record<string, string[]> = {
+export const TWENTY_TYPE_LABELS = {
   crm_duplicate_confidence: ["low", "medium", "high"],
   crm_merge_candidate_status: [
     "pending",
@@ -217,7 +229,15 @@ export const IMAGE_LIMIT = "5242880";
 export const read = (file: string) =>
   readFileSync(path.join(ROOT, file), "utf-8");
 
-type Row = Record<string, unknown>;
+type Row = ReturnType<typeof readRows>[number];
+
+function replayRows(result: QueryResult | QueryResult[]): Row[] {
+  if (Array.isArray(result)) {
+    return result.flatMap((statement) => readRows(statement.rows));
+  }
+
+  return readRows(result.rows);
+}
 
 function psql(url: string, args: string[]): Promise<number | null> {
   const { connection, env } = psqlConnection(url);
@@ -258,15 +278,16 @@ function psql(url: string, args: string[]): Promise<number | null> {
 export class Replay {
   readonly database = `acc2674_${randomUUID().replaceAll("-", "")}`;
   readonly url: string;
-  private readonly admin: pg.Client;
-  private client: pg.Client | null = null;
+  private readonly admin: Client;
+  private client: Client | null = null;
   private created = false;
 
-  constructor(
-    private readonly adminUrl: string,
-    readonly hosted: boolean,
-  ) {
-    this.admin = new pg.Client({ connectionString: adminUrl });
+  private readonly adminUrl: string;
+  readonly hosted: boolean;
+  constructor(adminUrl: string, hosted: boolean) {
+    this.adminUrl = adminUrl;
+    this.hosted = hosted;
+    this.admin = new Client({ connectionString: adminUrl });
     const url = new URL(adminUrl);
     url.pathname = `/${this.database}`;
     this.url = url.toString();
@@ -325,7 +346,7 @@ export class Replay {
 
   async db() {
     if (!this.client) {
-      this.client = new pg.Client({ connectionString: this.url });
+      this.client = new Client({ connectionString: this.url });
       await this.client.connect();
       await this.client.query(
         "set lock_timeout = '10s'; set statement_timeout = '60s'",
@@ -335,8 +356,10 @@ export class Replay {
     return this.client;
   }
 
-  async rows(sql: string, params: unknown[] = []): Promise<Row[]> {
-    return (await (await this.db()).query(sql, params)).rows as Row[];
+  async rows(sql: string, params: unknown[] = []) {
+    const client = await this.db();
+
+    return replayRows(await client.query(sql, params));
   }
 
   async disconnect() {
@@ -365,7 +388,11 @@ export class Replay {
   }
 
   /** Runs `sql` as an API role inside a rolled-back transaction; returns rows or the SQLSTATE. */
-  async as(role: "anon" | "authenticated", sql: string, sub = "") {
+  async as(
+    role: "anon" | "authenticated",
+    sql: string,
+    sub = "",
+  ): Promise<{ code: string | null; rows: Row[] }> {
     const db = await this.db();
     await db.query("begin");
 
@@ -377,9 +404,17 @@ export class Replay {
       );
       const r = await db.query(sql);
 
-      return { code: null as string | null, rows: r.rows as Row[] };
+      return { code: null, rows: replayRows(r) };
     } catch (error) {
-      return { code: (error as { code?: string }).code ?? "error", rows: [] };
+      const code = isObject(error) && "code" in error ? error.code : undefined;
+
+      return {
+        code:
+          code === null || code === undefined
+            ? "error"
+            : z.string().parse(code),
+        rows: [],
+      };
     } finally {
       await db.query("rollback");
     }

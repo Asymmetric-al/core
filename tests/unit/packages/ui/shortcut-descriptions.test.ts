@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const root = path.resolve(__dirname, "../../../..");
+const root = path.resolve(import.meta.dirname, "../../../..");
 
 /** Product files that call the shared shortcut owner. */
 function callers() {

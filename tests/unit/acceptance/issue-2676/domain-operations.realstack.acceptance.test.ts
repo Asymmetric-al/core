@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   beforeAll,
@@ -15,11 +15,17 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import {
+  readColumn,
+  readRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
 describe.skipIf(!ADMIN_URL)(
   "operator handoffs and website observations",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const email = "operator-handoff-target@fixture.org";
     const invite = randomUUID();
@@ -27,9 +33,6 @@ describe.skipIf(!ADMIN_URL)(
     const call = asRole(db, id);
     beforeAll(() => db.connect());
 
-    afterAll(() => db.end());
-
-    afterEach(() => db.query("rollback"));
     beforeEach(async () => {
       await db.query("begin");
       await db.query(fixtureSql(id));
@@ -71,7 +74,15 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    function target(tenant = id.TA, targetId = invite, kind = "invitation") {
+    afterEach(() => db.query("rollback"));
+
+    afterAll(() => db.end());
+
+    function target(
+      tenant = id.TA,
+      targetId: string = invite,
+      kind = "invitation",
+    ) {
       return `select public.operator_handoff_target('${tenant}','${targetId}','${kind}','${email}') as result`;
     }
 
@@ -88,7 +99,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await db.query("reset role");
-      const replacement = reissue.rows[0]!.id as string;
+      const replacement = readRowId(reissue.rows[0]);
       expect(replacement).not.toBe(invite);
       expect(
         (
@@ -177,13 +188,18 @@ describe.skipIf(!ADMIN_URL)(
         expect(out.code, out.message).toBeNull();
         expect(out.rows[0]?.link).toMatchObject({ host: "admin.core.org" });
         expect(
-          Date.parse((out.rows[0]?.link as { expires_at: string }).expires_at),
+          Date.parse(readText(readColumn(out.rows[0], "link", "expires_at"))),
         ).toBeCloseTo(
-          (
-            await db.query(
-              "select extract(epoch from now()+interval '15 minutes')*1000 as ms",
-            )
-          ).rows[0].ms * 1,
+          Number(
+            readColumn(
+              (
+                await db.query(
+                  "select extract(epoch from now()+interval '15 minutes')*1000 as ms",
+                )
+              ).rows[0],
+              "ms",
+            ),
+          ),
           -1,
         );
       },
@@ -216,26 +232,34 @@ describe.skipIf(!ADMIN_URL)(
         await mint("b".repeat(43));
         await db.query("reset role");
 
-        const audit = await db.query(
+        const audit = await db.query<{ details: unknown }>(
           "select details from public.audit_logs where tenant_id=$1 and user_id=$2 and action='operator_handoff_issued' and resource_id=$3",
           [id.TA, id.UB, key],
         );
 
         expect(audit.rowCount).toBe(2);
 
+        const expiresAt: unknown = expect.any(String);
+
         for (const row of audit.rows) {
-          expect(row.details).toEqual({ kind, expires_at: expect.any(String) });
+          expect(row.details).toEqual({
+            kind,
+            expires_at: expiresAt,
+          });
         }
 
         await db.query("set local role service_role");
 
         const press = async (selector: string) =>
-          (
-            await db.query(
-              "select public.press_protected_link($1,'staff',sha256('digest'),0,null,sha256('landing'),'sealed landing')->>'status' as status",
-              [selector],
-            )
-          ).rows[0].status;
+          readColumn(
+            (
+              await db.query(
+                "select public.press_protected_link($1,'staff',sha256('digest'),0,null,sha256('landing'),'sealed landing')->>'status' as status",
+                [selector],
+              )
+            ).rows[0],
+            "status",
+          );
 
         await expect(press("a".repeat(43))).resolves.toBe("refused");
         await expect(press("b".repeat(43))).resolves.toBe("redeemed");
@@ -244,12 +268,14 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("records health once for the observed attached generation", async () => {
-      const row = (
-        await db.query(
-          "select * from public.website_recheck_page(0) where host=$1",
-          [host],
-        )
-      ).rows[0];
+      const row = readRow(
+        (
+          await db.query(
+            "select * from public.website_recheck_page(0) where host=$1",
+            [host],
+          )
+        ).rows[0],
+      );
 
       expect(row).toBeDefined();
       await db.query("set local role service_role");
@@ -267,16 +293,23 @@ describe.skipIf(!ADMIN_URL)(
       const save =
         "select public.record_website_recheck($1,$2,$3,$4,$5,$6,$7) as saved";
 
-      expect((await db.query(save, args)).rows[0].saved).toBe(true);
-      expect((await db.query(save, args)).rows[0].saved).toBe(false);
+      expect(readColumn((await db.query(save, args)).rows[0], "saved")).toBe(
+        true,
+      );
+      expect(readColumn((await db.query(save, args)).rows[0], "saved")).toBe(
+        false,
+      );
       await db.query("reset role");
       expect(
-        (
-          await db.query(
-            "select website_recheck from public.site_domains where host=$1",
-            [host],
-          )
-        ).rows[0].website_recheck,
+        readColumn(
+          (
+            await db.query(
+              "select website_recheck from public.site_domains where host=$1",
+              [host],
+            )
+          ).rows[0],
+          "website_recheck",
+        ),
       ).toMatchObject({ status: "degraded", registration: "critical" });
     });
   },

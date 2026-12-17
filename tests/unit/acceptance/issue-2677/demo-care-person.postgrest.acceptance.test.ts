@@ -1,24 +1,63 @@
+import {
+  aroundEach,
+  afterEach,
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
 
 import { GET as getDashboard } from "../../../../packages/api/src/admin/member-care/dashboard";
 import { GET as getDirectory } from "../../../../packages/api/src/admin/member-care/directory";
 
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
+function isUserResponse(value: unknown): value is { id: unknown } {
+  return typeof value === "object" && value !== null && "id" in value;
+}
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    throw new Error("Member Care handler used the service key");
-  },
-  createAdminClient: () => {
-    throw new Error("Member Care handler used the service key");
-  },
-}));
+function isUserId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)
+  );
+}
+
+vi.hoisted(() => {
+  const key = process.env.DEMO_CARE_IT_ANON_KEY;
+
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", process.env.DEMO_CARE_IT_SUPABASE_URL);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", key);
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+});
+
+const privilegedAccess = vi.fn(() => {
+  throw new Error("Unexpected privileged client");
+});
+
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: privilegedAccess },
+    run,
+  );
+});
+
+afterEach(() => {
+  if (privilegedAccess.mock.calls.length) {
+    throw new Error("Unexpected privileged access");
+  }
+});
 
 const url = process.env.DEMO_CARE_IT_SUPABASE_URL;
 const DEMO = "00000000-0000-0000-0000-000000000001";
@@ -57,7 +96,7 @@ function grantBlock() {
 describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
   "AL-2677 WP4b part 1b: the demonstration data keeps a person who can open Member Care (PostgREST, seeded stack)",
   () => {
-    let db: pg.Client;
+    let db: Client;
     let anonKey: string;
     let serviceRoleKey: string;
     let dualUserId: string | undefined;
@@ -81,7 +120,9 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
     }
 
     async function signIn(email: string, password: string) {
-      const client = createClient(url!, anonKey, {
+      assert.isDefined(url);
+
+      const client = createClient(url, anonKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -90,7 +131,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
         password,
       });
 
-      if (error || !data.session) {
+      if (!data.session || error !== null) {
         throw new Error(`Sign-in failed for ${email}: ${error?.message}`);
       }
 
@@ -146,17 +187,14 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
         );
       }
 
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url!);
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anonKey);
-      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", anonKey);
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
     });
 
     afterAll(async () => {
       vi.unstubAllEnvs();
 
-      if (db) {
+      if (db !== undefined) {
         try {
           if (dualUserId) {
             await db.query(
@@ -184,9 +222,11 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
     });
 
     it("the seed's care person holds one live staff row in the demonstration organization: member_care, not an administrator", async () => {
+      const careId: unknown = expect.any(String);
+
       await expect(liveStaffRows(CARE.userId)).resolves.toEqual([
         {
-          id: expect.any(String),
+          id: careId,
           staff_role: "member_care",
           is_tenant_admin: false,
         },
@@ -198,13 +238,13 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
         [CARE.userId],
       );
 
-      expect(rows[0]!.c).toBe("1");
+      expect(readRequiredRow(rows[0]).c).toBe("1");
     });
 
     it("the seed's care person opens Member Care and sees the seeded workers", async () => {
       const [row] = await liveStaffRows(CARE.userId);
       const token = await signIn(CARE.email, SEEDED_PASSWORD);
-      const result = await opens(token, row!.id);
+      const result = await opens(token, readRequiredRow(row).id);
       expect(result.dashboard).toBe(200);
       expect(result.directory).toBe(200);
       expect(result.total).toBeGreaterThan(0);
@@ -212,15 +252,17 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
 
     it("the seed's owner keeps one staff row, development with administration, and is refused (403)", async () => {
       const rows = await liveStaffRows(OWNER.userId);
+      const ownerId: unknown = expect.any(String);
+
       expect(rows).toEqual([
         {
-          id: expect.any(String),
+          id: ownerId,
           staff_role: "development",
           is_tenant_admin: true,
         },
       ]);
       const token = await signIn(OWNER.email, SEEDED_PASSWORD);
-      await expect(opens(token, rows[0]!.id)).resolves.toEqual({
+      await expect(opens(token, readRequiredRow(rows[0]).id)).resolves.toEqual({
         dashboard: 403,
         directory: 403,
         total: 0,
@@ -250,17 +292,11 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
       expect(created.status, await created.clone().text()).toBe(200);
       const createdBody: unknown = await created.json();
 
-      const createdId =
-        typeof createdBody === "object" &&
-        createdBody !== null &&
-        "id" in createdBody
-          ? createdBody.id
-          : undefined;
+      const createdId = isUserResponse(createdBody)
+        ? createdBody.id
+        : undefined;
 
-      if (
-        typeof createdId !== "string" ||
-        !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(createdId)
-      ) {
+      if (!isUserId(createdId)) {
         throw new Error("the Auth admin API returned no user id");
       }
 
@@ -278,15 +314,17 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
 
       await db.query(grantBlock().replaceAll(OWNER.userId, dualUserId));
       const rows = await liveStaffRows(dualUserId);
+      const careId: unknown = expect.any(String);
+
       expect(rows).toEqual([
         { id: development, staff_role: "development", is_tenant_admin: true },
         {
-          id: expect.any(String),
+          id: careId,
           staff_role: "member_care",
           is_tenant_admin: false,
         },
       ]);
-      const care = rows[1]!.id;
+      const care = readRequiredRow(rows[1]).id;
       dualMembershipIds.push(care);
 
       const token = await signIn(email, password);

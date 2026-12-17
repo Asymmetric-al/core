@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -28,14 +28,15 @@ import {
   seedTwoTenants,
   twoSessions,
 } from "./wp8a-rest2a-harness";
+import { readCommand, readRowId } from "./postgres-result";
 
 const CLAIM_SQL = "SELECT public.claim_provider_operation($1::uuid, 300) AS r";
 const APPLY_SQL = "SELECT public.apply_account_event($1, 1, NULL) AS r";
 
 const outcomeOf = (a: Awaited<ReturnType<typeof launch>>) =>
-  a.ok ? (a.rows[0]!.r as { outcome: string }).outcome : said(a);
+  a.ok ? readCommand(a.rows[0]).outcome : said(a);
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -43,7 +44,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 2b item zero: issue 2857 items 18, 19, 35 and 36 (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -62,7 +63,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function claimIn(session: pg.Client, operationId: string) {
+    async function claimIn(session: Client, operationId: string) {
       await session.query("BEGIN");
       await session.query("SET LOCAL ROLE service_role");
       await session.query(
@@ -167,9 +168,9 @@ describe.skipIf(!ADMIN_URL)(
           await s1.query("BEGIN");
           await s1.query("SET LOCAL ROLE service_role");
 
-          const applied = (await s1.query(APPLY_SQL, [eventId])).rows[0].r as {
-            status: string;
-          };
+          const applied = readCommand(
+            (await s1.query(APPLY_SQL, [eventId])).rows[0],
+          );
 
           expect(applied.status).toBe("disconnected");
           const pending = claimIn(s2, gift.operation_id);
@@ -214,10 +215,9 @@ describe.skipIf(!ADMIN_URL)(
           const eventId = await accountClosedEvent(db, fx.A);
           await role(db, "service_role");
 
-          const applied = (await db.query(APPLY_SQL, [eventId])).rows[0].r as {
-            task_id: string;
-            status: string;
-          };
+          const applied = readCommand(
+            (await db.query(APPLY_SQL, [eventId])).rows[0],
+          );
 
           await role(db, null);
           expect(applied.status).toBe("disconnected");
@@ -282,9 +282,7 @@ describe.skipIf(!ADMIN_URL)(
             applied: "committed",
           });
 
-          const task = applied.ok
-            ? (applied.rows[0]!.r as { task_id: string }).task_id
-            : null;
+          const task = applied.ok ? readCommand(applied.rows[0]).task_id : null;
 
           const links = (
             await db.query(
@@ -370,7 +368,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(
               "SELECT d.id FROM public.money_due_work(25) AS d WHERE d.kind = 'operation'",
             )
-          ).rows.map((row) => row.id as string);
+          ).rows.map((row) => readRowId(row));
 
           await role(db, null);
           expect(due).toContain(other);
@@ -430,12 +428,14 @@ describe.skipIf(!ADMIN_URL)(
             [partyId, fx.A.tenant],
           );
 
-          const donorId = (
-            await db.query(
-              "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Many Gifts Donor') RETURNING id",
-              [fx.A.tenant, partyId],
-            )
-          ).rows[0]!.id as string;
+          const donorId = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Many Gifts Donor') RETURNING id",
+                [fx.A.tenant, partyId],
+              )
+            ).rows[0],
+          );
 
           for (let i = 0; i < 252; i += 1) {
             await giftIntake(db, fx.A, {

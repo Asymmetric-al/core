@@ -12,71 +12,44 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  onTestFinished,
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { ContributionGridRow } from "@asym/api/admin/contributions/types";
 import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
 import type { ReactNode } from "react";
 
-const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
-
-vi.mock("sonner", () => ({ toast: toasts }));
-
-const hooks = vi.hoisted(() => ({ views: [] as unknown[] }));
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-saved-views",
-  () => ({
-    useSupportSavedViews: () => ({
-      data: hooks.views,
-      access: { agentId: "agent-david", canManageAll: false },
-      isLoading: false,
-      isError: false,
-      isReady: true,
-      refetch: vi.fn(),
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useDeleteSupportSavedView: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({
-      data: [],
-      isLoading: false,
-      isError: false,
-      isReady: true,
-      refetch: vi.fn(),
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
-  () => ({ useConfirm: () => vi.fn().mockResolvedValue(false) }),
-);
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
 async function load() {
   vi.resetModules();
 
-  const [{ DocumentScopeProvider }, columns, savedViews] = await Promise.all([
+  const [
+    { DocumentScopeProvider },
+    columns,
+    savedViews,
+    { ConfirmProvider },
+    { supportQueries },
+  ] = await Promise.all([
     import("../../../../packages/database/document-scope"),
     import("../../../../apps/admin/app/(app)/contributions/columns"),
     import("../../../../apps/admin/features/support-hub/components/settings/saved-views/SavedViewsList"),
+    import("../../../../apps/admin/features/support-hub/components/workspace/confirm-provider"),
+    import("./features/support-hub/support-fixture"),
   ]);
 
   return {
     DocumentScopeProvider,
+    ConfirmProvider,
+    supportQueries,
     getContributionColumns: columns.getContributionColumns,
     SavedViewsList: savedViews.SavedViewsList,
   };
@@ -192,42 +165,53 @@ function inDocument(
   addressPrefix: string,
   children: ReactNode,
 ) {
+  const { client, wrapper: Queries, fetchSupport } = mod.supportQueries();
+  client.setQueryData(keys.savedViews, {
+    savedViews: views,
+    access: { agentId: "agent-david", canManageAll: false },
+  });
+  client.setQueryData(keys.agents, []);
+  onTestFinished(() => expect(fetchSupport).not.toHaveBeenCalled());
+
   return (
     <mod.DocumentScopeProvider scope={scope(addressPrefix)}>
-      {children}
+      <Queries>
+        <mod.ConfirmProvider>{children}</mod.ConfirmProvider>
+      </Queries>
     </mod.DocumentScopeProvider>
   );
 }
 
-let writeText: ReturnType<typeof vi.fn>;
+const writeText = vi.fn<(text: string) => Promise<void>>();
 
 beforeEach(() => {
-  writeText = vi.fn().mockResolvedValue(undefined);
+  writeText.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText },
   });
-  hooks.views = [
-    {
-      id: "mine",
-      tenantId: TA,
-      name: "My open",
-      slug: "mine",
-      scope: "personal",
-      ownerAgentId: "agent-david",
-      filter: {
-        view: "mine",
-        layout: "table",
-        status: "open",
-        q: "",
-        labelSlugs: [],
-        assignee: "",
-      },
-      createdAt: "2026-01-01T00:00:00.000Z",
-      updatedAt: "2026-01-01T00:00:00.000Z",
-    },
-  ];
 });
+
+const views = [
+  {
+    id: "mine",
+    tenantId: TA,
+    name: "My open",
+    slug: "mine",
+    scope: "personal",
+    ownerAgentId: "agent-david",
+    filter: {
+      view: "mine",
+      layout: "table",
+      status: "open",
+      q: "",
+      labelSlugs: [],
+      assignee: "",
+    },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  },
+];
 
 afterEach(() => {
   cleanup();
@@ -242,7 +226,10 @@ async function copyContribution() {
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
 
-  return writeText.mock.calls[0]![0] as string;
+  const firstCall = writeText.mock.calls[0];
+  assert.isDefined(firstCall);
+
+  return firstCall[0];
 }
 
 async function copySavedView() {
@@ -250,7 +237,10 @@ async function copySavedView() {
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
 
-  return writeText.mock.calls[0]![0] as string;
+  const firstCall1 = writeText.mock.calls[0];
+  assert.isDefined(firstCall1);
+
+  return firstCall1[0];
 }
 
 describe("on: copied links carry no sub-role and no ID", () => {
@@ -266,7 +256,9 @@ describe("on: copied links carry no sub-role and no ID", () => {
         mod,
         "/~finance",
         <ActionCell
-          columns={mod.getContributionColumns({ onViewContribution: vi.fn() })}
+          columns={mod.getContributionColumns({
+            onViewContribution: vi.fn<() => void>(),
+          })}
           record={contribution}
         />,
       ),
@@ -296,7 +288,9 @@ describe("off: copied links keep the document's prefix (guard)", () => {
         mod,
         `/${TA}~finance`,
         <ActionCell
-          columns={mod.getContributionColumns({ onViewContribution: vi.fn() })}
+          columns={mod.getContributionColumns({
+            onViewContribution: vi.fn<() => void>(),
+          })}
           record={contribution}
         />,
       ),

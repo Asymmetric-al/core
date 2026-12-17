@@ -1,12 +1,11 @@
 import net from "node:net";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import type { PostgresAdapter } from "@payloadcms/db-postgres";
-import type { Payload } from "payload";
+import type { Payload } from "../../../apps/admin/node_modules/payload/dist/index.js";
 
 let payload: Payload;
-let tables: PostgresAdapter["rawTables"];
+let tables: Payload["db"]["rawTables"];
 const connect = vi.spyOn(net.Socket.prototype, "connect");
 const fetch = vi.spyOn(globalThis, "fetch");
 
@@ -30,7 +29,7 @@ beforeAll(async () => {
     config: { ...(await configured), telemetry: false },
     disableDBConnect: true,
   });
-  tables = (payload.db as PostgresAdapter).rawTables;
+  tables = payload.db.rawTables;
 }, 30_000);
 
 afterAll(async () => {
@@ -44,6 +43,9 @@ describe("Payload PostgreSQL schema", () => {
     const overlong: string[] = [];
 
     for (const [name, table] of Object.entries(tables)) {
+      assert.isDefined(table.indexes);
+      assert.isDefined(table.foreignKeys);
+
       const identifiers = [
         name,
         ...Object.values(table.columns).map((column) => column.name),
@@ -69,11 +71,13 @@ describe("Payload PostgreSQL schema", () => {
         (name) => name.includes("blocks") || name.includes("impact"),
       ),
     ).toEqual([]);
+    assert.isDefined(tables.pages);
+    assert.isDefined(tables._pages_v);
     expect(
-      Object.values(tables.pages!.columns).map(({ name }) => name),
+      Object.values(tables.pages.columns).map(({ name }) => name),
     ).toContain("layout");
     expect(
-      Object.values(tables._pages_v!.columns).map(({ name }) => name),
+      Object.values(tables._pages_v.columns).map(({ name }) => name),
     ).toContain("version_layout");
   });
 });

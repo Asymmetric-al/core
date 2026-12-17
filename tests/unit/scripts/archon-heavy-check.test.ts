@@ -7,10 +7,10 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { runHeavyCheck } from "../../../scripts/archon-factory/pack/.shared/heavy-check.mjs";
 
-import type { CheckCleanupError } from "../../../scripts/archon-factory/pack/.shared/executor.mjs";
+import { CheckCleanupError } from "../../../scripts/archon-factory/pack/.shared/executor.mjs";
 
 const roots: string[] = [];
 
@@ -91,15 +91,14 @@ describe("shared heavy executor capacity", () => {
       }),
     ).rejects.toBe(original);
     expect(
-      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8"))
-        .state,
-    ).toBe("unconfirmed");
+      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8")),
+    ).toHaveProperty("state", "unconfirmed");
   });
 
   it("owns the common slot before entering candidate code and releases only after confirmed cleanup", async () => {
     const options = setup();
     await runHeavyCheck(options, async (attempt: string) => {
-      const owner = JSON.parse(
+      const owner: unknown = JSON.parse(
         readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8"),
       );
 
@@ -124,18 +123,22 @@ describe("shared heavy executor capacity", () => {
     const options = setup();
     let original: ReturnType<typeof receipt> | undefined;
 
-    const error = await runHeavyCheck(options, async (attempt: string) => {
-      original = receipt(attempt, flags);
+    const failure: unknown = await runHeavyCheck(
+      options,
+      async (attempt: string) => {
+        original = receipt(attempt, flags);
 
-      return original;
-    }).catch((error: CheckCleanupError) => error);
+        return original;
+      },
+    ).catch((error: unknown) => error);
 
-    expect(error.name).toBe("CheckCleanupError");
-    expect(error.receipt).toBe(original);
+    assert.instanceOf(failure, CheckCleanupError);
+
+    expect(failure.name).toBe("CheckCleanupError");
+    expect(failure.receipt).toBe(original);
     expect(
-      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8"))
-        .state,
-    ).toBe("unconfirmed");
+      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8")),
+    ).toHaveProperty("state", "unconfirmed");
   });
 
   it("does not execute or reclaim another check without positive empty-workload proof", async () => {

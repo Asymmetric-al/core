@@ -3,11 +3,11 @@ import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
-import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import {
   afterAll,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -15,26 +15,43 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 
-import type { BrowserContext, Page } from "@playwright/test";
+import { isString } from "../helpers/workflow-values";
 
 const STUB = fileURLToPath(
   new URL("../../e2e/fixtures/supabase-stub.mjs", import.meta.url),
 );
 
-const fixtures = JSON.parse(
-  readFileSync(
-    new URL("../../e2e/fixtures/tenant-people.json", import.meta.url),
-    "utf-8",
-  ),
-) as {
-  tenants: Record<"demo" | "second" | "foreign", string>;
-  people: Record<string, { userId: string }>;
-};
+const fixtures = z
+  .object({
+    tenants: z.object({
+      demo: z.string(),
+      foreign: z.string(),
+      second: z.string(),
+    }),
+    people: z.object({
+      twoTenants: z.object({ userId: z.string() }),
+      missionary: z.object({ userId: z.string() }),
+    }),
+  })
+  .parse(
+    JSON.parse(
+      readFileSync(
+        new URL("../../e2e/fixtures/tenant-people.json", import.meta.url),
+        "utf-8",
+      ),
+    ),
+  );
+
+const sessionSchema = z.object({
+  access_token: z.string(),
+  refresh_token: z.string(),
+});
 
 const { demo: DEMO, foreign: FOREIGN } = fixtures.tenants;
-const TWO_TENANTS = fixtures.people.twoTenants!.userId;
-const MISSIONARY = fixtures.people.missionary!.userId;
+const TWO_TENANTS = fixtures.people.twoTenants.userId;
+const MISSIONARY = fixtures.people.missionary.userId;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 let stub: ChildProcess | undefined;
@@ -44,10 +61,14 @@ async function freePort(): Promise<number> {
   const server = createServer();
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  const { port } = server.address() as AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  const address = server.address();
+  await new Promise<void>((resolve) => {
+    server.close(() => resolve());
+  });
 
-  return port;
+  assert(address !== null && !isString(address));
+
+  return address.port;
 }
 
 beforeAll(async () => {
@@ -60,7 +81,7 @@ beforeAll(async () => {
 
   stub = child;
   await new Promise<void>((resolve, reject) => {
-    child.stdout!.on("data", (chunk: Buffer) => {
+    child.stdout.on("data", (chunk: Buffer) => {
       if (String(chunk).includes("listening")) {
         resolve();
       }
@@ -77,17 +98,26 @@ afterAll(async () => {
   }
 });
 
-function claimsOf(token: string): Record<string, unknown> {
-  return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
-  ) as Record<string, unknown>;
+function claimsOf(token: string) {
+  const entry = token.split(".")[1];
+  assert.isDefined(entry);
+
+  return z
+    .object({ session_id: z.string() })
+    .parse(JSON.parse(Buffer.from(entry, "base64url").toString("utf-8")));
 }
 
-function unsignedToken(claims: Record<string, unknown>): string {
-  return [{ alg: "HS256", typ: "JWT" }, claims]
-    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
-    .concat("stub-not-a-real-signature")
-    .join(".");
+function unsignedToken(claims: {
+  sub: string;
+  exp: number;
+  aud: string;
+  role: string;
+}): string {
+  const segments = [{ alg: "HS256", typ: "JWT" }, claims].map((part) =>
+    Buffer.from(JSON.stringify(part)).toString("base64url"),
+  );
+
+  return [...segments, "stub-not-a-real-signature"].join(".");
 }
 
 async function checkStaffSession(
@@ -111,7 +141,10 @@ async function checkStaffSession(
   return { status: response.status, body: (await response.json()) as unknown };
 }
 
-async function control(path: string, body?: object) {
+async function control(
+  path: string,
+  body?: { at?: string; advanceMs?: number },
+) {
   const response = await fetch(`${base}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -121,13 +154,25 @@ async function control(path: string, body?: object) {
   return { status: response.status, body: (await response.json()) as unknown };
 }
 
-const deadlines = {
-  idle_ends_at: expect.any(String),
-  ends_at: expect.any(String),
-  checked_at: expect.any(String),
-};
+function activeSession(sessionId: string) {
+  return z.strictObject({
+    status: z.literal(200),
+    body: z.strictObject({
+      state: z.literal("active"),
+      user_id: z.literal(TWO_TENANTS),
+      session_id: z.literal(sessionId),
+      proof: z.null(),
+      idle_ends_at: z.string(),
+      ends_at: z.string(),
+      checked_at: z.string(),
+    }),
+  });
+}
 
-async function token(grant: "password" | "refresh_token", body: object) {
+async function requestToken(
+  grant: "password" | "refresh_token",
+  body: { email: string; password: string } | { refresh_token: string },
+) {
   const response = await fetch(`${base}/auth/v1/token?grant_type=${grant}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -136,10 +181,7 @@ async function token(grant: "password" | "refresh_token", body: object) {
 
   expect(response.status).toBe(200);
 
-  return (await response.json()) as {
-    access_token: string;
-    refresh_token: string;
-  };
+  return sessionSchema.parse(await response.json());
 }
 
 function recordingPage() {
@@ -155,8 +197,8 @@ function recordingPage() {
   };
 
   return {
-    page: { context: () => context } as unknown as Page,
-    context: context as unknown as BrowserContext,
+    page: { context: () => context },
+    context,
     session: () => {
       const cookie = cookies.find((c) => /^sb-.+-auth-token$/.test(c.name));
 
@@ -164,18 +206,21 @@ function recordingPage() {
         throw new Error("no stub session cookie");
       }
 
-      return JSON.parse(
-        Buffer.from(cookie.value.replace(/^base64-/, ""), "base64url").toString(
-          "utf-8",
+      return sessionSchema.parse(
+        JSON.parse(
+          Buffer.from(
+            cookie.value.replace(/^base64-/, ""),
+            "base64url",
+          ).toString("utf-8"),
         ),
-      ) as { access_token: string; refresh_token: string };
+      );
     },
   };
 }
 
 describe("the Supabase stub answers the staff session check as the database does", () => {
   it("a staff person signed in at the stub holds a current session, forbidden only where they are not staff", async () => {
-    const session = await token("password", {
+    const session = await requestToken("password", {
       email: `${TWO_TENANTS}@example.test`,
       password: "any",
     });
@@ -183,23 +228,14 @@ describe("the Supabase stub answers the staff session check as the database does
     const sessionId = claimsOf(session.access_token).session_id;
     expect(sessionId).toMatch(UUID);
 
-    const active = {
-      status: 200,
-      body: {
-        state: "active",
-        user_id: TWO_TENANTS,
-        session_id: sessionId,
-        proof: null,
-        ...deadlines,
-      },
-    };
+    const active = activeSession(sessionId);
 
     await expect(
       checkStaffSession(session.access_token, null),
-    ).resolves.toEqual(active);
+    ).resolves.toEqual(expect.schemaMatching(active));
     await expect(
       checkStaffSession(session.access_token, DEMO),
-    ).resolves.toEqual(active);
+    ).resolves.toEqual(expect.schemaMatching(active));
     await expect(
       checkStaffSession(session.access_token, FOREIGN),
     ).resolves.toEqual({
@@ -209,7 +245,7 @@ describe("the Supabase stub answers the staff session check as the database does
   });
 
   it("a person who is staff nowhere is unrestricted, and forbidden when an organization is named", async () => {
-    const session = await token("password", {
+    const session = await requestToken("password", {
       email: `${MISSIONARY}@example.test`,
       password: "any",
     });
@@ -253,16 +289,9 @@ describe("the Supabase stub answers the staff session check as the database does
       await helpers.signInAs(signedIn.page, "admin", "twoTenants", base);
       const minted = signedIn.session().access_token;
       expect(claimsOf(minted).session_id).toMatch(UUID);
-      await expect(checkStaffSession(minted, null)).resolves.toEqual({
-        status: 200,
-        body: {
-          state: "active",
-          user_id: TWO_TENANTS,
-          session_id: claimsOf(minted).session_id,
-          proof: null,
-          ...deadlines,
-        },
-      });
+      await expect(checkStaffSession(minted, null)).resolves.toEqual(
+        expect.schemaMatching(activeSession(claimsOf(minted).session_id)),
+      );
 
       const expired = recordingPage();
       await helpers.addExpiredStubSession(expired.context, base, "twoTenants", {
@@ -270,7 +299,7 @@ describe("the Supabase stub answers the staff session check as the database does
       });
       expect(claimsOf(expired.session().access_token).session_id).toMatch(UUID);
 
-      const refreshed = await token("refresh_token", {
+      const refreshed = await requestToken("refresh_token", {
         refresh_token: expired.session().refresh_token,
       });
 
@@ -291,8 +320,8 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
   const advance = (ms: number) => control("/__stub/clock", { advanceMs: ms });
 
   beforeEach(async () => {
-    expect((await control("/__stub/reset")).status).toBe(200);
-    await expect(control("/__stub/clock", { at: at(0) })).resolves.toEqual({
+    assert.strictEqual((await control("/__stub/reset")).status, 200);
+    assert.deepStrictEqual(await control("/__stub/clock", { at: at(0) }), {
       status: 200,
       body: { now: at(0) },
     });
@@ -304,7 +333,7 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
 
   async function signIn() {
     return (
-      await token("password", {
+      await requestToken("password", {
         email: `${TWO_TENANTS}@example.test`,
         password: "any",
       })
@@ -385,8 +414,7 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
     expect((await control("/__stub/clock", {})).status).toBe(400);
     await control("/__stub/reset");
     const { body } = await advance(0);
-    expect(
-      Math.abs(Date.parse((body as { now: string }).now) - Date.now()),
-    ).toBeLessThan(5000);
+    const { now } = z.object({ now: z.string() }).parse(body);
+    expect(Math.abs(Date.parse(now) - Date.now())).toBeLessThan(5000);
   });
 });

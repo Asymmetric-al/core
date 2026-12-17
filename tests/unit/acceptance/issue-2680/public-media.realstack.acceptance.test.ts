@@ -1,20 +1,23 @@
+import { readRequiredRow, readText } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
 import {
   admissionIds,
   insertRelease,
   seedAdmission,
+  releaseFor,
 } from "./public-admission-fixture";
 import { insertSameDocumentRelease } from "./same-document-release";
 
 import type { Seeded } from "./public-admission-fixture";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -47,7 +50,7 @@ const PRIVILEGES = [
   "MAINTAIN",
 ] as const;
 
-const SHAPE = `select pg_catalog.pg_get_userbyid(p.proowner) as owner,
+const FUNCTION_METADATA = `select pg_catalog.pg_get_userbyid(p.proowner) as owner,
                       p.prosecdef as definer,
                       p.provolatile as volatility,
                       p.proparallel as parallel,
@@ -64,7 +67,7 @@ describe.skipIf(!ADMIN_URL)(
   { timeout: 180_000 },
   () => {
     const id = admissionIds();
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let seeded: Seeded;
 
     const migrationText = () =>
@@ -152,11 +155,15 @@ describe.skipIf(!ADMIN_URL)(
         await insertAsset(asset, tenant);
       }
 
-      await releaseUse(id.TA, assets.about, pages["/about-us"]!);
-      await releaseUse(id.TA, assets.a3, pages["a3 /a3-page"]!);
-      await releaseUse(id.TB, assets.b, pages["b /b-only"]!);
-      await releaseUse(id.TA, assets.withdrawn, pages["/withdrawn"]!);
-      await releaseUse(id.TA, assets.superseded, pages["/superseded"]!);
+      await releaseUse(id.TA, assets.about, releaseFor(pages, "/about-us"));
+      await releaseUse(id.TA, assets.a3, pages["a3 /a3-page"]);
+      await releaseUse(id.TB, assets.b, releaseFor(pages, "b /b-only"));
+      await releaseUse(
+        id.TA,
+        assets.withdrawn,
+        releaseFor(pages, "/withdrawn"),
+      );
+      await releaseUse(id.TA, assets.superseded, pages["/superseded"]);
 
       await db.query(
         `insert into public.ministry_profile_revisions
@@ -211,7 +218,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function read<T extends pg.QueryResultRow>(
+    async function read<T extends QueryResultRow>(
       sql: string,
       params: unknown[] = [],
       role?: string,
@@ -357,11 +364,15 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toEqual([]);
         });
         await within(async () => {
-          await insertSameDocumentRelease(db, pages["/superseded"]!);
+          await insertSameDocumentRelease(db, releaseFor(pages, "/superseded"));
           await expect(
             admitted(id.hosts.a, assets.superseded),
           ).resolves.toEqual([]);
-          await releaseUse(id.TA, assets.superseded, pages["/about-us"]!);
+          await releaseUse(
+            id.TA,
+            assets.superseded,
+            releaseFor(pages, "/about-us"),
+          );
           await expect(
             admitted(id.hosts.a, assets.superseded),
           ).resolves.toEqual([id.TA]);
@@ -588,14 +599,15 @@ describe.skipIf(!ADMIN_URL)(
           "returns NULL for a photo %s, with the same name, tagline, story and updates",
           async (_label, change) => {
             const [before] = await fullFrame();
+            const name: unknown = expect.any(String);
             expect(before).toMatchObject({
               worker_id: id.workers.ok,
-              name: expect.any(String),
+              name,
               tagline: "Tagline",
               story: "Story",
               photo_asset_id: assets.photo,
             });
-            expect(before!.updates).toEqual([
+            expect(readRequiredRow(before).updates).toEqual([
               expect.objectContaining({ title: "Update" }),
             ]);
             await within(async () => {
@@ -611,7 +623,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("grants and the tables beneath", () => {
       it("admit_public_media is a postgres-owned STABLE definer with an empty search path, two arguments and one column", async () => {
-        await expect(read(SHAPE, [MEDIA_READ])).resolves.toEqual([
+        await expect(read(FUNCTION_METADATA, [MEDIA_READ])).resolves.toEqual([
           expect.objectContaining({
             owner: "postgres",
             definer: true,
@@ -624,7 +636,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("the worker frame keeps its marks and adds photo_asset_id last", async () => {
-        await expect(read(SHAPE, [WORKER_FRAME])).resolves.toEqual([
+        await expect(read(FUNCTION_METADATA, [WORKER_FRAME])).resolves.toEqual([
           expect.objectContaining({
             owner: "postgres",
             definer: true,
@@ -650,7 +662,7 @@ describe.skipIf(!ADMIN_URL)(
             [signature],
           );
 
-          expect(rows[0]!.grantees).toEqual([
+          expect(readRequiredRow(rows[0]).grantees).toEqual([
             "anon",
             "authenticated",
             "service_role",
@@ -711,7 +723,7 @@ describe.skipIf(!ADMIN_URL)(
       it("its way back, written in its header, restores the worker frame exactly and drops the media read; applying it again restores the migrated catalog exactly, both run by a role that is no superuser", async () => {
         const text = migrationText();
         const lines = text.split("\n");
-        const start = lines.findIndex((line) => line === "--   BEGIN;");
+        const start = lines.indexOf("--   BEGIN;");
 
         const end = lines.findIndex((line) =>
           line.startsWith("--   SELECT pg_notify"),
@@ -727,14 +739,15 @@ describe.skipIf(!ADMIN_URL)(
           .join("\n");
 
         const migrated = {
-          media: await read(SHAPE, [MEDIA_READ]),
-          frame: await read(SHAPE, [WORKER_FRAME]),
+          media: await read(FUNCTION_METADATA, [MEDIA_READ]),
+          frame: await read(FUNCTION_METADATA, [WORKER_FRAME]),
         };
 
-        const previous =
+        const previous = readText(
           /CREATE FUNCTION public\.read_public_worker_frame[\s\S]*?\n\$\$;/.exec(
             readFileSync(migration("_wp7_4e_1_public_frames"), "utf-8"),
-          )![0];
+          )?.[0],
+        );
 
         const effective = () =>
           read<{ name: string; superuser: boolean }>(
@@ -751,9 +764,9 @@ describe.skipIf(!ADMIN_URL)(
               where r.rolname = session_user`,
           );
 
-          let migrator = session!.name;
+          let migrator = readRequiredRow(session).name;
 
-          if (session!.superuser) {
+          if (readRequiredRow(session).superuser) {
             migrator = `al2680_4f_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
             await db.query(
               `create role ${migrator} nosuperuser nologin in role postgres`,
@@ -765,29 +778,34 @@ describe.skipIf(!ADMIN_URL)(
             { name: migrator, superuser: false },
           ]);
           await db.query(down);
-          await expect(read(SHAPE, [MEDIA_READ])).resolves.toEqual([]);
+          await expect(read(FUNCTION_METADATA, [MEDIA_READ])).resolves.toEqual(
+            [],
+          );
 
           const restored = await read<{ source: string; result: string }>(
-            SHAPE,
+            FUNCTION_METADATA,
             [WORKER_FRAME],
           );
 
+          const source: unknown = expect.any(String);
           expect(restored).toEqual([
             {
               ...migrated.frame[0],
               result:
                 "TABLE(worker_id uuid, name text, tagline text, story text, updates jsonb)",
-              source: expect.any(String),
+              source,
             },
           ]);
 
-          const original = (
-            await read<{ source: string }>("select md5($1) as source", [
-              /AS \$\$([\s\S]*)\$\$;$/.exec(previous)![1],
-            ])
-          )[0]!.source;
+          const original = readRequiredRow(
+            (
+              await read<{ source: string }>("select md5($1) as source", [
+                /AS \$\$([\s\S]*)\$\$;$/.exec(previous)?.[1],
+              ])
+            )[0],
+          ).source;
 
-          expect(restored[0]!.source).toBe(original);
+          expect(readRequiredRow(restored[0]).source).toBe(original);
 
           await expect(effective()).resolves.toEqual([
             { name: migrator, superuser: false },
@@ -798,12 +816,12 @@ describe.skipIf(!ADMIN_URL)(
               .replace(/^COMMIT;$/m, "")
               .replace(/^SELECT pg_notify\('pgrst', 'reload schema'\);$/m, ""),
           );
-          await expect(read(SHAPE, [MEDIA_READ])).resolves.toEqual(
+          await expect(read(FUNCTION_METADATA, [MEDIA_READ])).resolves.toEqual(
             migrated.media,
           );
-          await expect(read(SHAPE, [WORKER_FRAME])).resolves.toEqual(
-            migrated.frame,
-          );
+          await expect(
+            read(FUNCTION_METADATA, [WORKER_FRAME]),
+          ).resolves.toEqual(migrated.frame);
           await expect(admitted(id.hosts.a, assets.photo)).resolves.toEqual([
             id.TA,
           ]);

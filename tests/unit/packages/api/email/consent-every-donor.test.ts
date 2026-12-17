@@ -1,15 +1,30 @@
-import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   evaluateEmailConsent,
   evaluateEmailConsentRecord,
 } from "../../../../../packages/api/src/email/consent";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
-import type { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
-type Row = Record<string, unknown>;
+type Donor = {
+  id?: string;
+  tenant_id: string;
+  email: string | null;
+  email_normalized: string | null;
+  party_id: string | null;
+  do_not_email: boolean | "bad";
+  do_not_contact: boolean | "bad";
+};
 
-type Settled = Awaited<StrictTableQuery>;
+type AccountLink = { tenant_id: string; user_id: string; party_id: string };
+
+type ConsentRow = Donor | AccountLink;
 
 const TYPED = "Shared@Example.org";
 const KEY = "shared@example.org";
@@ -21,14 +36,14 @@ type Hooks = {
 };
 
 type World = {
-  logins?: Row[];
-  donors?: Row[];
-  account_links?: Row[];
+  logins?: { id: string; email: string }[];
+  donors?: Donor[];
+  account_links?: AccountLink[];
 };
 
 const keyOf = (raw: unknown) => String(raw).trim().toLowerCase();
 
-function donor(fields: Row): Row {
+function donor(fields: Partial<Donor>): Donor {
   return {
     tenant_id: "tenant-1",
     email: null,
@@ -56,69 +71,12 @@ const ELSEWHERE = {
   ],
 };
 
-function afterEachRead(query: StrictTableQuery, after: () => void) {
-  const settle = query.then.bind(query);
-  query.then = <A = Settled, B = never>(
-    resolve?: ((value: Settled) => A | PromiseLike<A>) | null,
-    reject?: ((reason: unknown) => B | PromiseLike<B>) | null,
-  ): PromiseLike<A | B> => {
-    const settled = settle();
-    after();
-
-    return settled.then(resolve, reject);
-  };
-
-  return query;
-}
-
 const RETIRED_DONOR_COLUMNS = new Set(["profile_id"]);
-
-function withoutRetiredColumns(query: StrictTableQuery, filtered: string[]) {
-  const target = query as unknown as Record<
-    string,
-    (column: string, ...rest: unknown[]) => unknown
-  >;
-
-  for (const method of ["eq", "in", "is", "neq", "not", "or"]) {
-    const original = target[method];
-
-    if (typeof original !== "function") {
-      continue;
-    }
-
-    target[method] = (column: string, ...rest: unknown[]) => {
-      filtered.push(column);
-
-      if (RETIRED_DONOR_COLUMNS.has(column)) {
-        throw new Error(`column donors.${column} does not exist (42703)`);
-      }
-
-      return original.call(query, column, ...rest);
-    };
-  }
-
-  return query;
-}
-
-function suppressionRead(failing: boolean) {
-  const result = failing
-    ? { data: null, error: UNAVAILABLE }
-    : { data: [], error: null };
-
-  const chain = {
-    select: () => chain,
-    eq: () => chain,
-    ilike: () => chain,
-    limit: () => Promise.resolve(result),
-  };
-
-  return chain;
-}
 
 const donorFilters: string[] = [];
 
 function database(world: World, hooks: Hooks) {
-  const tables = strictTableClient(
+  const tables = strictTableClient<ConsentRow>(
     {
       donors: [...ELSEWHERE.donors, ...(world.donors ?? [])],
       account_links: [
@@ -129,41 +87,79 @@ function database(world: World, hooks: Hooks) {
     hooks.failing ? { failures: { [hooks.failing]: UNAVAILABLE } } : {},
   );
 
-  return {
-    rpc: async (name: string, args: Row) => {
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const name = pathname.split("/").at(-1);
+
+    if (!name) {
+      throw new Error(`Unexpected request ${pathname}`);
+    }
+
+    if (pathname.startsWith("/rest/v1/rpc/")) {
       if (hooks.failing === name) {
-        return { data: null, error: UNAVAILABLE };
+        return Response.json(UNAVAILABLE, { status: 400 });
       }
 
       if (name === "normalize_email" || name === "mail_suppression_key") {
-        return { data: keyOf(args.raw), error: null };
+        const { raw } = await parsePostgrestJsonBody(
+          init,
+          z.object({ raw: z.string() }),
+        );
+
+        return Response.json(keyOf(raw));
       }
 
       if (name === "login_ids_at_address") {
-        return {
-          data: (world.logins ?? [])
-            .filter((login) => keyOf(login.email) === keyOf(args.p_email))
+        const { p_email } = await parsePostgrestJsonBody(
+          init,
+          z.object({ p_email: z.string() }),
+        );
+
+        return Response.json(
+          (world.logins ?? [])
+            .filter((login) => keyOf(login.email) === keyOf(p_email))
             .map((login) => login.id),
-          error: null,
-        };
+        );
       }
 
-      return { data: null, error: { message: `unexpected ${name}` } };
-    },
-    from(table: string) {
-      if (table === "email_suppressions") {
-        return suppressionRead(hooks.failing === table);
+      throw new Error(`Unexpected RPC ${name}`);
+    }
+
+    if (name === "email_suppressions") {
+      return hooks.failing === name
+        ? Response.json(UNAVAILABLE, { status: 400 })
+        : Response.json([]);
+    }
+
+    const query = tables.from(name);
+
+    for (const [column, filter] of searchParams) {
+      if (column === "select") {
+        query.select(filter);
+      } else if (column === "limit") {
+        query.limit(Number(filter));
+      } else {
+        if (name === "donors") {
+          donorFilters.push(column);
+
+          if (RETIRED_DONOR_COLUMNS.has(column)) {
+            throw new Error(`column donors.${column} does not exist (42703)`);
+          }
+        }
+
+        if (!filter.startsWith("eq.")) {
+          throw new Error(`Unexpected donor filter ${filter}`);
+        }
+
+        query.eq(column, filter.slice(3));
       }
+    }
 
-      const query = afterEachRead(tables.from(table), () =>
-        hooks.afterRead?.(table),
-      );
+    const { data, error } = await query;
+    hooks.afterRead?.(name);
 
-      return table === "donors"
-        ? withoutRetiredColumns(query, donorFilters)
-        : query;
-    },
-  };
+    return error ? Response.json(error, { status: 400 }) : Response.json(data);
+  });
 }
 
 const LINKED_LOGIN = {
@@ -179,7 +175,7 @@ function consentInput(
   hooks: Hooks = {},
 ) {
   return {
-    supabaseAdmin: database(world, hooks) as never,
+    supabaseAdmin: database(world, hooks),
     tenantId: "tenant-1",
     email: TYPED,
     everyDonorAtAddress: true,
@@ -311,8 +307,12 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
         return;
       }
 
-      world.donors[0]!.email = "elsewhere@example.org";
-      world.donors[0]!.email_normalized = "elsewhere@example.org";
+      const donor1 = world.donors[0];
+      assert.isDefined(donor1);
+      donor1.email = "elsewhere@example.org";
+      const donor2 = world.donors[0];
+      assert.isDefined(donor2);
+      donor2.email_normalized = "elsewhere@example.org";
     };
 
     await expect(
@@ -349,7 +349,9 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
           return;
         }
 
-        world.donors[0]!.do_not_contact = !flaggedFirst;
+        const donor3 = world.donors[0];
+        assert.isDefined(donor3);
+        donor3.do_not_contact = !flaggedFirst;
       };
 
       await expect(
@@ -424,7 +426,7 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
         "transactional",
         { failing },
       ),
-    ).rejects.toThrow();
+    ).rejects.toThrow("unavailable");
   });
 
   it("throws, and so refuses, when the address's login names more than one donor in the organization", async () => {
@@ -436,6 +438,8 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
           donor({ party_id: "party-1", do_not_contact: true }),
         ],
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      "Failed to load donor consent flags: a login names more than one donor.",
+    );
   });
 });

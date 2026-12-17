@@ -1,7 +1,8 @@
+import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -13,7 +14,7 @@ import {
 } from "./harness";
 import { confirmPlatformOperator } from "../../../../packages/api/src/shared/platform-operator";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -37,6 +38,16 @@ const OPERATORS = {
   OV: { name: "Vale Operator", email: "vale.operator@example.org" },
   OR: { name: "Rowan Revoked", email: "rowan.revoked@example.org" },
 } as const;
+
+function operatorRows(result: unknown) {
+  const { r } = readRow(result);
+
+  if (!Array.isArray(r)) {
+    throw new TypeError("Expected operator records");
+  }
+
+  return readRows(r);
+}
 
 const HISTORY_COLUMNS = [
   "action",
@@ -68,7 +79,7 @@ const HISTORY_COLUMNS = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c rest: the operators' picker list and the history with no organization (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let id: Record<string, string> = {};
     const as = asRole(db, new Proxy({}, { get: (_t, k: string) => id[k] }));
 
@@ -149,7 +160,7 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       return as(
         role,
-        { sub: who, aal, ...(headers ? { headers } : {}) },
+        headers ? { sub: who, aal, headers } : { sub: who, aal },
         `select public.tenant_operators('${id[tenant] ?? tenant}') as r`,
       );
     }
@@ -163,12 +174,14 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       return as(
         role,
-        { sub: who, aal, ...(headers ? { headers } : {}) },
+        headers ? { sub: who, aal, headers } : { sub: who, aal },
         `select public.platform_eve_history(${limit}) as r`,
       );
     }
 
-    const scopedTo = (tenant: string) => ({ "x-asym-tenant": id[tenant]! });
+    const scopedTo = (tenant: string) => ({
+      "x-asym-tenant": readText(id[tenant]),
+    });
 
     async function accepted(tenant: string, profile: string) {
       await db.query("savepoint accepts");
@@ -191,7 +204,7 @@ describe.skipIf(!ADMIN_URL)(
       tx(async () => {
         const out = await operators("OX", "TA", scopedTo("TA"));
         expect([out.code, out.message]).toEqual([null, ""]);
-        const listed = out.rows[0]!.r as Record<string, unknown>[];
+        const listed = operatorRows(out.rows[0]);
 
         const people = [...USERS, ...Object.keys(OPERATORS)];
         const accepts: string[] = [];
@@ -240,16 +253,17 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }
 
-        for (const value of [id.TA!.toUpperCase(), ` ${id.TA} `]) {
+        for (const value of [readText(id.TA).toUpperCase(), ` ${id.TA} `]) {
           const out = await operators("OX", "TA", { "x-asym-tenant": value });
           expect([value, out.code]).toEqual([value, null]);
         }
 
         const inB = await operators("OX", "TB", scopedTo("TB"));
         expect(inB.code).toBeNull();
-        expect(
-          (inB.rows[0]!.r as { id: string }[]).map((o) => keyOf(o.id)),
-        ).toEqual(["OX", "OV"]);
+        expect(operatorRows(inB.rows[0]).map((o) => keyOf(o.id))).toEqual([
+          "OX",
+          "OV",
+        ]);
       }));
 
     it("refuses an operator at aal1, a person who is not an operator, an operator with no live staff row there, and nobody signed in", () =>
@@ -347,7 +361,7 @@ describe.skipIf(!ADMIN_URL)(
             null,
           ]);
           expect(
-            (answered.rows[0]!.r as { id: string }[]).map((o) => keyOf(o.id)),
+            operatorRows(answered.rows[0]).map((o) => keyOf(o.id)),
           ).toEqual(["OX", "OW"]);
         }
 
@@ -409,7 +423,7 @@ describe.skipIf(!ADMIN_URL)(
           request: new Request("http://localhost/api/admin/eve", {
             headers: { authorization: "Bearer acceptance" },
           }),
-          userId: id.OX!,
+          userId: readText(id.OX),
           scope: null,
           client: {
             rpc: async (fn: string) => {
@@ -424,7 +438,7 @@ describe.skipIf(!ADMIN_URL)(
                     data: null,
                     error: { code: out.code, message: out.message },
                   }
-                : { data: out.rows[0]!.r, error: null };
+                : { data: readRow(out.rows[0]).r, error: null };
             },
           },
         });
@@ -442,7 +456,7 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           const out = await history(who, "200", "aal2", headers);
           expect([who, out.code, out.message]).toEqual([who, null, ""]);
-          const rows = out.rows[0]!.r as Record<string, unknown>[];
+          const rows = operatorRows(out.rows[0]);
           expect(rows.length).toBeGreaterThanOrEqual(2);
           expect(rows.slice(0, 2).map((r) => keyOf(r.id))).toEqual([
             "hS",
@@ -452,7 +466,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(rows.map((r) => r.id)).not.toContain(id.hT);
           const times = rows.map((r) => Date.parse(String(r.created_at)));
           expect(times).toEqual([...times].sort((a, b) => b - a));
-          expect(Object.keys(rows[0]!).sort()).toEqual(HISTORY_COLUMNS);
+          expect(Object.keys(readRow(rows[0])).sort()).toEqual(HISTORY_COLUMNS);
           expect(rows[1]).toMatchObject({
             actor_profile_id: id.OW,
             identity_mode: "admin",
@@ -465,9 +479,9 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const one = await history("OX", "1");
-        expect(
-          (one.rows[0]!.r as { id: string }[]).map((r) => keyOf(r.id)),
-        ).toEqual(["hS"]);
+        expect(operatorRows(one.rows[0]).map((r) => keyOf(r.id))).toEqual([
+          "hS",
+        ]);
       }));
 
     it("refuses a limit outside 1 to 200", () =>
@@ -498,9 +512,16 @@ describe.skipIf(!ADMIN_URL)(
                             to_regprocedure('public.platform_eve_history(integer)'))`,
         );
 
-        const rows = [...r.rows].sort((a, b) =>
-          a.fn < b.fn ? -1 : a.fn > b.fn ? 1 : 0,
-        );
+        const rows = [...readRows(r.rows)].sort((a, b) => {
+          const left = readText(a.fn);
+          const right = readText(b.fn);
+
+          if (left === right) {
+            return 0;
+          }
+
+          return left < right ? -1 : 1;
+        });
 
         const common = {
           owner: "postgres",

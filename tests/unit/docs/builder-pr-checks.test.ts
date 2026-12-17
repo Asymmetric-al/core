@@ -54,7 +54,7 @@ function unscopedWholeSuiteRuns(contents: string) {
       marker &&
       (!fenced ||
         (line === marker &&
-          marker[0] === fenced[0] &&
+          marker.startsWith(fenced.charAt(0)) &&
           marker.length >= fenced.length))
     ) {
       fenced = fenced ? "" : marker;

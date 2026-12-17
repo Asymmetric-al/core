@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   boundPacket,
@@ -27,7 +28,21 @@ describe("analysis evidence packet budget", () => {
       excerpt(index + 1, 3000),
     );
 
-    const { packet, kept, dropped } = boundPacket(evidence, 48_000);
+    const { packet, kept, dropped } = z
+      .object({
+        packet: z.string(),
+        kept: z.array(
+          z.looseObject({
+            id: z.string(),
+            kind: z.string(),
+            source: z.string(),
+            text: z.string(),
+          }),
+        ),
+        dropped: z.array(z.string()),
+      })
+      .parse(boundPacket(evidence, 48_000));
+
     expect(packet.length).toBeLessThanOrEqual(48_000);
     expect(JSON.parse(packet)).toEqual(kept);
     expect(kept.length).toBeGreaterThan(0);
@@ -59,9 +74,11 @@ describe("analysis evidence packet budget", () => {
 
 describe("analysis evidence redaction", () => {
   it("redacts tokens, webhook secrets and authorization values", () => {
-    const text = redact(
+    const text: unknown = redact(
       'ghp_abc123 sk-ant-xyz CORE_FACTORY_SIGNING_SECRET=whsec_QUJD+/= "Authorization": "Bearer abc.def" authorization: token ghs_123',
     );
+
+    assert.isString(text);
 
     for (const secret of [
       "ghp_abc123",
@@ -125,11 +142,13 @@ describe("material findings reach Samson's chat snapshot", () => {
 
     expect(snapshot.attention).toEqual([attention.items[0]]);
     expect(snapshot.workItems).toHaveLength(1);
-    expect(snapshot.workItems[0]).toMatchObject({
-      issue: 12,
-      status: "active",
-      lease: null,
-    });
+    expect(snapshot.workItems).toMatchObject([
+      {
+        issue: 12,
+        status: "active",
+        lease: null,
+      },
+    ]);
   });
 
   it("is what the chat facts script uses", () => {

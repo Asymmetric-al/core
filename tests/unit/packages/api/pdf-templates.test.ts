@@ -1,5 +1,13 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DELETE_TEMPLATE,
+  GET,
+  GET_TEMPLATE,
+  POST,
+  PUT_TEMPLATE,
+} from "../../../../packages/api/src/pdf-templates/index";
 
 const {
   getAuthContextMock,
@@ -35,13 +43,10 @@ vi.mock("@asym/auth/context", () => ({
   }),
 }));
 
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createRequestSessionClient: async () => sessionClient,
-  }),
-);
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The PDF store assertions require the same sentinel session object for each template operation, before any database request.
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => sessionClient,
+}));
 
 vi.mock("../../../../packages/api/src/pdf-templates/store", () => ({
   archivePdfTemplate: archivePdfTemplateMock,
@@ -51,28 +56,18 @@ vi.mock("../../../../packages/api/src/pdf-templates/store", () => ({
   updatePdfTemplate: updatePdfTemplateMock,
 }));
 
-vi.mock("../../../../packages/api/src/pdf-templates/store.ts", () => ({
-  archivePdfTemplate: archivePdfTemplateMock,
-  createPdfTemplate: createPdfTemplateMock,
-  listPdfTemplates: listPdfTemplatesMock,
-  readPdfTemplate: readPdfTemplateMock,
-  updatePdfTemplate: updatePdfTemplateMock,
-}));
-
-import {
-  DELETE_TEMPLATE,
-  GET,
-  GET_TEMPLATE,
-  POST,
-  PUT_TEMPLATE,
-} from "../../../../packages/api/src/pdf-templates/index";
-
 const TEMPLATE_ID = "6ff7cd0e-ad92-455f-9bfc-6da56ce7ff6d";
 
-function request(path: string, init?: RequestInit) {
+function request(
+  path: string,
+  init?: ConstructorParameters<typeof NextRequest>[1],
+) {
+  const headers = new Headers(init?.headers);
+  headers.set("authorization", "Bearer fixture");
+
   return new NextRequest(`https://admin.example.com${path}`, {
     ...init,
-    headers: { ...init?.headers, authorization: "Bearer fixture" },
+    headers,
   });
 }
 
@@ -117,10 +112,18 @@ describe("api/pdf-templates", () => {
       ),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.templates).toHaveLength(1);
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      templates: [
+        {
+          id: TEMPLATE_ID,
+          tenant_id: "tenant_1",
+          name: "Annual Statement",
+          status: "draft",
+        },
+      ],
+    });
     expect(listPdfTemplatesMock).toHaveBeenCalledWith(
       sessionClient,
       "tenant_1",
@@ -153,18 +156,27 @@ describe("api/pdf-templates", () => {
       }),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(201);
-    expect(body.template.id).toBe(TEMPLATE_ID);
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      template: {
+        id: TEMPLATE_ID,
+        tenant_id: "tenant_1",
+        name: "Tax Receipt",
+        status: "draft",
+      },
+    });
+    const submitted: unknown = createPdfTemplateMock.mock.calls[0]?.[0];
+    assert(isRecord(submitted));
+    expect(submitted.template).toMatchObject({
+      name: "Tax Receipt",
+      category: "tax_receipt",
+      design: { body: { rows: [] } },
+    });
     expect(createPdfTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
-      template: expect.objectContaining({
-        name: "Tax Receipt",
-        category: "tax_receipt",
-        design: { body: { rows: [] } },
-      }),
+      template: submitted.template,
     });
   });
 
@@ -196,20 +208,31 @@ describe("api/pdf-templates", () => {
       }),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(201);
-    expect(body.template.engine).toBe("asym_pdf_document_builder");
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      template: {
+        id: TEMPLATE_ID,
+        tenant_id: "tenant_1",
+        name: "Missionary report",
+        category: "missionary_report",
+        engine: "asym_pdf_document_builder",
+        status: "draft",
+      },
+    });
+    const submitted: unknown = createPdfTemplateMock.mock.calls[0]?.[0];
+    assert(isRecord(submitted));
+    expect(submitted.template).toMatchObject({
+      category: "missionary_report",
+      engine: "asym_pdf_document_builder",
+      html: null,
+      migration_status: "manual_rebuild_required",
+      native_schema_version: 1,
+    });
     expect(createPdfTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
-      template: expect.objectContaining({
-        category: "missionary_report",
-        engine: "asym_pdf_document_builder",
-        html: null,
-        migration_status: "manual_rebuild_required",
-        native_schema_version: 1,
-      }),
+      template: submitted.template,
     });
   });
 
@@ -219,10 +242,10 @@ describe("api/pdf-templates", () => {
       templateContext("not-a-uuid"),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(400);
-    expect(body.error).toBe("Template id must be a UUID");
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Template id must be a UUID",
+    });
     expect(readPdfTemplateMock).not.toHaveBeenCalled();
   });
 
@@ -238,10 +261,10 @@ describe("api/pdf-templates", () => {
       templateContext(),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(404);
-    expect(body.error).toBe("PDF template not found");
+    await expect(response.json()).resolves.toMatchObject({
+      error: "PDF template not found",
+    });
   });
 
   it("updates existing templates through the tenant-scoped store (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
@@ -264,18 +287,27 @@ describe("api/pdf-templates", () => {
       templateContext(),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.template.status).toBe("published");
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      template: {
+        id: TEMPLATE_ID,
+        tenant_id: "tenant_1",
+        name: "Updated receipt",
+        status: "published",
+      },
+    });
+    const submitted: unknown = updatePdfTemplateMock.mock.calls[0]?.[0];
+    assert(isRecord(submitted));
+    expect(submitted.patch).toMatchObject({
+      name: "Updated receipt",
+      status: "published",
+    });
     expect(updatePdfTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
       templateId: TEMPLATE_ID,
-      patch: expect.objectContaining({
-        name: "Updated receipt",
-        status: "published",
-      }),
+      patch: submitted.patch,
     });
   });
 

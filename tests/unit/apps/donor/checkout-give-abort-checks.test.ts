@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const FILE = new URL(
   "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client.tsx",
@@ -36,7 +36,7 @@ function arrowBody(name: string): ts.Block {
 
   visit(source);
 
-  if (!found) {
+  if (found === null) {
     throw new Error(`${name} not found`);
   }
 
@@ -55,7 +55,7 @@ function isGoneCheck(statement: ts.Statement | undefined): boolean {
     ts.isReturnStatement(then) ||
     (ts.isBlock(then) &&
       then.statements.length === 1 &&
-      ts.isReturnStatement(then.statements[0]!));
+      then.statements.every((entry) => ts.isReturnStatement(entry)));
 
   return (
     returns &&
@@ -73,12 +73,14 @@ function awaitsWithoutCheck(body: ts.Block): string[] {
     if (ts.isAwaitExpression(node)) {
       let statement: ts.Node = node;
 
-      while (statement.parent && !ts.isBlock(statement.parent)) {
+      while (!ts.isBlock(statement.parent)) {
         statement = statement.parent;
       }
 
-      const block = statement.parent as ts.Block;
-      const index = block.statements.indexOf(statement as ts.Statement);
+      const block = statement.parent;
+      const statements: readonly ts.Node[] = block.statements;
+      const index = statements.indexOf(statement);
+      assert.notStrictEqual(index, -1);
       const next = block.statements[index + 1];
 
       const ends =

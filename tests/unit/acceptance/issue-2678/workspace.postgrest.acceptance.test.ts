@@ -1,4 +1,3 @@
-import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -28,52 +27,34 @@ import { POST as withdraw } from "../../../../packages/api/src/posts/withdraw";
 import * as profile from "../../../../packages/api/src/profile";
 
 import type * as AuthModule from "../../../../packages/auth/context";
-import type * as EnvModule from "../../../../packages/env";
+import { readColumn, readText } from "../../../fixtures/pg-results";
+import { readResponseRows, readResponse, readResponseText } from "./harness";
 
-const s = vi.hoisted(() => ({ auth: null as unknown }));
+let currentAuth: AuthModule.AuthContext | null = null;
 
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
+  getAuthContext: async () => currentAuth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
-
-  return {
-    getAdminClient: () => {
-      client ??= createClient(
-        process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
-        process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
-      );
-
-      return { client, error: null };
-    },
-  };
+vi.hoisted(() => {
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_URL",
+    process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
+  );
+  vi.stubEnv(
+    "SUPABASE_SERVICE_ROLE_KEY",
+    process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
+  );
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    process.env.WP5_IDENTITY_IT_ANON_KEY ?? "no-key",
+  );
 });
 
-vi.mock("@asym/env", async (orig) => {
-  const real = await orig<typeof EnvModule>();
-
-  return {
-    ...real,
-    serverEnv: new Proxy(real.serverEnv, {
-      get: (target, key) =>
-        key === "NEXT_PUBLIC_SUPABASE_URL"
-          ? (process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1")
-          : key === "NEXT_PUBLIC_SUPABASE_ANON_KEY"
-            ? (process.env.WP5_IDENTITY_IT_ANON_KEY ?? "no-key")
-            : Reflect.get(target, key),
-    }),
-  };
+afterAll(() => {
+  vi.unstubAllEnvs();
 });
-
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
 
 const NOT_SET_UP = "WORKER_RECORD_NOT_SET_UP";
 
@@ -87,7 +68,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     afterAll(() => f.cleanup(), 120_000);
 
     const as = (who: Person, tenant: "TA" | "TB" = "TA") => {
-      s.auth = f.auth(who, tenant);
+      currentAuth = f.auth(who, tenant);
 
       return {
         get: (path: string) => f.request(who, "GET", path),
@@ -107,13 +88,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     const json = async (response: Response) => {
-      const body = await response.clone().json();
+      const body = readResponse(await response.clone().json());
 
       return { status: response.status, body };
     };
 
     const rowCount = async (sql: string, params: unknown[]) =>
-      Number((await f.db.query(sql, params)).rows[0].n);
+      readText(readColumn((await f.db.query(sql, params)).rows[0], "count"));
 
     async function workspace(who: Person, tenant: "TA" | "TB") {
       const c = as(who, tenant);
@@ -135,14 +116,20 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       const own = await json(await posts.GET(c.get("/api/posts?status=draft")));
-      const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort();
+
+      const ids = (rows: unknown) =>
+        readResponseRows(rows)
+          .map((row) => readResponseText(row, "id"))
+          .sort();
+
+      const dashboard = readResponse(snapshot.body.portal);
 
       return {
-        worker: snapshot.body.portal.publicPage.missionaryId as string,
-        partners: ids(snapshot.body.portal.donorRelationships),
-        gifts: ids(snapshot.body.portal.recentGifts),
-        updates: ids(snapshot.body.portal.ministryUpdates),
-        dashboardTasks: ids(snapshot.body.portal.tasks),
+        worker: readResponseText(dashboard.publicPage, "missionaryId"),
+        partners: ids(dashboard.donorRelationships),
+        gifts: ids(dashboard.recentGifts),
+        updates: ids(dashboard.ministryUpdates),
+        dashboardTasks: ids(dashboard.tasks),
         roster: ids(roster.body.donors),
         tasks: ids(list.body.tasks),
         requests: ids(requests.body.requests),
@@ -214,13 +201,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         return answer.status === 200
-          ? (answer.body.donations as { id: string }[]).map((g) => g.id).sort()
+          ? readResponseRows(answer.body.donations)
+              .map((g) => readResponseText(g, "id"))
+              .sort()
           : answer.status;
       };
 
-      await expect(giftsFor(f.user.X)).resolves.toEqual([id.gY]);
+      await expect(giftsFor(readResponseText(f.user, "X"))).resolves.toEqual([
+        id.gY,
+      ]);
       await expect(giftsFor(id.wXA)).resolves.toEqual([id.gXA]);
-      await expect(giftsFor(f.user.Y)).resolves.toEqual([id.gY]);
+      await expect(giftsFor(readResponseText(f.user, "Y"))).resolves.toEqual([
+        id.gY,
+      ]);
       await expect(giftsFor(id.wXB)).resolves.toBe(404);
     });
 
@@ -236,11 +229,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         return answer.status === 200
-          ? (answer.body.donations as { id: string }[]).map((g) => g.id).sort()
+          ? readResponseRows(answer.body.donations)
+              .map((g) => readResponseText(g, "id"))
+              .sort()
           : answer.status;
       };
 
-      await expect(giftsOf("X", f.user.X)).resolves.toEqual([id.gXA]);
+      await expect(
+        giftsOf("X", readResponseText(f.user, "X")),
+      ).resolves.toEqual([id.gXA]);
       await expect(giftsOf("X", id.wXA)).resolves.toEqual([id.gXA]);
       await expect(giftsOf("Y", f.wY())).resolves.toEqual([id.gY]);
       await expect(giftsOf("Y", id.wXA)).resolves.toBe(404);
@@ -263,7 +260,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         const key = await f.db.query(
           "select missionary_id, ministry_assignment_id as key, tenant_id from public.missionary_tasks where id = $1",
-          [created.body.task.id],
+          [readResponse(created.body.task).id],
         );
 
         expect(key.rows[0]).toEqual({
@@ -321,7 +318,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(
-        Object.fromEntries(fields.rows.map((r) => [r.id, r.mission_field])),
+        Object.fromEntries(
+          fields.rows.map((r) => [
+            readColumn(r, "id"),
+            readColumn(r, "mission_field"),
+          ]),
+        ),
       ).toEqual({
         [id.wXA]: "Serving in A",
         [id.wXB]: null,
@@ -391,13 +393,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [[id.tXA, id.tXB]],
       );
 
-      expect(titles.rows.every((row) => row.title !== "Taken")).toBe(true);
+      expect(
+        titles.rows.every((row) => readColumn(row, "title") !== "Taken"),
+      ).toBe(true);
     });
 
     it("an anonymous partner's name and contact reach the worker through none of the new entries: partner list, dashboard, follower requests (never-5)", async () => {
       const c = as("X", "TA");
 
-      const bodies = [
+      const bodies: unknown[] = [
         await (await partners.GET(c.get("/api/missionary/donors"))).json(),
         await (await portal.GET(c.get("/api/missionary/portal"))).json(),
         await (
@@ -411,13 +415,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(text).not.toContain(`quiet-${id.dAnon}`);
       }
 
-      const request = (
-        bodies[2].requests as {
-          id: string;
-          name: string;
-          donor_id: string | null;
-        }[]
-      ).find((row) => row.id === id.frAnon);
+      const request = readResponseRows(readResponse(bodies[2]).requests).find(
+        (row) => row.id === id.frAnon,
+      );
 
       expect(request).toMatchObject({
         name: "Anonymous partner",
@@ -445,7 +445,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           () =>
             metrics.GET(
               c.get(`/api/missionaries/${f.user.U}/metrics`),
-              route(f.user.U),
+              route(readResponseText(f.user, "U")),
             ),
         ],
         ["partner list", () => partners.GET(c.get("/api/missionary/donors"))],
@@ -560,7 +560,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         const answer = await invoke();
         const text = await answer.clone().text();
         expect([name, answer.status], text).toEqual([name, 409]);
-        expect([name, (await answer.json()).code]).toEqual([name, NOT_SET_UP]);
+        expect([name, readResponse(await answer.json()).code]).toEqual([
+          name,
+          NOT_SET_UP,
+        ]);
       }
 
       const after = await f.db.query(

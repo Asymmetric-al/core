@@ -19,11 +19,12 @@
  * Without the URL the block skips, except in the CI `migrate` job, where it
  * fails. Needs psql (the `migrate` job installs it).
  */
+import { readRows, readText } from "../issue-2681/postgres-result";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
@@ -34,7 +35,7 @@ import {
 } from "../../../../scripts/platform/operators.mjs";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -47,7 +48,7 @@ const LAST =
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c: the operator script (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     const a = {
       id: randomUUID(),
@@ -90,12 +91,14 @@ describe.skipIf(!ADMIN_URL)(
         env: { ...process.env, OPERATORS_DATABASE_URL: ADMIN_URL },
       });
 
-      const last = r.stdout.trim().split("\n").filter(Boolean).at(-1);
+      const last = r.stdout.trim().split("\n").findLast(Boolean);
+
+      const result: unknown = last ? JSON.parse(last) : null;
 
       return {
         status: r.status,
         stderr: r.stderr,
-        result: last ? (JSON.parse(last) as Record<string, unknown>) : null,
+        result,
       };
     }
 
@@ -105,7 +108,7 @@ describe.skipIf(!ADMIN_URL)(
         [userId],
       );
 
-      return r.rows as { added_by: string; reason: string }[];
+      return readRows(r.rows);
     }
 
     async function audits(userId: string) {
@@ -114,7 +117,7 @@ describe.skipIf(!ADMIN_URL)(
         [userId],
       );
 
-      return r.rows as Record<string, unknown>[];
+      return readRows(r.rows);
     }
 
     it("adds a login by email, writes one audit row with no tenant naming the actor and the reason, and adds nothing the second time", async () => {
@@ -219,10 +222,11 @@ describe.skipIf(!ADMIN_URL)(
       const list = run(["list"]);
       expect(list.status, list.stderr).toBe(0);
 
-      const listed = list.result as unknown as {
-        user_id: string;
-        email: string;
-      }[];
+      if (!Array.isArray(list.result)) {
+        throw new TypeError("Expected the operator list");
+      }
+
+      const listed = readRows(list.result);
 
       expect(listed.map((o) => o.user_id)).toContain(b.id);
       expect(listed.map((o) => o.user_id)).not.toContain(a.id);
@@ -308,7 +312,7 @@ INSERT INTO authz.platform_operators (user_id, added_by, reason) VALUES ('${a.id
 
       expect(out.status, out.stderr).toBe(0);
       const [result, auditCount] = out.stdout.split("\n");
-      expect(JSON.parse(result!)).toEqual({
+      expect(JSON.parse(readText(result))).toEqual({
         action: "remove",
         user_id: a.id,
         changed: true,

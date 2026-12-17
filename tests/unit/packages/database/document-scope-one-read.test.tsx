@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
+import type { JSDOM } from "jsdom";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+declare const jsdom: JSDOM;
 
 const signalOf = (person: string) => `session-of-${person}`;
 
@@ -16,42 +19,9 @@ const signalOf = (person: string) => `session-of-${person}`;
  * real reader.
  */
 
-const reads = vi.hoisted(() => ({
-  queue: [] as (string | null | undefined)[],
-}));
+const reads: string[] = [];
 
-vi.mock(
-  "../../../../packages/database/document-session",
-  async (importOriginal) => {
-    const real =
-      await importOriginal<
-        typeof import("../../../../packages/database/document-session")
-      >();
-
-    return {
-      ...real,
-      readBrowserSessionSignal: () =>
-        reads.queue.length > 0
-          ? reads.queue.shift()
-          : real.readBrowserSessionSignal(),
-    };
-  },
-);
-
-const reloadDocument = vi.hoisted(() => vi.fn());
-
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-
-    return {
-      ...actual,
-      reloadDocument,
-      loadDocument: vi.fn(),
-    };
-  },
-);
+const reloadDocument = vi.fn();
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const PERSON_A = "00000000-0000-4000-8000-0000000000a1";
@@ -62,21 +32,18 @@ const SCOPE = {
   tenantId: TENANT,
   assignmentId: "00000000-0000-4000-8000-000000000101",
   addressPrefix: `/${TENANT}`,
+  sessionSignal: signalOf(PERSON_A),
 };
 
-const fetchMock = vi.fn(async () => Response.json({}));
+const fetchMock = vi.fn<typeof fetch>(async () => Response.json({}));
 
 function sentHeaders(): Headers[] {
-  return fetchMock.mock.calls.map((call) => {
-    const [input, init] = call as unknown as [
-      RequestInfo | URL,
-      RequestInit | undefined,
-    ];
-
-    return new Headers(
-      init?.headers ?? (input instanceof Request ? input.headers : undefined),
-    );
-  });
+  return fetchMock.mock.calls.map(
+    ([input, init]) =>
+      new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      ),
+  );
 }
 
 async function load() {
@@ -89,7 +56,7 @@ async function load() {
 
 async function renderScopedPage(mod: Awaited<ReturnType<typeof load>>) {
   // The page fixes its scope while person A is signed in.
-  reads.queue.push(signalOf(PERSON_A));
+  reads.length = 0;
   render(
     <mod.DocumentScopeProvider scope={SCOPE}>
       <p>care rows</p>
@@ -98,8 +65,33 @@ async function renderScopedPage(mod: Awaited<ReturnType<typeof load>>) {
 }
 
 beforeEach(() => {
-  reads.queue.length = 0;
+  reads.length = 0;
+  jsdom.cookieJar.setCookieSync(
+    `asym-session=${signalOf(PERSON_A)}; path=/`,
+    document.URL,
+  );
+  const cookies = document.cookie;
+  vi.spyOn(document, "cookie", "get").mockImplementation(() => {
+    const signal = reads.shift();
+
+    return signal === undefined ? cookies : `asym-session=${signal}`;
+  });
   reloadDocument.mockReset();
+  vi.stubGlobal("location", {
+    origin: document.location.origin,
+    protocol: document.location.protocol,
+    host: document.location.host,
+    hostname: document.location.hostname,
+    search: document.location.search,
+    hash: document.location.hash,
+    get href() {
+      return document.location.href;
+    },
+    get pathname() {
+      return document.location.pathname;
+    },
+    reload: reloadDocument,
+  });
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
   window.sessionStorage.clear();
@@ -108,6 +100,11 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  jsdom.cookieJar.setCookieSync(
+    "asym-session=; max-age=0; path=/",
+    document.URL,
+  );
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
@@ -118,7 +115,7 @@ describe("one decision per send", () => {
     await renderScopedPage(mod);
 
     // The first read sees person A, any later one person B.
-    reads.queue.push(
+    reads.push(
       signalOf(PERSON_A),
       signalOf(PERSON_B),
       signalOf(PERSON_B),
@@ -131,6 +128,8 @@ describe("one decision per send", () => {
       });
     });
 
+    expect(fetchMock).toHaveBeenCalledOnce();
+
     for (const headers of sentHeaders()) {
       expect(headers.get("x-asym-assignment")).toBe(SCOPE.assignmentId);
       expect(headers.get("x-asym-tenant")).toBe(TENANT);
@@ -141,11 +140,7 @@ describe("one decision per send", () => {
     const mod = await load();
     await renderScopedPage(mod);
 
-    reads.queue.push(
-      signalOf(PERSON_B),
-      signalOf(PERSON_B),
-      signalOf(PERSON_B),
-    );
+    reads.push(signalOf(PERSON_B), signalOf(PERSON_B), signalOf(PERSON_B));
     let response: Response | undefined;
     await act(async () => {
       response = await mod.ownApiFetch("/api/donor/settings", {

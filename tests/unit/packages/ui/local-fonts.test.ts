@@ -1,17 +1,19 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
+import nodePath from "node:path";
 
+import { z } from "zod";
 import localFont from "next/font/local";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import manifest from "../../../../packages/ui/fonts/manifest.json";
 
-const fontRoot = resolve("packages/ui/fonts");
+const fontRoot = nodePath.resolve("packages/ui/fonts");
 
 const sha256 = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Capture localFont inputs before Next's compiler replaces them. The manifest test needs the original source paths and CSS variables to compare against the actual font files.
 vi.mock("next/font/local", () => ({
   default: vi.fn((options: { variable: string }) => ({
     variable: options.variable,
@@ -23,7 +25,7 @@ describe.each(["admin", "donor", "missionary"])(
   (app) => {
     it("uses the shared font export without a Google compiler dependency", () => {
       const source = readFileSync(
-        resolve(`apps/${app}/app/layout.tsx`),
+        nodePath.resolve(`apps/${app}/app/layout.tsx`),
         "utf-8",
       );
 
@@ -39,12 +41,15 @@ describe("reviewed app font assets", () => {
     const assetFiles = [];
 
     for (const family of manifest.families) {
-      const license = readFileSync(resolve(fontRoot, family.licenseFile));
+      const license = readFileSync(
+        nodePath.resolve(fontRoot, family.licenseFile),
+      );
+
       expect(sha256(license)).toBe(family.licenseSha256);
       expect(license.toString()).toContain("SIL OPEN FONT LICENSE Version 1.1");
 
       for (const subset of family.subsets) {
-        const bytes = readFileSync(resolve(fontRoot, subset.file));
+        const bytes = readFileSync(nodePath.resolve(fontRoot, subset.file));
         expect(bytes.subarray(0, 4).toString()).toBe("wOF2");
         expect(bytes.byteLength).toBe(subset.bytes);
         expect(sha256(bytes)).toBe(subset.sha256);
@@ -55,7 +60,7 @@ describe("reviewed app font assets", () => {
     expect(assetFiles).toHaveLength(16);
 
     const checkedInAssets = manifest.families.flatMap((family) =>
-      readdirSync(resolve(fontRoot, family.directory))
+      readdirSync(nodePath.resolve(fontRoot, family.directory))
         .filter((name) => name.endsWith(".woff2"))
         .map((name) => `${family.directory}/${name}`),
     );
@@ -65,7 +70,7 @@ describe("reviewed app font assets", () => {
 
   it("matches the fallback sources and metric descriptors in the manifest", () => {
     const stylesheet = readFileSync(
-      resolve(fontRoot, "fallbacks.css"),
+      nodePath.resolve(fontRoot, "fallbacks.css"),
       "utf-8",
     );
 
@@ -162,9 +167,13 @@ describe("supported local font declarations", () => {
   });
 
   it("exposes the shared package entry used by each root layout", () => {
-    const pkg = JSON.parse(
-      readFileSync(resolve("packages/ui/package.json"), "utf-8"),
-    );
+    const pkg = z
+      .object({ exports: z.object({ "./fonts": z.string() }) })
+      .parse(
+        JSON.parse(
+          readFileSync(nodePath.resolve("packages/ui/package.json"), "utf-8"),
+        ),
+      );
 
     expect(pkg.exports["./fonts"]).toBe("./fonts/index.ts");
   });

@@ -11,7 +11,7 @@
 
 import { writeFileSync } from "node:fs";
 
-import { it } from "vitest";
+import { test } from "vitest";
 
 import {
   DOCUMENT_PURPOSE_CATALOG,
@@ -26,7 +26,7 @@ import { canonicalSampleInput } from "../oracle";
 
 import type { LocaleProbeReport } from "../oracle";
 
-it("reports the catalog digest seams under the process locale", async () => {
+test("reports the catalog digest seams under the process locale", async () => {
   const outFile = process.env.ACC_2206_PROBE_OUT;
 
   if (!outFile) {

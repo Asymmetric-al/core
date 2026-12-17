@@ -1,9 +1,24 @@
 // @vitest-environment jsdom
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  render as renderView,
+  screen,
+} from "@testing-library/react";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { POLICY_PAGES } from "../../../scripts/security/headers.mjs";
 
@@ -12,74 +27,98 @@ import type { ReactNode } from "react";
 const ROOT = process.cwd();
 const TA = "6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f";
 
-const nav = vi.hoisted(() => ({
+const nav = {
   pathname: "/",
+  back: vi.fn(),
+  bfcacheId: "unit",
+  forward: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
   prefetch: vi.fn(),
   refresh: vi.fn(),
-}));
+};
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-const loadDocument = vi.hoisted(() => vi.fn());
+const reloadDocument = vi.fn();
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => nav.pathname,
-  useRouter: () => ({
-    push: nav.push,
-    replace: nav.replace,
-    prefetch: nav.prefetch,
-    back: vi.fn(),
-    forward: vi.fn(),
-    refresh: nav.refresh,
-  }),
-}));
+const loadDocument =
+  vi.fn<(href: string, options: { replace: boolean }) => void>();
 
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    prefetch: _prefetch,
-    replace: _replace,
-    ...props
-  }: {
-    href: string;
-    children: ReactNode;
-    prefetch?: boolean | null;
-    replace?: boolean;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
+function Router({ children }: { children: ReactNode }) {
+  return (
+    <AppRouterContext.Provider value={nav}>
+      <PathnameContext.Provider value={nav.pathname}>
+        {children}
+      </PathnameContext.Provider>
+    </AppRouterContext.Provider>
+  );
+}
 
-vi.mock(
-  "../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
+function render(view: ReactNode) {
+  return renderView(view, { wrapper: Router });
+}
 
-    return { ...actual, reloadDocument, loadDocument };
-  },
-);
+function observeNavigation() {
+  const location = window.location;
+
+  const navigation = {
+    get pathname() {
+      return location.pathname;
+    },
+    get origin() {
+      return location.origin;
+    },
+    get href() {
+      return location.href;
+    },
+    reload: reloadDocument,
+    assign: (href: string) => loadDocument(href, { replace: false }),
+    replace: (href: string) => loadDocument(href, { replace: true }),
+  };
+
+  vi.stubGlobal(
+    "window",
+    Object.create(window, { location: { value: navigation } }),
+  );
+}
 
 async function documentLoadedAt(pathname: string, timed = true) {
   vi.resetModules();
   vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
     type === "navigation" && timed
-      ? ([
-          { name: `http://localhost:3000${pathname}`, type: "navigate" },
-        ] as unknown as PerformanceEntryList)
+      ? [
+          {
+            name: `http://localhost:3000${pathname}`,
+            type: "navigate",
+            entryType: "navigation",
+            startTime: 0,
+            duration: 0,
+            toJSON() {
+              return { name: this.name, type: "navigate" };
+            },
+          },
+        ]
       : [],
   );
-  nav.pathname = pathname.split("?")[0]!;
+  const [route] = pathname.split("?");
+  assert.isDefined(route);
+  nav.pathname = route;
   window.history.replaceState(null, "", pathname);
   window.sessionStorage.clear();
   const navigation = await import("../../../packages/auth/tenant-navigation");
   const portal = await import("../../../packages/auth/portal-document");
   const pages = await import("../../../packages/auth/policy-pages.mjs");
 
-  return { ...navigation, ...portal, ...pages };
+  function RouterButton({ to }: { to: string }) {
+    const router = navigation.useTenantRouter();
+
+    return (
+      <button type="button" onClick={() => router.push(to)}>
+        go {to}
+      </button>
+    );
+  }
+
+  return { ...navigation, ...portal, ...pages, RouterButton };
 }
 
 type Loaded = Awaited<ReturnType<typeof documentLoadedAt>>;
@@ -110,17 +149,8 @@ function Website({ mod, children }: { mod: Loaded; children: ReactNode }) {
   );
 }
 
-function RouterButton({ mod, to }: { mod: Loaded; to: string }) {
-  const router = mod.useTenantRouter();
-
-  return (
-    <button type="button" onClick={() => router.push(to)}>
-      go {to}
-    </button>
-  );
-}
-
 beforeEach(() => {
+  observeNavigation();
   vi.restoreAllMocks();
 
   for (const fn of [nav.push, nav.replace, nav.prefetch, nav.refresh]) {
@@ -133,6 +163,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   window.history.replaceState(null, "", "/");
 });
@@ -177,8 +208,8 @@ describe("a page with a content policy of its own is loaded as its own document"
       <MissionControl mod={mod}>
         <mod.TenantLink href={`/${TA}/crm`}>CRM</mod.TenantLink>
         <mod.TenantLink href={`/${TA}/pdf/templates`}>Templates</mod.TenantLink>
-        <RouterButton mod={mod} to={`/${TA}/mobilize/locations`} />
-        <RouterButton mod={mod} to={`/${TA}/pdf/history`} />
+        <mod.RouterButton to={`/${TA}/mobilize/locations`} />
+        <mod.RouterButton to={`/${TA}/pdf/history`} />
       </MissionControl>,
     );
     act(() => screen.getByText("CRM").click());
@@ -319,7 +350,7 @@ describe("a page with a content policy of its own is loaded as its own document"
       <Website mod={mod}>
         <mod.TenantLink href="/checkout?fund_id=f1">Give</mod.TenantLink>
         <mod.TenantLink href="/missionaries">Missionaries</mod.TenantLink>
-        <RouterButton mod={mod} to="/checkout" />
+        <mod.RouterButton to="/checkout" />
       </Website>,
     );
     act(() => screen.getByText("Give").click());

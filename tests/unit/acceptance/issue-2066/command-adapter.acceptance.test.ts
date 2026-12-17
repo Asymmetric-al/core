@@ -61,22 +61,24 @@ function withoutFlag(args: string[], flag: string): string[] {
  * When set, the client reports that version from the migrations table, other
  * reads are empty, and every write method (including `rpc`) throws.
  */
-const targetMigrations = vi.hoisted(() => ({
-  version: null as string | null,
+interface MigrationTarget {
+  version: string | null;
+}
+
+const targetMigrations = vi.hoisted((): MigrationTarget => ({
+  version: null,
 }));
 
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
+  const actual = await importOriginal<typeof import("@supabase/supabase-js")>();
 
-  const realCreateClient = actual.createClient as (
-    ...args: unknown[]
-  ) => unknown;
+  const realCreateClient = actual.createClient;
 
   const { readOnlySupabaseClient } = await import("./migrations-read-mock");
 
   return {
     ...actual,
-    createClient: (...args: unknown[]) =>
+    createClient: (...args: Parameters<typeof realCreateClient>) =>
       targetMigrations.version === null
         ? realCreateClient(...args)
         : readOnlySupabaseClient({
@@ -94,6 +96,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
  * driver would be by the unroutable URL in LOCAL_TARGET_ENV); when set, the
  * schema-version function reports it and other functions report zero.
  */
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: DC3 needs the proof's exact migration version and connection refusal on every other run. The loopback URL has no reader database.
 vi.mock("pg", async () => {
   const { createFakePgModule, createFakePgState } =
     await import("../issue-2067/fake-postgres");
@@ -105,17 +108,11 @@ vi.mock("pg", async () => {
     mode: () => "happy",
   });
 
-  return createFakePgModule(
-    new Proxy(state, {
-      get(target, prop, receiver) {
-        if (prop === "refuseConnections") {
-          return targetMigrations.version === null;
-        }
+  Object.defineProperty(state, "refuseConnections", {
+    get: () => targetMigrations.version === null,
+  });
 
-        return Reflect.get(target, prop, receiver);
-      },
-    }),
-  );
+  return createFakePgModule(state);
 });
 
 afterEach(() => {

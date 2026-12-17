@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { QueryProvider, getQueryClient } from "@asym/database/providers";
 import { RetainedDraftProvider } from "@asym/ui/hooks";
@@ -11,7 +11,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useLayoutEffect } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import { useWorkerFeedPageView } from "../../../../apps/missionary/app/feed/use-worker-feed-page-view";
 import { useProfilePageView } from "../../../../apps/missionary/app/profile/use-profile-page-view";
@@ -20,11 +21,9 @@ import {
   renderWithDrafts,
 } from "../../fixtures/retained-drafts";
 
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
+const fetchMock =
+  vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 
-const fetchMock = vi.fn<typeof fetch>();
 let profile: ReturnType<typeof useProfilePageView>;
 let feed: ReturnType<typeof useWorkerFeedPageView>;
 
@@ -59,10 +58,7 @@ function Composer() {
 }
 
 function response(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
+  return Response.json(body, { status });
 }
 
 beforeEach(() => {
@@ -70,7 +66,7 @@ beforeEach(() => {
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("fetch", fetchMock);
   fetchMock.mockImplementation(async (input) =>
-    String(input) === "/api/profile"
+    input === "/api/profile"
       ? response({
           profile: { first_name: "Ada", missionary: { location: "London" } },
         })
@@ -86,7 +82,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("clears a saved composer revision even if its route remounts before completion", async () => {
+test("clears a saved composer revision even if its route remounts before completion", async () => {
   const view = renderWithDrafts(<Composer />);
   await waitFor(() => expect(feed.isLoading).toBe(false));
   fireEvent.change(screen.getByLabelText("Post content"), {
@@ -122,7 +118,7 @@ it("clears a saved composer revision even if its route remounts before completio
   expect(feed.hasUnsavedWriting).toBe(false);
 });
 
-it("does not retain whitespace-only new composer content as dirty", async () => {
+test("does not retain whitespace-only new composer content as dirty", async () => {
   renderWithDrafts(<Composer />);
   await waitFor(() => expect(feed.isLoading).toBe(false));
   fireEvent.change(screen.getByLabelText("Post content"), {
@@ -134,7 +130,7 @@ it("does not retain whitespace-only new composer content as dirty", async () => 
   expect(unload.defaultPrevented).toBe(false);
 });
 
-it("clears retained profile content after authoritative read-access loss", async () => {
+test("clears retained profile content after authoritative read-access loss", async () => {
   renderWithDrafts(
     <QueryProvider>
       <ProfileEditor />
@@ -156,7 +152,7 @@ it("clears retained profile content after authoritative read-access loss", async
   expect(unload.defaultPrevented).toBe(false);
 });
 
-it("clears composer content and exposes unavailable read access after a feed denial", async () => {
+test("clears composer content and exposes unavailable read access after a feed denial", async () => {
   renderWithDrafts(<Composer />);
   await waitFor(() => expect(feed.isLoading).toBe(false));
   fireEvent.change(screen.getByLabelText("Post content"), {
@@ -169,7 +165,7 @@ it("clears composer content and exposes unavailable read access after a feed den
   expect(feed.hasUnsavedWriting).toBe(false);
 });
 
-it("does not autosave on rights regain after eviction, but rearms after an explicit edit", async () => {
+test("does not autosave on rights regain after eviction, but rearms after an explicit edit", async () => {
   const savedDraft = {
     id: "existing",
     title: "",
@@ -187,7 +183,7 @@ it("does not autosave on rights regain after eviction, but rearms after an expli
           post: { ...savedDraft, content: "Explicit edit", updated_at: "two" },
         })
       : response({
-          posts: String(input).includes("status=draft") ? [savedDraft] : [],
+          posts: input.includes("status=draft") ? [savedDraft] : [],
           requests: [],
         }),
   );
@@ -208,7 +204,11 @@ it("does not autosave on rights regain after eviction, but rearms after an expli
 
   const view = render(<AccessView />);
   await waitFor(() => expect(feed.isLoadingDrafts).toBe(false));
-  act(() => feed.handleEditDraft(feed.drafts[0]!));
+  act(() => {
+    const [loadedDraft] = feed.drafts;
+    assert.isDefined(loadedDraft);
+    feed.handleEditDraft(loadedDraft);
+  });
   expect(feed.hasUnsavedWriting).toBe(false);
   const cleanUnload = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(cleanUnload);
@@ -239,7 +239,7 @@ it("does not autosave on rights regain after eviction, but rearms after an expli
   expect(feed.hasUnsavedWriting).toBe(false);
 });
 
-it("restores missionary profile edits after five routes and a failed save", async () => {
+test("restores missionary profile edits after five routes and a failed save", async () => {
   const view = renderWithDrafts(
     <QueryProvider>
       <ProfileEditor />
@@ -279,7 +279,7 @@ it("restores missionary profile edits after five routes and a failed save", asyn
   );
 });
 
-it("retains composer context and newer writing across eviction during a save", async () => {
+test("retains composer context and newer writing across eviction during a save", async () => {
   const view = renderWithDrafts(<Composer />);
   await waitFor(() => expect(feed.isLoading).toBe(false));
   fireEvent.change(screen.getByLabelText("Post content"), {
@@ -337,7 +337,7 @@ it("retains composer context and newer writing across eviction during a save", a
   expect(screen.getByLabelText("Post content")).toHaveProperty("value", "");
 });
 
-it("saves the retained revision when an old profile drain continues after remount", async () => {
+test("saves the retained revision when an old profile drain continues after remount", async () => {
   const editor = (
     <QueryProvider>
       <ProfileEditor />
@@ -347,10 +347,14 @@ it("saves the retained revision when an old profile drain continues after remoun
   const view = renderWithDrafts(editor);
   await waitFor(() => expect(profile.isLoading).toBe(false));
   let resolveFirst!: (value: Response) => void;
-  const patches: Record<string, unknown>[] = [];
+  const patches: { location: string }[] = [];
   fetchMock.mockImplementation(async (_input, init) => {
     if (init?.method === "PATCH") {
-      patches.push(JSON.parse(String(init.body)));
+      patches.push(
+        z
+          .looseObject({ location: z.string() })
+          .parse(JSON.parse(z.string().parse(init.body))),
+      );
 
       if (patches.length === 1) {
         return await new Promise<Response>((resolve) => {
@@ -376,21 +380,22 @@ it("saves the retained revision when an old profile drain continues after remoun
     pending = profile.handleSave();
   });
   act(() => profile.updateProfile("location", "B"));
+  const queued: Promise<void>[] = [];
   act(() => {
-    void profile.handleSave();
+    queued.push(profile.handleSave());
   });
   view.rerender(<p>Away</p>);
   view.rerender(editor);
   act(() => profile.updateProfile("location", "C"));
   await act(async () => {
     resolveFirst(response({}));
-    await pending;
+    await Promise.all([pending, ...queued]);
   });
   expect(patches.map((patch) => patch.location)).toEqual(["A", "C"]);
   expect(profile.profile.location).toBe("C");
 });
 
-it("does not dispatch a queued publish after the composer is discarded", async () => {
+test("does not dispatch a queued publish after the composer is discarded", async () => {
   const draft = {
     id: "cancel-queued-publish",
     title: "",
@@ -402,10 +407,14 @@ it("does not dispatch a queued publish after the composer is discarded", async (
   };
 
   let resolveAutosave!: (value: Response) => void;
-  const patches: Record<string, unknown>[] = [];
+  const patches: { status: string }[] = [];
   fetchMock.mockImplementation(async (input, init) => {
     if (init?.method === "PATCH") {
-      patches.push(JSON.parse(String(init.body)));
+      patches.push(
+        z
+          .looseObject({ status: z.string() })
+          .parse(JSON.parse(z.string().parse(init.body))),
+      );
 
       return await new Promise<Response>((resolve) => {
         resolveAutosave = resolve;
@@ -413,13 +422,17 @@ it("does not dispatch a queued publish after the composer is discarded", async (
     }
 
     return response({
-      posts: String(input).includes("status=draft") ? [draft] : [],
+      posts: input.includes("status=draft") ? [draft] : [],
       requests: [],
     });
   });
   renderWithDrafts(<Composer />);
   await waitFor(() => expect(feed.isLoadingDrafts).toBe(false));
-  act(() => feed.handleEditDraft(feed.drafts[0]!));
+  act(() => {
+    const [loadedDraft] = feed.drafts;
+    assert.isDefined(loadedDraft);
+    feed.handleEditDraft(loadedDraft);
+  });
   vi.useFakeTimers();
   act(() => feed.setPostContent("Ready to publish"));
   await act(async () => {

@@ -1,18 +1,19 @@
+import { readText } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { expect, it } from "vitest";
+import { Client } from "pg";
+import { expect, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "protects restricted CRM notes using the selected tenant assignment on the joined chain",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {
@@ -57,10 +58,10 @@ it.skipIf(!ADMIN_URL)(
  * though they could read tenant B's under their tenant B row; and a
  * restricted tenant A note follows the flag of the row they selected.
  */
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "keeps a person with rows in two tenants to the selected tenant's notes, and a restricted note to the selected row's flag",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Record<string, string> = {};
 
     for (const k of ["TA", "TB", "U", "aFin", "aAdm", "bAdm"]) {
@@ -102,8 +103,8 @@ it.skipIf(!ADMIN_URL)(
       const under = (row: string, tenant: string) => ({
         sub: "U",
         headers: {
-          "x-asym-tenant": id[tenant]!,
-          "x-asym-assignment": id[row]!,
+          "x-asym-tenant": readText(id[tenant]),
+          "x-asym-assignment": readText(id[row]),
         },
       });
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -23,10 +23,11 @@ import {
   verifiedActor,
 } from "./wp8a-rest2a-harness";
 import type { GiftRequest } from "./wp8a-rest2a-harness";
+import { readRow } from "./postgres-result";
 
 const CORE = "give.asymmetric.al";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -34,7 +35,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 2a: the intake's organization and who may give where (ruling W8-R41; the six admission cases of the ruling of 27 November; real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -339,11 +340,13 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           await role(db, null);
 
-          const left = (
-            await db.query(
-              "SELECT to_regprocedure('private.site_checkout_serves_guests()') AS f",
-            )
-          ).rows[0].f;
+          const left = readRow(
+            (
+              await db.query(
+                "SELECT to_regprocedure('private.site_checkout_serves_guests()') AS f",
+              )
+            ).rows[0],
+          ).f;
 
           expect(left).toBeNull();
         }));

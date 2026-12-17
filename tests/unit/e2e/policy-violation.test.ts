@@ -130,7 +130,12 @@ describe("the proof's record of violations (AL-2671 N6 part 3b, confirmation not
     try {
       expect(recorded().take()).toEqual([]);
     } catch (error) {
-      const { message, actual } = error as Error & { actual?: unknown };
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+
+      const { message } = error;
+      const actual = "actual" in error ? error.actual : undefined;
       printed = `${message} ${JSON.stringify(actual)}`;
     }
 

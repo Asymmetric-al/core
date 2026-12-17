@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, assert, expect, it } from "vitest";
 
 import {
   STAFF_NARROWED_READS,
@@ -26,9 +26,17 @@ const ADMIN =
 const DONOR_OWN =
   "(( SELECT authz.assignment_is('donor'::authz.membership_role) AS assignment_is) AND (donor_id IN ( SELECT d.id FROM donors d WHERE (d.tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)))))";
 
-const table = (name: string, over: Record<string, unknown> = {}) => ({
-  ...{ table: name, tenant: true, rls: true, force: true, policies: 1 },
-  ...{ owner: "postgres", owner_bypass: true },
+const table = (
+  name: string,
+  over: { tenant?: boolean; parent_scoped?: boolean } = {},
+) => ({
+  table: name,
+  tenant: true,
+  rls: true,
+  force: true,
+  policies: 1,
+  owner: "postgres",
+  owner_bypass: true,
   ...over,
 });
 
@@ -63,17 +71,19 @@ const policy = (
   using: string | null,
   over: Partial<Policy> = {},
 ): Policy => ({
-  ...{ table: tableName, policy: `${tableName} read`, cmd: "SELECT" },
-  ...{ roles: ["authenticated"], using, check: null, granted: true },
-  ...{ permissive: true, writable: true },
+  table: tableName,
+  policy: `${tableName} read`,
+  cmd: "SELECT",
+  roles: ["authenticated"],
+  using,
+  check: null,
+  granted: true,
+  permissive: true,
+  writable: true,
   ...over,
 });
 
-const everyRow = (
-  p: Policy,
-  schema = "public",
-  functions: string[] = [],
-): Record<string, unknown> => ({
+const everyRow = (p: Policy, schema = "public", functions: string[] = []) => ({
   schema,
   table: p.table,
   policy: p.policy,
@@ -105,8 +115,13 @@ const UID = {
 function run(
   policies: Policy[],
   more: {
-    every?: Record<string, unknown>[];
-    functions?: Record<string, unknown>[];
+    every?: ReturnType<typeof everyRow>[];
+    functions?: {
+      function: string;
+      body: string;
+      schema?: string;
+      search_path?: string | null;
+    }[];
     helpers?: object[];
     published?: string[];
     keptReads?: readonly string[] | undefined;
@@ -430,7 +445,10 @@ describe("evaluateTenantRlsCatalog: the staff-read helper (AL-2675, WP2c rest B;
     ].map((key) => {
       const [t, name] = key.split("|");
 
-      return policy(t!, `(${T} AND ${CARE})`, { policy: name! });
+      assert.isDefined(t);
+      assert.isDefined(name);
+
+      return policy(t, `(${T} AND ${CARE})`, { policy: name });
     });
 
     expect(codes(run(allButMissionaries, { keptReads: undefined }))).toEqual([
@@ -564,11 +582,12 @@ describe("reviewed staff session claim reader", () => {
     root: false,
   };
 
-  function evaluate(helpers: object[], review: unknown = { entries: [entry] }) {
+  function evaluate(helpers: object[], review?: unknown) {
     return codes(
       run([], {
         helpers: [...HELPERS, UID, ...helpers],
-        sessionClaimReview: review,
+        sessionClaimReview:
+          review === undefined ? { entries: [entry] } : review,
         readerCallers: [
           { function: caller.function, bodySha256: digest(caller.body) },
         ],
@@ -868,8 +887,9 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
     });
 
     expect(codes(verdict)).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
-    expect(verdict.failures[0]?.detail).toContain(
-      "public.public_hidden_role_test()",
+    expect(verdict.failures[0]).toHaveProperty(
+      "detail",
+      expect.stringContaining("public.public_hidden_role_test()"),
     );
   });
 
@@ -1009,8 +1029,14 @@ describe("evaluateTenantRlsCatalog: a guard or isolation policy's predicate is n
   const guardRow = (
     tableName: string,
     using: string | null,
-    over: Record<string, unknown> = {},
-  ): Record<string, unknown> => ({
+    over: {
+      cmd?: string;
+      permissive?: boolean;
+      policy?: string;
+      check?: string;
+      roles?: string[] | undefined;
+    } = {},
+  ) => ({
     schema: "public",
     table: tableName,
     policy: "tenant_guard_isolation",

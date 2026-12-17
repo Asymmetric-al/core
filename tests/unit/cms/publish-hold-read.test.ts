@@ -1,5 +1,24 @@
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
 import { readHasLiveSiteHead } from "@asym/api/cms/publish/reads";
 import { describe, expect, it, vi } from "vitest";
+
+function holdClient(data: string | null, status = 200) {
+  return createClient<Database>("https://example.supabase.co", "anon-key", {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+    global: {
+      fetch: async () =>
+        Response.json(
+          status === 200 ? data : { code: "42501", message: "refused" },
+          { status },
+        ),
+    },
+  });
+}
 
 const input = {
   tenantId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -13,7 +32,10 @@ describe("AL-2680 WP7 3b item 15: the delete guard reads the publish hold or ref
       throw new Error("the guard must not read a table in place of the hold");
     });
 
-    await expect(readHasLiveSiteHead({ from } as never, input)).resolves.toBe(
+    const client = holdClient(null);
+    Object.defineProperty(client, "rpc", { value: undefined });
+    vi.spyOn(client, "from").mockImplementation(from);
+    await expect(readHasLiveSiteHead(client, input)).resolves.toBe(
       "unreadable",
     );
     expect(from).not.toHaveBeenCalled();
@@ -27,10 +49,9 @@ describe("AL-2680 WP7 3b item 15: the delete guard reads the publish hold or ref
       ["maybe", "unreadable"],
       [null, "unreadable"],
     ] as const) {
-      const rpc = vi.fn(async () => ({ data, error: null }));
-      await expect(
-        readHasLiveSiteHead({ rpc, from: vi.fn() } as never, input),
-      ).resolves.toBe(expected);
+      const client = holdClient(data);
+      const rpc = vi.spyOn(client, "rpc");
+      await expect(readHasLiveSiteHead(client, input)).resolves.toBe(expected);
       expect(rpc).toHaveBeenCalledWith("web_studio_publish_hold", {
         p_tenant_id: input.tenantId,
         p_doc_kind: "page",
@@ -38,13 +59,10 @@ describe("AL-2680 WP7 3b item 15: the delete guard reads the publish hold or ref
       });
     }
 
-    const failing = vi.fn(async () => ({
-      data: null,
-      error: { code: "42501", message: "refused" },
-    }));
+    const failing = holdClient(null, 403);
 
-    await expect(
-      readHasLiveSiteHead({ rpc: failing, from: vi.fn() } as never, input),
-    ).resolves.toBe("unreadable");
+    await expect(readHasLiveSiteHead(failing, input)).resolves.toBe(
+      "unreadable",
+    );
   });
 });

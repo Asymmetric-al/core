@@ -1,10 +1,20 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+
+import { Client } from "pg";
 
 import { fixtureSessionId } from "../shared/provider-session";
 
 import type { DomainWorkerRpcClient } from "../../../../packages/api/src/identity/domains";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 export type Org = {
   tenantId: string;
@@ -19,7 +29,7 @@ export type Org = {
 export type Observation = {
   proof_step: string;
   passed: boolean;
-  evidence?: Record<string, unknown>;
+  evidence?: Record<string, boolean | number | string>;
 };
 
 export const PASS_REFUSALS: Observation = {
@@ -46,14 +56,14 @@ export async function codeOf(work: Promise<unknown>): Promise<string | null> {
 
     return null;
   } catch (error) {
-    return (error as { code?: string }).code ?? "unknown";
+    return isRecord(error) ? readText(error.code ?? "unknown") : "unknown";
   }
 }
 
 export function createDomainWorld(url: string) {
-  const s1 = new pg.Client({ connectionString: url });
-  const s2 = new pg.Client({ connectionString: url });
-  const observer = new pg.Client({ connectionString: url });
+  const s1 = new Client({ connectionString: url });
+  const s2 = new Client({ connectionString: url });
+  const observer = new Client({ connectionString: url });
   const orgs: Org[] = [];
   const pids = { s1: 0, s2: 0 };
 
@@ -62,10 +72,16 @@ export function createDomainWorld(url: string) {
     await s2.connect();
     await observer.connect();
     pids.s1 = Number(
-      (await s1.query("select pg_backend_pid() as pid")).rows[0]!.pid,
+      readColumn(
+        (await s1.query("select pg_backend_pid() as pid")).rows[0],
+        "pid",
+      ),
     );
     pids.s2 = Number(
-      (await s2.query("select pg_backend_pid() as pid")).rows[0]!.pid,
+      readColumn(
+        (await s2.query("select pg_backend_pid() as pid")).rows[0],
+        "pid",
+      ),
     );
   }
 
@@ -140,7 +156,7 @@ export function createDomainWorld(url: string) {
   }
 
   async function asCaller(
-    client: pg.Client,
+    client: Client,
     role: string,
     opts: { sub?: string; aal?: string; headers?: Record<string, string> },
   ) {
@@ -158,7 +174,7 @@ export function createDomainWorld(url: string) {
           session_id: sessionId,
           sub: opts.sub,
           role,
-          ...(opts.aal ? { aal: opts.aal } : {}),
+          aal: opts.aal || undefined,
         })
       : "";
 
@@ -170,7 +186,7 @@ export function createDomainWorld(url: string) {
     );
   }
 
-  function asStaff(client: pg.Client, org: Org) {
+  function asStaff(client: Client, org: Org) {
     return asCaller(client, "authenticated", {
       sub: org.userId,
       headers: {
@@ -180,28 +196,30 @@ export function createDomainWorld(url: string) {
     });
   }
 
-  function asOperator(client: pg.Client, org: Org, aal = "aal2") {
+  function asOperator(client: Client, org: Org, aal = "aal2") {
     return asCaller(client, "authenticated", { sub: org.operatorId, aal });
   }
 
-  async function inTx<T>(
-    client: pg.Client,
-    enter: (client: pg.Client) => Promise<void>,
+  async function inTx(
+    client: Client,
+    enter: (client: Client) => Promise<void>,
     sql: string,
     params: unknown[] = [],
-  ): Promise<T> {
+  ) {
     await client.query("begin");
+
+    let rows: unknown[];
 
     try {
       await enter(client);
-      const res = await client.query(sql, params);
+      rows = (await client.query(sql, params)).rows;
       await client.query("commit");
-
-      return res.rows[0] as T;
     } catch (error) {
-      await client.query("rollback").catch(() => {});
+      await client.query("rollback").catch(() => undefined);
       throw error;
     }
+
+    return readRows(rows)[0];
   }
 
   async function seedOrganization(label: string): Promise<Org> {
@@ -268,21 +286,23 @@ export function createDomainWorld(url: string) {
   async function seedClaimedAndAttached(label: string): Promise<Org> {
     const org = await seedOrganization(label);
 
-    const started = await inTx<{ result: { attempt: { id: string } } }>(
+    const started = await inTx(
       s1,
       (c) => asStaff(c, org),
       "select public.start_domain_verification($1,$2,$3,array['website']::text[],'production') as result",
       [org.tenantId, org.host, org.siteId],
     );
 
-    const claimed = await inTx<{ result: { domain: { generation: number } } }>(
+    const claimed = await inTx(
       s1,
       (c) => asCaller(c, "service_role", {}),
       "select public.claim_verified_domain($1, null, '{\"fixture\":true}'::jsonb) as result",
-      [started.result.attempt.id],
+      [readText(readColumn(started, "result", "attempt", "id"))],
     );
 
-    org.generation = claimed.result.domain.generation;
+    org.generation = readInteger(
+      readColumn(claimed, "result", "domain", "generation"),
+    );
     await inTx(
       s1,
       (c) => asOperator(c, org),
@@ -294,7 +314,7 @@ export function createDomainWorld(url: string) {
   }
 
   async function record(
-    client: pg.Client,
+    client: Client,
     org: Org,
     observations: Observation[],
     observedAt: string | null = null,
@@ -319,13 +339,13 @@ export function createDomainWorld(url: string) {
         await client.query("commit");
       }
     } catch (error) {
-      await client.query("rollback").catch(() => {});
+      await client.query("rollback").catch(() => undefined);
       throw error;
     }
   }
 
   async function recordShifted(
-    client: pg.Client,
+    client: Client,
     org: Org,
     observations: Observation[],
     seconds: number,
@@ -349,7 +369,7 @@ export function createDomainWorld(url: string) {
       );
       await client.query("commit");
     } catch (error) {
-      await client.query("rollback").catch(() => {});
+      await client.query("rollback").catch(() => undefined);
       throw error;
     }
   }
@@ -362,7 +382,7 @@ export function createDomainWorld(url: string) {
     return org;
   }
 
-  function activate(org: Org, client: pg.Client = s1) {
+  function activate(org: Org, client: Client = s1) {
     return inTx(
       client,
       (c) => asStaff(c, org),
@@ -381,10 +401,10 @@ export function createDomainWorld(url: string) {
       [org.tenantId, org.host],
     );
 
-    return res.rows[0]!;
+    return readRequiredRow(res.rows[0]);
   }
 
-  function worker(client: pg.Client): DomainWorkerRpcClient {
+  function worker(client: Client): DomainWorkerRpcClient {
     return {
       rpc: async (fn, args = {}) => {
         const names = Object.keys(args);
@@ -399,13 +419,13 @@ export function createDomainWorld(url: string) {
         const values = names.map((name) => {
           const value = args[name];
 
-          return value !== null && typeof value === "object"
+          return Array.isArray(value) || isRecord(value)
             ? JSON.stringify(value)
             : value;
         });
 
         try {
-          const row = await inTx<{ result: unknown }>(
+          const row = await inTx(
             client,
             (c) => asCaller(c, "service_role", {}),
             `select to_jsonb(public.${fn}(${names
@@ -414,12 +434,13 @@ export function createDomainWorld(url: string) {
             values,
           );
 
-          return { data: row.result, error: null };
+          return { data: readColumn(row, "result"), error: null };
         } catch (error) {
-          const { code, message } = error as {
-            code?: string;
-            message?: string;
-          };
+          const err = isRecord(error) ? error : undefined;
+          const code = err?.code === undefined ? undefined : readText(err.code);
+
+          const message =
+            err?.message === undefined ? undefined : readText(err.message);
 
           return { data: null, error: { code, message } };
         }
@@ -427,13 +448,13 @@ export function createDomainWorld(url: string) {
     };
   }
 
-  async function domainRecord(org: Org): Promise<Record<string, unknown>> {
-    const res = await observer.query<{ row: Record<string, unknown> }>(
+  async function domainRecord(org: Org) {
+    const res = await observer.query<{ row: unknown }>(
       "select to_jsonb(d) as row from public.site_domains d where d.tenant_id=$1 and d.host=$2",
       [org.tenantId, org.host],
     );
 
-    return { ...res.rows[0]!.row, is_home: false };
+    return { ...readRow(readRequiredRow(res.rows[0]).row), is_home: false };
   }
 
   async function clock(): Promise<string> {
@@ -441,7 +462,7 @@ export function createDomainWorld(url: string) {
       "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as at",
     );
 
-    return res.rows[0]!.at;
+    return readRequiredRow(res.rows[0]).at;
   }
 
   async function waitForBlocker(waitingPid: number, blockerPid: number) {
@@ -457,7 +478,9 @@ export function createDomainWorld(url: string) {
         return;
       }
 
-      await new Promise((resolve) => setTimeout(resolve, 25));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 25);
+      });
     }
 
     throw new Error(`expected pid ${waitingPid} to wait on pid ${blockerPid}`);

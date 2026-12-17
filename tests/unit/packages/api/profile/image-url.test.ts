@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   checkProfileImageUrl,
   getProfileImageOrigin,
   isOwnProfileImageUrl,
 } from "../../../../../packages/api/src/profile/image-url";
+import { ApiHttpError } from "../../../../../packages/api/src/shared/api-http-error";
 
 const ORIGIN = "https://proj.supabase.co";
 const P = `${ORIGIN}/storage/v1/object/public/profiles`;
@@ -16,8 +17,12 @@ const DEMO = "00000000-0000-0000-0000-000000000001";
 const F = "0b0e6c3e-7d1a-4b55-9b52-6a3f1d2c4e5f.webp";
 const own = { purpose: "avatars", tenantId: T, userId: U } as const;
 
-const valid = (url: string, expected: Partial<typeof own> = {}) =>
-  isOwnProfileImageUrl(url, { ...own, origin: ORIGIN, ...expected });
+const valid = (
+  url: string,
+  expected: Partial<
+    Omit<Parameters<typeof isOwnProfileImageUrl>[1], "origin">
+  > = {},
+) => isOwnProfileImageUrl(url, { ...own, origin: ORIGIN, ...expected });
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -135,10 +140,11 @@ describe("getProfileImageOrigin", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", configured);
     const origin = getProfileImageOrigin();
     expect(origin).toBe(ORIGIN);
+    assert.isNotNull(origin);
     expect(
       isOwnProfileImageUrl(`${P}/avatars/${T}/${U}/${F}`, {
         ...own,
-        origin: origin!,
+        origin,
       }),
     ).toBe(true);
   });
@@ -157,11 +163,13 @@ describe("getProfileImageOrigin", () => {
 describe("checkProfileImageUrl", () => {
   const input = { ...own, stored: [] as (string | null)[] };
 
-  const status = (fn: () => unknown) => {
+  const status = (fn: () => ReturnType<typeof checkProfileImageUrl>) => {
     try {
       fn();
     } catch (error) {
-      return (error as { status?: number }).status;
+      assert.instanceOf(error, ApiHttpError);
+
+      return error.status;
     }
 
     return "no error";

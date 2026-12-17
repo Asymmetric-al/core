@@ -1,5 +1,8 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
+import pagesRouter from "next/router";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -9,24 +12,13 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { DraftTestProvider } from "../../../../fixtures/retained-drafts";
-
-import type * as NextNavigation from "next/navigation";
-
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
 
 // The real uploader renders its trigger; only its storage client is stubbed.
 
 // The live preview's give button reads the router.
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof NextNavigation>()),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-}));
-
 const { ProfilePageClient } =
   await import("../../../../../../apps/missionary/app/profile/profile-page-client");
 
@@ -60,7 +52,7 @@ const apiProfile = {
 };
 
 function json(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
@@ -100,9 +92,11 @@ function describedBy(element: HTMLElement) {
 async function loseWriteAccess() {
   render(
     <DraftTestProvider>
-      <QueryProvider>
-        <ProfilePageClient />
-      </QueryProvider>
+      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+        <QueryProvider>
+          <ProfilePageClient />
+        </QueryProvider>
+      </AppRouterContext>
     </DraftTestProvider>,
   );
 
@@ -110,7 +104,8 @@ async function loseWriteAccess() {
     name: "Phone",
   });
 
-  const form = phone.form!;
+  const form = phone.form;
+  assert.isNotNull(form);
   expect(phone.readOnly).toBe(false);
   expect(
     screen
@@ -119,16 +114,16 @@ async function loseWriteAccess() {
   ).toBeNull();
 
   fireEvent.change(phone, { target: { value: "+1 555 0100" } });
-  fireEvent.click(
-    screen.getAllByRole("button", { name: "Save changes" }).at(-1)!,
-  );
+  const save = screen.getAllByRole("button", { name: "Save changes" }).at(-1);
+  assert.isDefined(save);
+  fireEvent.click(save);
   const notice = await screen.findByText(/Your giving page is read-only/);
   expect(notice.id).not.toBe("");
 
   return { form, notice };
 }
 
-it("makes every text field read-only once write access is revoked", async () => {
+test("makes every text field read-only once write access is revoked", async () => {
   const { form } = await loseWriteAccess();
 
   const fields = within(form).getAllByRole<
@@ -148,7 +143,7 @@ it("makes every text field read-only once write access is revoked", async () => 
   ).toBe("+1 555 0100");
 });
 
-it("keeps the photo uploads focusable but unusable, and says why", async () => {
+test("keeps the photo uploads focusable but unusable, and says why", async () => {
   const { notice } = await loseWriteAccess();
   const openPicker = vi.spyOn(HTMLInputElement.prototype, "click");
 

@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 const folder = "docs/security/function-execute-grants";
 const header = ["Function", "Security", "EXECUTE grantees (exact)"];
@@ -210,10 +210,10 @@ const goodName = "al-2681-wp8d-1-org-funds.md";
 const example =
   "## Functions changed by AL-2681 (WP8d part 1, org funds)\n\n| Function | Security | EXECUTE grantees (exact) |\n| --- | --- | --- |\n| example() | INVOKER | owner |\n\nMigration `example.sql` introduces the function.";
 
-it("accepts a work-package slug with a complete grant record", () =>
+test("accepts a work-package slug with a complete grant record", () =>
   expect(problems(goodName, example)).toEqual([]));
 
-it.each([
+test.each([
   ["bad-name.md", example, "use an issue and work-package slug"],
   [
     goodName,
@@ -318,7 +318,7 @@ function ledgerProblems(securityDir: string) {
   return failures;
 }
 
-it("validates every ledger fragment on disk", () => {
+test("validates every ledger fragment on disk", () => {
   expect(ledgerProblems("docs/security")).toEqual([]);
   const entries = readdirSync(folder, { withFileTypes: true });
   expect(
@@ -365,7 +365,7 @@ function planted(
   }
 }
 
-it.each([
+test.each([
   ["al-2681-20261202120000-wp8d.md", example],
   [goodName, example.split("\n\nMigration")[0]],
   [
@@ -391,16 +391,16 @@ it.each([
   },
 );
 
-it("accepts the ledger's matching standing record", () =>
+test("accepts the ledger's matching standing record", () =>
   expect(planted(goodName, example)).toEqual([]));
 
-it("compares a fragment with Contract even when a historical section records different grants", () => {
+test("compares a fragment with Contract even when a historical section records different grants", () => {
   const ledger = `${oldLedger}\n\n## History\n\n${oldRecord.replace("INVOKER", "DEFINER")}`;
 
   expect(planted(goodName, example, ledger)).toEqual([]);
 });
 
-it("allows an older grant record when another fragment agrees with Contract", () => {
+test("allows an older grant record when another fragment agrees with Contract", () => {
   const previous = {
     "al-2681-wp8d-previous.md": example.replace("INVOKER", "DEFINER"),
   };
@@ -416,7 +416,7 @@ it("allows an older grant record when another fragment agrees with Contract", ()
   ).not.toEqual([]);
 });
 
-it("requires the full issue key in the fragment heading", () => {
+test("requires the full issue key in the fragment heading", () => {
   expect(planted(goodName, example.replace("AL-2681", "AL-26810"))).not.toEqual(
     [],
   );

@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isString } from "../helpers/workflow-values";
 
 import { repairWorkspaceLinks } from "../../../scripts/repair-workspace-links.mjs";
 
@@ -205,7 +206,7 @@ describe("repairWorkspaceLinks", () => {
     expect(() =>
       repairWorkspaceLinks(repoRoot, {
         existsSync(filePath) {
-          if (filePath.includes(".repair-backup-")) {
+          if (isString(filePath) && filePath.includes(".repair-backup-")) {
             return true;
           }
 

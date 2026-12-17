@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import path, { resolve } from "node:path";
+import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Json } from "@asym/database/types";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   isLoopbackDatabaseUrl,
@@ -31,8 +32,18 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { GiftOptions, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readBoolean,
+  readDueReceipts,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -40,7 +51,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 const MIGRATION_FILE =
   "20270186010000_al2681_receipt_reissue_targets_expand.sql";
 
-const MIGRATION_PATH = resolve(
+const MIGRATION_PATH = path.resolve(
   process.cwd(),
   "supabase/migrations",
   MIGRATION_FILE,
@@ -54,7 +65,7 @@ async function openChunkedReplay(adminUrl: string, stopBefore: string) {
     throw new Error("A local database is required for migration replay");
   }
 
-  const directory = resolve("supabase/migrations");
+  const directory = path.resolve("supabase/migrations");
 
   const files = readdirSync(directory)
     .filter((file) => /^\d{14}_.+\.sql$/.test(file))
@@ -101,7 +112,7 @@ async function openChunkedReplay(adminUrl: string, stopBefore: string) {
 
   const includeLine = (filePath: string) => `\\i '${psqlPath(filePath)}'`;
 
-  const admin = new pg.Client({ connectionString: adminUrl });
+  const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
   let created = false;
 
@@ -121,12 +132,12 @@ async function openChunkedReplay(adminUrl: string, stopBefore: string) {
 
     const lines = [
       "SET synchronous_commit = off;",
-      includeLine(resolve("scripts/sql/supabase-compat-bootstrap.sql")),
+      includeLine(path.resolve("scripts/sql/supabase-compat-bootstrap.sql")),
       ...files
         .slice(0, foundation)
         .map((file) => includeLine(path.join(directory, file))),
       "BEGIN;",
-      includeLine(path.join(directory, files[foundation]!)),
+      includeLine(path.join(directory, readText(files[foundation]))),
       "COMMIT;",
       ...files
         .slice(foundation + 1, stop)
@@ -158,13 +169,14 @@ function extractDownSql() {
 
   expect(match, "migration must contain inline Down block").not.toBeNull();
 
-  return match![1]!.replaceAll(/^-- ?/gm, "");
+  return readText(match?.[1]).replaceAll(/^-- ?/gm, "");
 }
 
-async function catalogSnapshot(client: pg.Client) {
-  const table = (
-    await client.query(
-      `SELECT pg_get_userbyid(c.relowner) AS owner,
+async function catalogSnapshot(client: Client) {
+  const table = readRows(
+    (
+      await client.query(
+        `SELECT pg_get_userbyid(c.relowner) AS owner,
               c.relrowsecurity AS rls,
               c.relforcerowsecurity AS forced,
               coalesce(array_agg(a::text ORDER BY a::text) FILTER (WHERE a IS NOT NULL), ARRAY[]::text[]) AS acl
@@ -173,12 +185,14 @@ async function catalogSnapshot(client: pg.Client) {
          LEFT JOIN LATERAL unnest(c.relacl) AS a ON true
         WHERE n.nspname = 'private' AND c.relname = 'receipt_reissues'
         GROUP BY c.relowner, c.relrowsecurity, c.relforcerowsecurity`,
-    )
-  ).rows[0];
+      )
+    ).rows,
+  )[0];
 
-  const columns = (
-    await client.query(
-      `SELECT a.attname AS name,
+  const columns = readRows(
+    (
+      await client.query(
+        `SELECT a.attname AS name,
               pg_catalog.format_type(a.atttypid, a.atttypmod) AS type,
               a.attnotnull AS not_null,
               pg_get_expr(d.adbin, d.adrelid) AS default_expr
@@ -188,43 +202,51 @@ async function catalogSnapshot(client: pg.Client) {
           AND a.attnum > 0
           AND NOT a.attisdropped
         ORDER BY a.attname`,
-    )
-  ).rows;
+      )
+    ).rows,
+  );
 
-  const constraints = (
-    await client.query(
-      `SELECT conname AS name,
+  const constraints = readRows(
+    (
+      await client.query(
+        `SELECT conname AS name,
               contype AS type,
               convalidated AS validated,
               pg_get_constraintdef(oid) AS def
          FROM pg_constraint
         WHERE conrelid = 'private.receipt_reissues'::regclass
         ORDER BY conname`,
-    )
-  ).rows;
+      )
+    ).rows,
+  );
 
-  const indexes = (
-    await client.query(
-      `SELECT indexname AS name, indexdef AS def
+  const indexes = readRows(
+    (
+      await client.query(
+        `SELECT indexname AS name, indexdef AS def
          FROM pg_indexes
         WHERE schemaname = 'private' AND tablename = 'receipt_reissues'
         ORDER BY indexname`,
-    )
-  ).rows;
+      )
+    ).rows,
+  );
 
-  const triggers = (
-    await client.query(
-      `SELECT tgname AS name, pg_get_triggerdef(oid) AS def
+  const triggers = readRows(
+    (
+      await client.query(
+        `SELECT tgname AS name, pg_get_triggerdef(oid) AS def
          FROM pg_trigger
         WHERE tgrelid = 'private.receipt_reissues'::regclass
           AND NOT tgisinternal
         ORDER BY tgname`,
-    )
-  ).rows;
+      )
+    ).rows,
+  );
 
-  const functions = (
-    await client.query(
-      `SELECT p.oid::regprocedure::text AS sig,
+  const functions = readRows(
+    (
+      await client.query(
+        `SELECT p.oid::regprocedure::text AS sig,
               pg_get_userbyid(p.proowner) AS owner,
               p.provolatile AS volatile,
               p.proparallel AS parallel,
@@ -242,8 +264,9 @@ async function catalogSnapshot(client: pg.Client) {
             'validate_receipt_reissue_refs'
           )
         ORDER BY sig`,
-    )
-  ).rows;
+      )
+    ).rows,
+  );
 
   return { table, columns, constraints, indexes, triggers, functions };
 }
@@ -251,7 +274,7 @@ async function catalogSnapshot(client: pg.Client) {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 receipt reissue targets expand (real stack, two organizations)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -265,7 +288,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function setupOrg(client: pg.Client, side: Side) {
+    async function setupOrg(client: Client, side: Side) {
       await role(client, null);
       await client.query(
         "UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1",
@@ -274,43 +297,53 @@ describe.skipIf(!ADMIN_URL)(
       const finance = await staff(client, side, "finance");
       const missionaryId = await worker(client, side, "standard");
 
-      const partyId = (
-        await client.query(
-          "SELECT party_id FROM public.missionaries WHERE tenant_id = $1 AND id = $2",
-          [side.tenant, missionaryId],
-        )
-      ).rows[0].party_id as string;
+      const partyId = readText(
+        readRow(
+          (
+            await client.query(
+              "SELECT party_id FROM public.missionaries WHERE tenant_id = $1 AND id = $2",
+              [side.tenant, missionaryId],
+            )
+          ).rows[0],
+        ).party_id,
+      );
 
-      const workerFundId = (
-        await client.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      const workerFundId = readRowId(
+        (
+          await client.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES ($1, $2, 'Worker Support Fund', $3, 'direct_link_only')
            RETURNING id`,
-          [side.tenant, side.entity, missionaryId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, missionaryId],
+          )
+        ).rows[0],
+      );
 
       return { side, finance, missionaryId, partyId, workerFundId };
     }
 
     async function approveGift(
-      client: pg.Client,
+      client: Client,
       finance: Staff,
       side: Side,
       options: GiftOptions,
     ) {
       const intake = await giftIntake(client, side, options);
       await pay(client, intake);
-      const staged = (await giftOf(client, intake.donationId))!;
-      const stagedId = staged.id as string;
+      const staged = await giftOf(client, intake.donationId);
+      const stagedId = readStagedGift(staged).id;
       await role(client, null);
 
-      const rev = (
-        await client.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [stagedId],
-        )
-      ).rows[0].updated_at as string;
+      const rev = readText(
+        readRow(
+          (
+            await client.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [stagedId],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
 
       const approved = await asCaller(
         client,
@@ -322,31 +355,35 @@ describe.skipIf(!ADMIN_URL)(
       expect(outcomeOf(approved)).toMatchObject({ duplicate: false });
       await role(client, null);
 
-      const posted = (
-        await client.query(
-          "SELECT id, donor_id FROM public.posted_gifts WHERE tenant_id = $1 AND staged_gift_id = $2",
-          [side.tenant, stagedId],
-        )
-      ).rows[0] as { id: string; donor_id: string };
+      const posted = readRow(
+        (
+          await client.query(
+            "SELECT id, donor_id FROM public.posted_gifts WHERE tenant_id = $1 AND staged_gift_id = $2",
+            [side.tenant, stagedId],
+          )
+        ).rows[0],
+      );
 
-      const fact = (
-        await client.query(
-          "SELECT id FROM public.gift_receipt_facts WHERE tenant_id = $1 AND posted_gift_id = $2 ORDER BY facts_version DESC LIMIT 1",
-          [side.tenant, posted.id],
-        )
-      ).rows[0] as { id: string };
+      const fact = readRow(
+        (
+          await client.query(
+            "SELECT id FROM public.gift_receipt_facts WHERE tenant_id = $1 AND posted_gift_id = $2 ORDER BY facts_version DESC LIMIT 1",
+            [side.tenant, posted.id],
+          )
+        ).rows[0],
+      );
 
       return {
         donationId: intake.donationId,
         stagedId,
-        postedId: posted.id,
-        donorId: posted.donor_id,
-        firstFactId: fact.id,
+        postedId: readText(posted.id),
+        donorId: readText(posted.donor_id),
+        firstFactId: readText(fact.id),
       };
     }
 
     async function appendFact(
-      client: pg.Client,
+      client: Client,
       baseFactId: string,
       reason: "refund" | "correction" | "worker_restricted",
       amountCents: number,
@@ -362,9 +399,10 @@ describe.skipIf(!ADMIN_URL)(
         ? [baseFactId, reason, amountCents, label]
         : [baseFactId, reason, amountCents];
 
-      const row = (
-        await client.query(
-          `INSERT INTO public.gift_receipt_facts (
+      const row = readRow(
+        (
+          await client.query(
+            `INSERT INTO public.gift_receipt_facts (
              tenant_id, posted_gift_id, legal_entity_id, donor_id, receipt_number,
              facts_version, fact_reason, donor_legal_name, donor_address,
              issuer_legal_name, issuer_country_code, issuer_tax_id, currency,
@@ -381,14 +419,15 @@ describe.skipIf(!ADMIN_URL)(
              FROM public.gift_receipt_facts f
             WHERE f.id = $1
             RETURNING id`,
-          params,
-        )
-      ).rows[0] as { id: string };
+            params,
+          )
+        ).rows[0],
+      );
 
-      return row.id;
+      return readText(row.id);
     }
 
-    async function markFileReady(client: pg.Client, factsId: string) {
+    async function markFileReady(client: Client, factsId: string) {
       await role(client, null);
       await client.query(
         `UPDATE public.gift_receipt_files
@@ -404,7 +443,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function insertReceiptLog(
-      client: pg.Client,
+      client: Client,
       params: {
         tenantId: string;
         stagedGiftId: string;
@@ -412,7 +451,7 @@ describe.skipIf(!ADMIN_URL)(
         key?: string;
         purpose?: string;
         status?: string;
-        metadata?: Record<string, unknown>;
+        metadata?: Record<string, Json | undefined>;
       },
     ) {
       await role(client, null);
@@ -442,20 +481,19 @@ describe.skipIf(!ADMIN_URL)(
       return res;
     }
 
-    async function clearProducedTargets(
-      client: pg.Client,
-      tenantIds: string[],
-    ) {
+    async function clearProducedTargets(client: Client, tenantIds: string[]) {
       await role(client, null);
 
-      const cleared = (
-        await client.query(
-          `DELETE FROM private.receipt_reissues
+      const cleared = readRows(
+        (
+          await client.query(
+            `DELETE FROM private.receipt_reissues
             WHERE tenant_id = ANY($1::uuid[]) AND previous_facts_id IS NULL
             RETURNING mail_disposition, completed_at IS NOT NULL AS completed`,
-          [tenantIds],
-        )
-      ).rows as { mail_disposition: string | null; completed: boolean }[];
+            [tenantIds],
+          )
+        ).rows,
+      );
 
       expect(cleared.length).toBeGreaterThan(0);
 
@@ -469,7 +507,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function tryInSavepoint(
-      client: pg.Client,
+      client: Client,
       name: string,
       sql: string,
       params: unknown[] = [],
@@ -495,9 +533,7 @@ describe.skipIf(!ADMIN_URL)(
           acl: ["postgres=arwdDxtm/postgres"],
         });
 
-        const colMap = new Map(
-          snap.columns.map((c: Record<string, unknown>) => [c.name, c]),
-        );
+        const colMap = new Map(snap.columns.map((c) => [c.name, c]));
 
         expect(colMap.get("id")).toMatchObject({
           type: "uuid",
@@ -537,9 +573,7 @@ describe.skipIf(!ADMIN_URL)(
           not_null: false,
         });
 
-        const conMap = new Map(
-          snap.constraints.map((c: Record<string, unknown>) => [c.name, c]),
-        );
+        const conMap = new Map(snap.constraints.map((c) => [c.name, c]));
 
         expect(conMap.get("receipt_reissues_pkey")).toMatchObject({
           type: "p",
@@ -593,10 +627,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBeUndefined();
 
         const idxMap = new Map(
-          snap.indexes.map((i: Record<string, unknown>) => [
-            i.name,
-            String(i.def),
-          ]),
+          snap.indexes.map((i) => [i.name, String(i.def)]),
         );
 
         expect(idxMap.get("receipt_reissues_waiting")).toContain(
@@ -612,13 +643,11 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_id, posted_gift_id, id",
         );
 
-        expect(
-          snap.triggers.map((t: Record<string, unknown>) => t.name),
-        ).toContain("receipt_reissues_validate_refs");
-
-        const fnMap = new Map(
-          snap.functions.map((f: Record<string, unknown>) => [f.sig, f]),
+        expect(snap.triggers.map((t) => t.name)).toContain(
+          "receipt_reissues_validate_refs",
         );
+
+        const fnMap = new Map(snap.functions.map((f) => [f.sig, f]));
 
         expect(
           fnMap.get("private.process_receipt_reissues(integer)"),
@@ -707,7 +736,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(deliveryA3.ok, deliveryA3.message).toBe(true);
-        const deliveryA3Id = deliveryA3.rows[0]!.id as string;
+        const deliveryA3Id = readRowId(deliveryA3.rows[0]);
 
         const deliveryA1 = await insertReceiptLog(db, {
           tenantId: fx.A.tenant,
@@ -716,7 +745,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(deliveryA1.ok, deliveryA1.message).toBe(true);
-        const deliveryA1Id = deliveryA1.rows[0]!.id as string;
+        const deliveryA1Id = readRowId(deliveryA1.rows[0]);
 
         const updatedLogA3 = await insertReceiptLog(db, {
           tenantId: fx.A.tenant,
@@ -726,9 +755,9 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(updatedLogA3.ok, updatedLogA3.message).toBe(true);
-        const updatedLogA3Id = updatedLogA3.rows[0]!.id as string;
+        const updatedLogA3Id = readRowId(updatedLogA3.rows[0]);
 
-        const shape1Pending = await attempt(
+        const pendingLabel = await attempt(
           db,
           `INSERT INTO private.receipt_reissues (tenant_id, posted_gift_id, previous_facts_id)
            VALUES ($1, $2, $3)
@@ -736,13 +765,13 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, giftA1.postedId, giftA1.firstFactId],
         );
 
-        expect(shape1Pending.ok, shape1Pending.message).toBe(true);
-        expect(shape1Pending.rows[0]).toMatchObject({
+        expect(pendingLabel.ok, pendingLabel.message).toBe(true);
+        expect(pendingLabel.rows[0]).toMatchObject({
           mail_reason: "label",
           failure_count: 0,
         });
 
-        const shape2Completed = await attempt(
+        const completedLabel = await attempt(
           db,
           `INSERT INTO private.receipt_reissues (
              tenant_id, posted_gift_id, previous_facts_id, successor_facts_id,
@@ -753,27 +782,27 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, giftA2.postedId, giftA2.firstFactId, a2v2],
         );
 
-        expect(shape2Completed.ok, shape2Completed.message).toBe(true);
+        expect(completedLabel.ok, completedLabel.message).toBe(true);
 
-        const shape4Reopened = await tryInSavepoint(
+        const reopenedLabel = await tryInSavepoint(
           db,
           "sp_shape4_reopened",
           `UPDATE private.receipt_reissues
               SET completed_at = NULL
             WHERE id = $1
             RETURNING id, previous_facts_id, successor_facts_id, completed_at`,
-          [shape2Completed.rows[0]!.id],
+          [readRow(completedLabel.rows[0]).id],
         );
 
-        expect(shape4Reopened.ok, shape4Reopened.message).toBe(true);
-        expect(shape4Reopened.rows[0]).toEqual({
-          id: shape2Completed.rows[0]!.id,
+        expect(reopenedLabel.ok, reopenedLabel.message).toBe(true);
+        expect(reopenedLabel.rows[0]).toEqual({
+          id: readRow(completedLabel.rows[0]).id,
           previous_facts_id: giftA2.firstFactId,
           successor_facts_id: a2v2,
           completed_at: null,
         });
 
-        const shape3First = await attempt(
+        const firstDelivery = await attempt(
           db,
           `INSERT INTO private.receipt_reissues (
              tenant_id, posted_gift_id, previous_facts_id, successor_facts_id,
@@ -786,9 +815,9 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, giftA3.postedId, giftA3.firstFactId, deliveryA3Id],
         );
 
-        expect(shape3First.ok, shape3First.message).toBe(true);
+        expect(firstDelivery.ok, firstDelivery.message).toBe(true);
 
-        const shape3MoneyA = await attempt(
+        const moneyDelivery = await attempt(
           db,
           `INSERT INTO private.receipt_reissues (
              tenant_id, posted_gift_id, previous_facts_id, successor_facts_id,
@@ -799,9 +828,9 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, giftA3.postedId, a3v2],
         );
 
-        expect(shape3MoneyA.ok, shape3MoneyA.message).toBe(true);
+        expect(moneyDelivery.ok, moneyDelivery.message).toBe(true);
 
-        const shape3SourceB = await attempt(
+        const sourceDelivery = await attempt(
           db,
           `INSERT INTO private.receipt_reissues (
              tenant_id, posted_gift_id, previous_facts_id, successor_facts_id,
@@ -812,7 +841,7 @@ describe.skipIf(!ADMIN_URL)(
           [fx.B.tenant, giftB1.postedId, b1v2],
         );
 
-        expect(shape3SourceB.ok, shape3SourceB.message).toBe(true);
+        expect(sourceDelivery.ok, sourceDelivery.message).toBe(true);
 
         for (const disposition of [
           "automatic",
@@ -831,7 +860,7 @@ describe.skipIf(!ADMIN_URL)(
             db,
             "sp_disp_ok",
             `UPDATE private.receipt_reissues SET mail_disposition = $2 WHERE id = $1`,
-            [shape3SourceB.rows[0]!.id, disposition],
+            [readRow(sourceDelivery.rows[0]).id, disposition],
           );
 
           expect(checkDisp.ok, String(disposition)).toBe(true);
@@ -907,7 +936,7 @@ describe.skipIf(!ADMIN_URL)(
           db,
           "sp_update_null_prev_label",
           `UPDATE private.receipt_reissues SET mail_reason = 'label' WHERE id = $1`,
-          [shape3First.rows[0]!.id],
+          [readRow(firstDelivery.rows[0]).id],
         );
 
         expect(updateNullPrevToLabel).toMatchObject({
@@ -920,7 +949,7 @@ describe.skipIf(!ADMIN_URL)(
           db,
           "sp_clear_prev_label",
           `UPDATE private.receipt_reissues SET previous_facts_id = NULL WHERE id = $1`,
-          [shape2Completed.rows[0]!.id],
+          [readRow(completedLabel.rows[0]).id],
         );
 
         expect(clearPrevOnLabel).toMatchObject({
@@ -933,7 +962,7 @@ describe.skipIf(!ADMIN_URL)(
           db,
           "sp_delivery_no_target",
           `UPDATE private.receipt_reissues SET primary_delivery_id = $2 WHERE id = $1`,
-          [shape1Pending.rows[0]!.id, deliveryA1Id],
+          [readRow(pendingLabel.rows[0]).id, deliveryA1Id],
         );
 
         expect(deliveryWithoutTarget).toMatchObject({
@@ -1149,8 +1178,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("upgrades populated pre-migration rows preserving values, backfills identities, converges on reapply, rolls back to base catalog in a rolled-back transaction, and completes upgraded label rows", async () => {
       expect(existsSync(MIGRATION_PATH), MIGRATION_FILE).toBe(true);
-      const replay = await openChunkedReplay(ADMIN_URL!, MIGRATION_FILE);
-      const client = new pg.Client({ connectionString: replay.url });
+      const replay = await openChunkedReplay(ADMIN_URL, MIGRATION_FILE);
+      const client = new Client({ connectionString: replay.url });
 
       try {
         await client.connect();
@@ -1217,20 +1246,22 @@ describe.skipIf(!ADMIN_URL)(
 
         replay.apply(MIGRATION_FILE);
 
-        const afterFirstRows = (
-          await client.query(
-            `SELECT id, tenant_id, posted_gift_id, previous_facts_id, successor_facts_id,
+        const afterFirstRows = readRows(
+          (
+            await client.query(
+              `SELECT id, tenant_id, posted_gift_id, previous_facts_id, successor_facts_id,
                       requested_at, completed_at, mail_disposition, mail_reason,
                       next_attempt_at, failure_count, reason_code, primary_delivery_id
                  FROM private.receipt_reissues
                 ORDER BY previous_facts_id`,
-          )
-        ).rows;
+            )
+          ).rows,
+        );
 
         expect(afterFirstRows).toHaveLength(3);
-        expect(
-          new Set(afterFirstRows.map((row) => row.id as string)).size,
-        ).toBe(3);
+        expect(new Set(afterFirstRows.map((row) => readRowId(row))).size).toBe(
+          3,
+        );
 
         for (const [index, row] of afterFirstRows.entries()) {
           expect(row).toMatchObject({
@@ -1308,28 +1339,27 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const idByPrev = new Map(
-          afterFirstRows.map((row) => [
-            row.previous_facts_id as string,
-            row.id as string,
-          ]),
+          afterFirstRows.map((row) => [row.previous_facts_id, readRowId(row)]),
         );
 
         await client.query("SELECT private.process_receipt_reissues(25)");
 
-        const completedRows = (
-          await client.query(
-            `SELECT id, previous_facts_id, successor_facts_id, completed_at
+        const completedRows = readRows(
+          (
+            await client.query(
+              `SELECT id, previous_facts_id, successor_facts_id, completed_at
                  FROM private.receipt_reissues
                 WHERE previous_facts_id = ANY($1::uuid[])
                 ORDER BY previous_facts_id`,
-            [[pendingA.firstFactId, pendingB.firstFactId]],
-          )
-        ).rows;
+              [[pendingA.firstFactId, pendingB.firstFactId]],
+            )
+          ).rows,
+        );
 
         expect(completedRows).toHaveLength(2);
 
         for (const row of completedRows) {
-          expect(row.id).toBe(idByPrev.get(row.previous_facts_id as string));
+          expect(row.id).toBe(idByPrev.get(row.previous_facts_id));
           expect(row.successor_facts_id).toBeTruthy();
           expect(row.completed_at).toBeTruthy();
         }
@@ -1385,12 +1415,16 @@ describe.skipIf(!ADMIN_URL)(
         await clearProducedTargets(db, [fx.A.tenant, fx.B.tenant]);
 
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM private.receipt_reissues WHERE tenant_id = ANY($1::uuid[])",
-              [[fx.A.tenant, fx.B.tenant]],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM private.receipt_reissues WHERE tenant_id = ANY($1::uuid[])",
+                  [[fx.A.tenant, fx.B.tenant]],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
 
         for (const factId of [
@@ -1431,26 +1465,33 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SELECT private.process_receipt_reissues(25)");
 
         expect(
-          (
-            await db.query(
-              `SELECT count(*)::int AS n
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  `SELECT count(*)::int AS n
                  FROM public.gift_receipt_facts
                 WHERE posted_gift_id = ANY($1::uuid[])
                   AND fact_reason = 'worker_restricted'`,
-              [
-                [
-                  giftFirst.postedId,
-                  giftMoney.postedId,
-                  giftCorrection.postedId,
-                ],
-              ],
-            )
-          ).rows[0].n,
+                  [
+                    [
+                      giftFirst.postedId,
+                      giftMoney.postedId,
+                      giftCorrection.postedId,
+                    ],
+                  ],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
 
-        const dueDisabled = (
-          await db.query("SELECT private.due_receipt_reissues(200) AS due")
-        ).rows[0].due as { facts_id: string }[];
+        const dueDisabled = readDueReceipts(
+          readRow(
+            (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
+              .rows[0],
+          ).due,
+        );
 
         const disabledIds = new Set([
           giftFirst.firstFactId,
@@ -1547,9 +1588,12 @@ describe.skipIf(!ADMIN_URL)(
           constraint: "receipt_reissues_label_requires_predecessor_check",
         });
 
-        const dueWithoutNullPrevLabel = (
-          await db.query("SELECT private.due_receipt_reissues(200) AS due")
-        ).rows[0].due as { facts_id: string }[];
+        const dueWithoutNullPrevLabel = readDueReceipts(
+          readRow(
+            (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
+              .rows[0],
+          ).due,
+        );
 
         expect(
           dueWithoutNullPrevLabel.filter(
@@ -1583,12 +1627,16 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.email_send_logs WHERE tenant_id = $1 AND staged_gift_id = $2",
-              [fx.A.tenant, giftLabelNullPrev.stagedId],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.email_send_logs WHERE tenant_id = $1 AND staged_gift_id = $2",
+                  [fx.A.tenant, giftLabelNullPrev.stagedId],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }));
 
@@ -1622,49 +1670,52 @@ describe.skipIf(!ADMIN_URL)(
         await markFileReady(db, prevLabelSucc);
         await markFileReady(db, prevMoneySucc);
 
-        const prevLabelRowId = (
-          await db.query(
-            `INSERT INTO private.receipt_reissues (
+        const prevLabelRowId = readRowId(
+          (
+            await db.query(
+              `INSERT INTO private.receipt_reissues (
                tenant_id, posted_gift_id, previous_facts_id, successor_facts_id,
                requested_at, completed_at, mail_reason, mail_disposition
              )
              VALUES ($1, $2, $3, $4, timestamptz '2026-01-01T00:00:00Z',
                      clock_timestamp(), 'label', NULL)
              RETURNING id`,
-            [
-              fx.A.tenant,
-              giftPrevLabel.postedId,
-              giftPrevLabel.firstFactId,
-              prevLabelSucc,
-            ],
-          )
-        ).rows[0].id as string;
+              [
+                fx.A.tenant,
+                giftPrevLabel.postedId,
+                giftPrevLabel.firstFactId,
+                prevLabelSucc,
+              ],
+            )
+          ).rows[0],
+        );
 
-        const prevMoneyRowId = (
-          await db.query(
-            `INSERT INTO private.receipt_reissues (
+        const prevMoneyRowId = readRowId(
+          (
+            await db.query(
+              `INSERT INTO private.receipt_reissues (
                tenant_id, posted_gift_id, previous_facts_id, successor_facts_id,
                requested_at, completed_at, mail_reason, mail_disposition
              )
              VALUES ($1, $2, $3, $4, timestamptz '2026-01-01T00:00:00Z',
                      clock_timestamp(), 'money', NULL)
              RETURNING id`,
-            [
-              fx.A.tenant,
-              giftPrevMoney.postedId,
-              giftPrevMoney.firstFactId,
-              prevMoneySucc,
-            ],
-          )
-        ).rows[0].id as string;
+              [
+                fx.A.tenant,
+                giftPrevMoney.postedId,
+                giftPrevMoney.firstFactId,
+                prevMoneySucc,
+              ],
+            )
+          ).rows[0],
+        );
 
-        const dueWithPredecessor = (
-          await db.query("SELECT private.due_receipt_reissues(200) AS due")
-        ).rows[0].due as {
-          tenant_id: string;
-          staged_gift_id: string;
-          facts_id: string;
-        }[];
+        const dueWithPredecessor = readDueReceipts(
+          readRow(
+            (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
+              .rows[0],
+          ).due,
+        );
 
         expect(dueWithPredecessor).toContainEqual({
           tenant_id: fx.A.tenant,
@@ -1691,12 +1742,16 @@ describe.skipIf(!ADMIN_URL)(
             succId: prevMoneySucc,
           },
         ]) {
-          const touchedAt = (
-            await db.query(
-              "SELECT requested_at > timestamptz '2026-01-01T00:00:00Z' AS updated FROM private.receipt_reissues WHERE id = $1",
-              [pair.rowId],
-            )
-          ).rows[0].updated as boolean;
+          const touchedAt = readBoolean(
+            readRow(
+              (
+                await db.query(
+                  "SELECT requested_at > timestamptz '2026-01-01T00:00:00Z' AS updated FROM private.receipt_reissues WHERE id = $1",
+                  [pair.rowId],
+                )
+              ).rows[0],
+            ).updated,
+          );
 
           expect(touchedAt, pair.name).toBe(true);
 
@@ -1841,9 +1896,9 @@ describe.skipIf(!ADMIN_URL)(
       "serializes a label pass and a financial write on the same gift without deadlock (%s) while leaving another gift unblocked",
       async (order) => {
         const fx = await seedTwoTenants(db);
-        const s1 = new pg.Client({ connectionString: ADMIN_URL });
-        const s2 = new pg.Client({ connectionString: ADMIN_URL });
-        const s3 = new pg.Client({ connectionString: ADMIN_URL });
+        const s1 = new Client({ connectionString: ADMIN_URL });
+        const s2 = new Client({ connectionString: ADMIN_URL });
+        const s3 = new Client({ connectionString: ADMIN_URL });
 
         try {
           await Promise.all([s1.connect(), s2.connect(), s3.connect()]);
@@ -1907,7 +1962,7 @@ describe.skipIf(!ADMIN_URL)(
             return inserted;
           };
 
-          if (order === "financial_first") {
+          const writeFinancialChangeFirst = async () => {
             const workerPid = await pidOf(s2);
             await s1.query("BEGIN");
             await s1.query("SET LOCAL lock_timeout = '5s'");
@@ -1921,7 +1976,10 @@ describe.skipIf(!ADMIN_URL)(
               giftA.postedId,
             ]);
 
-            expect(insertedA.ok, insertedA.message).toBe(true);
+            expect(
+              insertedA.ok,
+              insertedA.ok ? undefined : insertedA.message,
+            ).toBe(true);
 
             await s2.query("BEGIN");
             await s2.query("SET LOCAL lock_timeout = '5s'");
@@ -1935,7 +1993,10 @@ describe.skipIf(!ADMIN_URL)(
             expect(waited).toBe(true);
 
             const unrelated = await otherGiftWrite();
-            expect(unrelated.ok, unrelated.message).toBe(true);
+            expect(
+              unrelated.ok,
+              unrelated.ok ? undefined : unrelated.message,
+            ).toBe(true);
 
             const queueTouch = await launch(
               s1,
@@ -1943,13 +2004,21 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, giftA.postedId],
             );
 
-            expect(queueTouch.ok, queueTouch.message).toBe(true);
+            expect(
+              queueTouch.ok,
+              queueTouch.ok ? undefined : queueTouch.message,
+            ).toBe(true);
             await s1.query("COMMIT");
 
             const workerResult = await workerPending;
             await s2.query(workerResult.ok ? "COMMIT" : "ROLLBACK");
-            expect(workerResult.ok, workerResult.message).toBe(true);
-          } else {
+            expect(
+              workerResult.ok,
+              workerResult.ok ? undefined : workerResult.message,
+            ).toBe(true);
+          };
+
+          const processLabelFirst = async () => {
             const financialPid = await pidOf(s2);
             await s1.query("BEGIN");
             await s1.query("SET LOCAL lock_timeout = '5s'");
@@ -1959,7 +2028,10 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT private.process_receipt_reissues(25)",
             );
 
-            expect(firstPass.ok, firstPass.message).toBe(true);
+            expect(
+              firstPass.ok,
+              firstPass.ok ? undefined : firstPass.message,
+            ).toBe(true);
 
             await s2.query("BEGIN");
             await s2.query("SET LOCAL lock_timeout = '5s'");
@@ -1995,27 +2067,39 @@ describe.skipIf(!ADMIN_URL)(
             expect(waited).toBe(true);
 
             const unrelated = await otherGiftWrite();
-            expect(unrelated.ok, unrelated.message).toBe(true);
+            expect(
+              unrelated.ok,
+              unrelated.ok ? undefined : unrelated.message,
+            ).toBe(true);
 
             await s1.query("COMMIT");
 
             const financialResult = await financialPending;
             await s2.query(financialResult.ok ? "COMMIT" : "ROLLBACK");
-            expect(financialResult.ok, financialResult.message).toBe(true);
-          }
+            expect(
+              financialResult.ok,
+              financialResult.ok ? undefined : financialResult.message,
+            ).toBe(true);
+          };
+
+          await (order === "financial_first"
+            ? writeFinancialChangeFirst()
+            : processLabelFirst());
 
           await db.query("SELECT private.process_receipt_reissues(25)");
 
-          const headA = (
-            await db.query(
-              `SELECT fact_reason, total_amount_cents::int AS cents, lines_snapshot->0->>'label' AS label
+          const headA = readRows(
+            (
+              await db.query(
+                `SELECT fact_reason, total_amount_cents::int AS cents, lines_snapshot->0->>'label' AS label
                  FROM public.gift_receipt_facts
                 WHERE tenant_id = $1 AND posted_gift_id = $2
                 ORDER BY facts_version DESC
                 LIMIT 1`,
-              [fx.A.tenant, giftA.postedId],
-            )
-          ).rows[0];
+                [fx.A.tenant, giftA.postedId],
+              )
+            ).rows,
+          )[0];
 
           expect(headA).toEqual({
             fact_reason: "worker_restricted",
@@ -2023,16 +2107,18 @@ describe.skipIf(!ADMIN_URL)(
             label: "Project",
           });
 
-          const headB = (
-            await db.query(
-              `SELECT fact_reason, total_amount_cents::int AS cents
+          const headB = readRows(
+            (
+              await db.query(
+                `SELECT fact_reason, total_amount_cents::int AS cents
                  FROM public.gift_receipt_facts
                 WHERE tenant_id = $1 AND posted_gift_id = $2
                 ORDER BY facts_version DESC
                 LIMIT 1`,
-              [fx.B.tenant, giftB.postedId],
-            )
-          ).rows[0];
+                [fx.B.tenant, giftB.postedId],
+              )
+            ).rows,
+          )[0];
 
           expect(headB).toEqual({ fact_reason: "refund", cents: 3500 });
         } finally {
@@ -2051,9 +2137,9 @@ describe.skipIf(!ADMIN_URL)(
       "keeps a Party publication edit racing the label worker succeeding and completes the reopened row without overwriting its successor (%s)",
       async (scenario) => {
         const fx = await seedTwoTenants(db);
-        const s1 = new pg.Client({ connectionString: ADMIN_URL });
-        const s2 = new pg.Client({ connectionString: ADMIN_URL });
-        const s3 = new pg.Client({ connectionString: ADMIN_URL });
+        const s1 = new Client({ connectionString: ADMIN_URL });
+        const s2 = new Client({ connectionString: ADMIN_URL });
+        const s3 = new Client({ connectionString: ADMIN_URL });
 
         try {
           await Promise.all([s1.connect(), s2.connect(), s3.connect()]);
@@ -2100,7 +2186,7 @@ describe.skipIf(!ADMIN_URL)(
             successor_facts_id: null,
             completed_at: null,
           });
-          const q1Id = initialQueue[0]!.id as string;
+          const q1Id = readRowId(initialQueue[0]);
 
           const client2Pid = await pidOf(s2);
           await s1.query("BEGIN");
@@ -2111,24 +2197,25 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT private.process_receipt_reissues(25)",
           );
 
-          expect(workerPass.ok, workerPass.message).toBe(true);
+          expect(
+            workerPass.ok,
+            workerPass.ok ? undefined : workerPass.message,
+          ).toBe(true);
 
-          const heldRow = (
-            await s1.query(
-              `SELECT id, successor_facts_id, completed_at
+          const heldRow = readRow(
+            (
+              await s1.query(
+                `SELECT id, successor_facts_id, completed_at
                  FROM private.receipt_reissues
                 WHERE id = $1`,
-              [q1Id],
-            )
-          ).rows[0] as {
-            id: string;
-            successor_facts_id: string | null;
-            completed_at: Date | null;
-          };
+                [q1Id],
+              )
+            ).rows[0],
+          );
 
           expect(heldRow.successor_facts_id).toBeTruthy();
           expect(heldRow.completed_at).toBeTruthy();
-          const v2Id = heldRow.successor_facts_id!;
+          const v2Id = readText(heldRow.successor_facts_id);
 
           await s2.query("BEGIN");
           await s2.query("SET LOCAL lock_timeout = '5s'");
@@ -2172,22 +2259,30 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           await s3.query(otherGiftRes.ok ? "COMMIT" : "ROLLBACK");
-          expect(otherGiftRes.ok, otherGiftRes.message).toBe(true);
+          expect(
+            otherGiftRes.ok,
+            otherGiftRes.ok ? undefined : otherGiftRes.message,
+          ).toBe(true);
 
           await s1.query("COMMIT");
 
           const publicationResult = await publicationPending;
           await s2.query(publicationResult.ok ? "COMMIT" : "ROLLBACK");
-          expect(publicationResult.ok, publicationResult.message).toBe(true);
+          expect(
+            publicationResult.ok,
+            publicationResult.ok ? undefined : publicationResult.message,
+          ).toBe(true);
 
-          const reopenedRow = (
-            await db.query(
-              `SELECT id, previous_facts_id, successor_facts_id, completed_at
+          const reopenedRow = readRows(
+            (
+              await db.query(
+                `SELECT id, previous_facts_id, successor_facts_id, completed_at
                  FROM private.receipt_reissues
                 WHERE id = $1`,
-              [q1Id],
-            )
-          ).rows[0];
+                [q1Id],
+              )
+            ).rows,
+          )[0];
 
           expect(reopenedRow).toEqual({
             id: q1Id,
@@ -2203,47 +2298,50 @@ describe.skipIf(!ADMIN_URL)(
             );
           }
 
-          const headNeedsReissue = (
-            await db.query(
-              `SELECT private.receipt_facts_need_reissue(f) AS needs
+          const headNeedsReissue = readBoolean(
+            readRow(
+              (
+                await db.query(
+                  `SELECT private.receipt_facts_need_reissue(f) AS needs
                  FROM public.gift_receipt_facts f
                 WHERE f.id = $1`,
-              [v2Id],
-            )
-          ).rows[0].needs as boolean;
+                  [v2Id],
+                )
+              ).rows[0],
+            ).needs,
+          );
 
           expect(headNeedsReissue).toBe(scenario === "head_needs_reissue");
 
           await db.query("SELECT private.process_receipt_reissues(25)");
 
-          const afterPassRow = (
-            await db.query(
-              `SELECT id, previous_facts_id, successor_facts_id, completed_at
+          const afterPassRow = readRow(
+            (
+              await db.query(
+                `SELECT id, previous_facts_id, successor_facts_id, completed_at
                  FROM private.receipt_reissues
                 WHERE id = $1`,
-              [q1Id],
-            )
-          ).rows[0] as {
-            id: string;
-            previous_facts_id: string;
-            successor_facts_id: string;
-            completed_at: Date | null;
-          };
+                [q1Id],
+              )
+            ).rows[0],
+          );
 
           expect(afterPassRow.previous_facts_id).toBe(giftA.firstFactId);
           expect(afterPassRow.successor_facts_id).toBe(v2Id);
           expect(afterPassRow.completed_at).toBeTruthy();
 
-          const headAfterFirstPass = (
-            await db.query(
-              `SELECT id, facts_version::int AS version
+          const headAfterFirstPass = readRows(
+            (
+              await db.query(
+                `SELECT id, facts_version::int AS version
                  FROM public.gift_receipt_facts
                 WHERE tenant_id = $1 AND posted_gift_id = $2
                 ORDER BY facts_version DESC
                 LIMIT 1`,
-              [fx.A.tenant, giftA.postedId],
-            )
-          ).rows[0];
+                [fx.A.tenant, giftA.postedId],
+              )
+            ).rows,
+          )[0];
 
           expect(headAfterFirstPass).toEqual({ id: v2Id, version: 2 });
 
@@ -2256,7 +2354,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-          if (scenario === "head_needs_reissue") {
+          const reissueHead = async () => {
             expect(headQueueRows).toHaveLength(1);
             expect(headQueueRows[0]).toMatchObject({
               previous_facts_id: v2Id,
@@ -2266,34 +2364,48 @@ describe.skipIf(!ADMIN_URL)(
 
             await db.query("SELECT private.process_receipt_reissues(25)");
 
-            const finalHead = (
-              await db.query(
-                `SELECT facts_version::int AS version, fact_reason, lines_snapshot->0->>'label' AS label
+            const finalHead = readRows(
+              (
+                await db.query(
+                  `SELECT facts_version::int AS version, fact_reason, lines_snapshot->0->>'label' AS label
                    FROM public.gift_receipt_facts
                   WHERE tenant_id = $1 AND posted_gift_id = $2
                   ORDER BY facts_version DESC
                   LIMIT 1`,
-                [fx.A.tenant, giftA.postedId],
-              )
-            ).rows[0];
+                  [fx.A.tenant, giftA.postedId],
+                )
+              ).rows,
+            )[0];
 
             expect(finalHead).toEqual({
               version: 3,
               fact_reason: "worker_restricted",
               label: "Project",
             });
-          } else {
+          };
+
+          const verifyUnchangedHead = () => {
             expect(headQueueRows).toHaveLength(0);
+          };
+
+          if (scenario === "head_needs_reissue") {
+            await reissueHead();
+          } else {
+            verifyUnchangedHead();
           }
 
-          const openRows = (
-            await db.query(
-              `SELECT count(*)::int AS n
+          const openRows = readInteger(
+            readRow(
+              (
+                await db.query(
+                  `SELECT count(*)::int AS n
                  FROM private.receipt_reissues
                 WHERE tenant_id = $1 AND posted_gift_id = $2 AND completed_at IS NULL`,
-              [fx.A.tenant, giftA.postedId],
-            )
-          ).rows[0].n as number;
+                  [fx.A.tenant, giftA.postedId],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(openRows).toBe(0);
         } finally {
@@ -2329,17 +2441,19 @@ describe.skipIf(!ADMIN_URL)(
           [orgA.partyId],
         );
 
-        const bMoneyRow = (
-          await db.query(
-            `INSERT INTO private.receipt_reissues (
+        const bMoneyRow = readRow(
+          (
+            await db.query(
+              `INSERT INTO private.receipt_reissues (
                tenant_id, posted_gift_id, previous_facts_id, successor_facts_id,
                completed_at, mail_reason, mail_disposition
              )
              VALUES ($1, $2, NULL, $3, clock_timestamp(), 'money', 'held')
              RETURNING id, mail_disposition, requested_at, completed_at, primary_delivery_id`,
-            [fx.B.tenant, giftB.postedId, giftB.firstFactId],
-          )
-        ).rows[0];
+              [fx.B.tenant, giftB.postedId, giftB.firstFactId],
+            )
+          ).rows[0],
+        );
 
         for (const grantee of [
           "anon",
@@ -2386,12 +2500,16 @@ describe.skipIf(!ADMIN_URL)(
             "private.queue_financial_receipt_reissue()",
             "private.reissue_delivery_disposition(uuid,uuid,uuid)",
           ]) {
-            const allowed = (
-              await db.query(
-                "SELECT has_function_privilege($1, $2::regprocedure, 'EXECUTE') AS allowed",
-                [grantee, fnSig],
-              )
-            ).rows[0].allowed as boolean;
+            const allowed = readBoolean(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT has_function_privilege($1, $2::regprocedure, 'EXECUTE') AS allowed",
+                    [grantee, fnSig],
+                  )
+                ).rows[0],
+              ).allowed,
+            );
 
             expect(allowed, `${grantee} -> ${fnSig}`).toBe(false);
           }
@@ -2399,14 +2517,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("SELECT private.process_receipt_reissues(25)");
 
-        const safeA = (
-          await db.query(
-            `SELECT id FROM public.gift_receipt_facts
+        const safeA = readRowId(
+          (
+            await db.query(
+              `SELECT id FROM public.gift_receipt_facts
               WHERE tenant_id = $1 AND posted_gift_id = $2
               ORDER BY facts_version DESC LIMIT 1`,
-            [fx.A.tenant, giftA.postedId],
-          )
-        ).rows[0].id as string;
+              [fx.A.tenant, giftA.postedId],
+            )
+          ).rows[0],
+        );
 
         await markFileReady(db, safeA);
 
@@ -2432,9 +2552,12 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(crossTenantOpen).toMatchObject({ ok: false, code: "40001" });
 
-        const dueA = (
-          await db.query("SELECT private.due_receipt_reissues(200) AS due")
-        ).rows[0].due as { tenant_id: string; facts_id: string }[];
+        const dueA = readDueReceipts(
+          readRow(
+            (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
+              .rows[0],
+          ).due,
+        );
 
         expect(dueA).toContainEqual(
           expect.objectContaining({ tenant_id: fx.A.tenant, facts_id: safeA }),
@@ -2454,14 +2577,16 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(openedA.ok, openedA.message).toBe(true);
 
-        const bAfter = (
-          await db.query(
-            `SELECT id, mail_disposition, requested_at, completed_at, primary_delivery_id
+        const bAfter = readRows(
+          (
+            await db.query(
+              `SELECT id, mail_disposition, requested_at, completed_at, primary_delivery_id
                FROM private.receipt_reissues
               WHERE id = $1`,
-            [bMoneyRow.id],
-          )
-        ).rows[0];
+              [bMoneyRow.id],
+            )
+          ).rows,
+        )[0];
 
         expect(bAfter).toEqual(bMoneyRow);
       }));
@@ -2486,7 +2611,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(firstUpsert.ok, firstUpsert.message).toBe(true);
         expect(firstUpsert.rows[0]).toMatchObject({ mail_reason: "label" });
-        const rowId = firstUpsert.rows[0]!.id as string;
+        const rowId = readRowId(firstUpsert.rows[0]);
 
         await db.query(
           "UPDATE private.receipt_reissues SET completed_at = clock_timestamp() WHERE previous_facts_id = $1",
@@ -2604,19 +2729,29 @@ describe.skipIf(!ADMIN_URL)(
 
           await db.query("SELECT private.process_receipt_reissues(25)");
 
-          const succId = (
-            await db.query(
-              "SELECT successor_facts_id FROM private.receipt_reissues WHERE id = $1",
-              [rowId],
-            )
-          ).rows[0].successor_facts_id as string;
+          const succId = readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT successor_facts_id FROM private.receipt_reissues WHERE id = $1",
+                  [rowId],
+                )
+              ).rows[0],
+            ).successor_facts_id,
+          );
 
           expect(succId).toBeTruthy();
           await markFileReady(db, succId);
 
-          const due = (
-            await db.query("SELECT private.due_receipt_reissues(200) AS due")
-          ).rows[0].due as { facts_id: string }[];
+          const due = readDueReceipts(
+            readRow(
+              (
+                await db.query(
+                  "SELECT private.due_receipt_reissues(200) AS due",
+                )
+              ).rows[0],
+            ).due,
+          );
 
           expect(due).toContainEqual(
             expect.objectContaining({ facts_id: succId }),

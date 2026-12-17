@@ -13,6 +13,18 @@ import { pathToFileURL } from "node:url";
 
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+function compareRuleIds(a: string | null, b: string | null) {
+  const left = String(a);
+  const right = String(b);
+
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
+}
 
 const root = process.cwd();
 const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
@@ -60,7 +72,11 @@ function contractProbe(allow: string[], source: string, fixture?: string) {
 
     return {
       stderr: result.stderr,
-      messages: JSON.parse(result.stdout) as ESLint.LintResult["messages"],
+      messages: z
+        .array(
+          z.looseObject({ ruleId: z.string().nullable(), message: z.string() }),
+        )
+        .parse(JSON.parse(result.stdout)),
     };
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -159,13 +175,15 @@ describe("design-system icon and authored-content boundaries", () => {
       const messages = await lint(`import { Search } from "${specifier}";
         export const Probe = () => <Search className="text-red-500 size-[13px] hovr:flex" style={{ opacity: 0.5 }} />;`);
 
-      expect(messages.map((message) => message.ruleId).sort()).toEqual(
+      expect(
+        messages.map((message) => message.ruleId).sort(compareRuleIds),
+      ).toEqual(
         [
           "shadcn/no-raw-colors",
           "shadcn/no-arbitrary-values",
           "shadcn/no-inline-styles",
           "shadcn/no-unknown-classes",
-        ].sort(),
+        ].sort(compareRuleIds),
       );
     },
   );

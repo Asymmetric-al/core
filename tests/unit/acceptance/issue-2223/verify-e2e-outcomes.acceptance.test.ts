@@ -7,10 +7,10 @@
  */
 import path from "node:path";
 
-import { describe, expect } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
-  itPosix as it,
   json,
   PASSING,
   report,
@@ -25,27 +25,29 @@ import {
 } from "./harness";
 import type { Run, Step } from "./harness";
 
-type Entry = {
-  test: string;
-  message: string;
-  file: string;
-  line: number;
-  tracePath?: string;
-  videoPath?: string;
-};
+const windows = process.platform === "win32";
 
-type Summary = {
-  ok: boolean;
-  failed: Entry[];
-  artifacts: { reportPath: string; traces?: string[]; videos?: string[] };
-};
+const summarySchema = z.looseObject({
+  ok: z.boolean(),
+  failed: z.array(z.looseObject({ test: z.string(), message: z.string() })),
+  artifacts: z.looseObject({}),
+});
+
+function assertSummary(
+  value: unknown,
+): asserts value is z.infer<typeof summarySchema> {
+  summarySchema.parse(value);
+}
 
 /** Criterion 5: stdout is exactly one JSON line with keys ok/failed/artifacts. */
-function summary(r: Run): Summary {
+function summary(r: Run) {
   const lines = r.stdout.split("\n");
   expect(lines, r.stdout + r.stderr).toHaveLength(2);
   expect(lines[1]).toBe("");
-  const s = JSON.parse(lines[0]!) as Summary;
+  const line = lines[0];
+  assert.isDefined(line);
+  const s: unknown = JSON.parse(line);
+  assertSummary(s);
   expect(Object.keys(s).sort()).toEqual(["artifacts", "failed", "ok"]);
   expect(r.stderr, "child stdout goes to stderr").toContain(
     "FAKE-PLAYWRIGHT-STDOUT",
@@ -67,20 +69,22 @@ function expectPass(r: Run) {
   return s;
 }
 
-function expectFail(r: Run, test: string, message: string, exit = 1) {
+function expectFail(r: Run, testName: string, message: string, exit = 1) {
   const s = summary(r);
   expect([r.status, s.ok], r.stdout).toEqual([exit, false]);
 
   const hit = s.failed.find(
-    (f) => f.test === test && f.message.startsWith(message),
+    (f) => f.test === testName && f.message.startsWith(message),
   );
 
   expect(
     hit,
-    `${test} / ${message} in ${JSON.stringify(s.failed)}`,
+    `${testName} / ${message} in ${JSON.stringify(s.failed)}`,
   ).toBeDefined();
 
-  return { s, hit: hit! };
+  assert.isDefined(hit);
+
+  return { s, hit };
 }
 
 const failedAttempt = (
@@ -117,7 +121,7 @@ const RUNNER_ERROR = () =>
   });
 
 describe("#2223 criterion 2: the reproduced false successes now fail; O1 control passes", () => {
-  it.each([
+  it.skipIf(windows).each([
     ["unexpected failed test", json(UNEXPECTED())],
     ["runner error", json(RUNNER_ERROR())],
     ["empty {} report", "{}"],
@@ -127,19 +131,22 @@ describe("#2223 criterion 2: the reproduced false successes now fail; O1 control
     expect([r.status, summary(r).ok]).toEqual([1, false]);
   });
 
-  it("O1 positive control: passing + skipped tests, exit 0 → ok:true, exit 0", () => {
-    const rep = report([
-      spec("passes", test("expected", [result("passed")])),
-      spec("skipped", test("skipped", [], "skipped")),
-    ]);
+  it.skipIf(windows)(
+    "O1 positive control: passing + skipped tests, exit 0 → ok:true, exit 0",
+    () => {
+      const rep = report([
+        spec("passes", test("expected", [result("passed")])),
+        spec("skipped", test("skipped", [], "skipped")),
+      ]);
 
-    const r = wrapper({ report: json(rep), exit: 0 });
-    expect(expectPass(r).artifacts).toEqual({ reportPath: reportPath(r) });
-  });
+      const r = wrapper({ report: json(rep), exit: 0 });
+      expect(expectPass(r).artifacts).toEqual({ reportPath: reportPath(r) });
+    },
+  );
 });
 
 describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
-  it.each(["failed", "timedOut", "interrupted"] as const)(
+  it.skipIf(windows).each(["failed", "timedOut", "interrupted"] as const)(
     "O2: unexpected with final attempt %s → entry from that attempt, with trace/video",
     (status) => {
       const rep = report([
@@ -165,19 +172,26 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
     },
   );
 
-  it("O3: a valid expected failure passes and is not listed", () => {
-    const t = test(
-      "expected",
-      [result("failed", { message: "known bug" })],
-      "failed",
-    );
+  it.skipIf(windows)(
+    "O3: a valid expected failure passes and is not listed",
+    () => {
+      const t = test(
+        "expected",
+        [result("failed", { message: "known bug" })],
+        "failed",
+      );
 
-    expectPass(wrapper({ report: json(report([spec("known", t)])), exit: 0 }));
-  });
+      expect.hasAssertions();
+      expectPass(
+        wrapper({ report: json(report([spec("known", t)])), exit: 0 }),
+      );
+    },
+  );
 
-  it.each([0, 1])(
+  it.skipIf(windows).each([0, 1])(
     "O4/O12: an unexpected pass fails (child exit %i)",
     (exit) => {
+      expect.hasAssertions();
       expectFail(
         wrapper({ report: json(UNEXPECTED_PASS()), exit }),
         titlePath("should fail"),
@@ -186,36 +200,46 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
     },
   );
 
-  it("O5a: flaky (failed, then passed on retry) passes with a stderr note", () => {
-    const t = test("flaky", [
-      failedAttempt("failed", 1),
-      result("passed", {}, 1),
-    ]);
+  it.skipIf(windows)(
+    "O5a: flaky (failed, then passed on retry) passes with a stderr note",
+    () => {
+      const t = test("flaky", [
+        failedAttempt("failed", 1),
+        result("passed", {}, 1),
+      ]);
 
-    const r = wrapper({ report: json(report([spec("flaky", t)])), exit: 0 });
-    expectPass(r);
-    expect(r.stderr).toContain("verify:e2e: 1 flaky test(s) passed on retry");
-  });
+      const r = wrapper({ report: json(report([spec("flaky", t)])), exit: 0 });
+      expectPass(r);
+      expect(r.stderr).toContain("verify:e2e: 1 flaky test(s) passed on retry");
+    },
+  );
 
-  it("O5b: retries exhausted → the LAST failing attempt's message and trace (OQ-6)", () => {
-    const t = test("unexpected", [
-      failedAttempt("timedOut", 1),
-      failedAttempt("failed", 2, 1),
-      failedAttempt("failed", 3, 2),
-    ]);
+  it.skipIf(windows)(
+    "O5b: retries exhausted → the LAST failing attempt's message and trace (OQ-6)",
+    () => {
+      const t = test("unexpected", [
+        failedAttempt("timedOut", 1),
+        failedAttempt("failed", 2, 1),
+        failedAttempt("failed", 3, 2),
+      ]);
 
-    const r = wrapper({ report: json(report([spec("retried", t)])), exit: 1 });
-    const { s, hit } = expectFail(r, titlePath("retried"), "boom 3");
-    expect([hit.tracePath, hit.videoPath]).toEqual([
-      "/t/trace-3.zip",
-      "/t/video-3.webm",
-    ]);
-    expect(
-      s.failed.filter((f) => f.test === titlePath("retried")),
-    ).toHaveLength(1);
-  });
+      const r = wrapper({
+        report: json(report([spec("retried", t)])),
+        exit: 1,
+      });
 
-  it.each([0, 1])(
+      const { s, hit } = expectFail(r, titlePath("retried"), "boom 3");
+      expect([hit.tracePath, hit.videoPath]).toEqual([
+        "/t/trace-3.zip",
+        "/t/video-3.webm",
+      ]);
+      expect(
+        s.failed.filter((f) => f.test === titlePath("retried")),
+      ).toHaveLength(1);
+    },
+  );
+
+  it.skipIf(windows).each([0, 1])(
     "O6/O12: one playwright-runner entry per runner error (child exit %i)",
     (exit) => {
       const errors = [
@@ -246,7 +270,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
   const READ =
     "Failed to read JSON report. Check stderr for Playwright output.";
 
-  it.each([
+  it.skipIf(windows).each([
     ["missing report, exit 1", { exit: 1 }, 1],
     ["missing report, exit 0", { exit: 0 }, 1],
     ["missing report, exit 3 (exitCode passthrough)", { exit: 3 }, 3],
@@ -266,7 +290,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
 
   const valid = PASSING();
 
-  it.each([
+  it.skipIf(windows).each([
     ["{}", {}],
     ["null", null],
     ["an array", []],
@@ -284,6 +308,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
   ])(
     "O8/O12: valid JSON with invalid shape (%s), child exit 0 → fail",
     (_l, rep) => {
+      expect.hasAssertions();
       expectFail(
         wrapper({ report: json(rep), exit: 0 }),
         "playwright-report",
@@ -292,7 +317,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
     },
   );
 
-  it.each([
+  it.skipIf(windows).each([
     [
       "no test cases",
       report([]),
@@ -316,7 +341,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
     expect(hit.message).toBe(message);
   });
 
-  it.each([
+  it.skipIf(windows).each([
     [
       "a non-skipped case with zero results",
       report([
@@ -338,6 +363,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       ),
     ],
   ])("O10/O12: incomplete run (%s), exit 0 → fail", (_l, rep) => {
+    expect.hasAssertions();
     expectFail(
       wrapper({ report: json(rep), exit: 0 }),
       "playwright-report",
@@ -345,7 +371,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
     );
   });
 
-  it.each([0, 1])(
+  it.skipIf(windows).each([0, 1])(
     "O6/O9/O10 overlap (child exit %i): every condition adds its own entries",
     (exit) => {
       const rep = report([spec("never ran", test("expected", []))], {
@@ -381,7 +407,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
     },
   );
 
-  it.each([1, 2])(
+  it.skipIf(windows).each([1, 2])(
     "O11: child exit %i with a clean passing report → playwright-process, exit 1",
     (code) => {
       const r = wrapper({ report: json(PASSING()), exit: code });
@@ -396,39 +422,56 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
     },
   );
 
-  it("O12: child exit 0 with an unexpected failure → fail (report wins)", () => {
-    expectFail(
-      wrapper({ report: json(UNEXPECTED()), exit: 0 }),
-      titlePath("fails"),
-      "boom 1",
-    );
-  });
+  it.skipIf(windows)(
+    "O12: child exit 0 with an unexpected failure → fail (report wins)",
+    () => {
+      expect.hasAssertions();
+      expectFail(
+        wrapper({ report: json(UNEXPECTED()), exit: 0 }),
+        titlePath("fails"),
+        "boom 1",
+      );
+    },
+  );
 
-  it("O12: child exit 0 with a runner error and no tests → fail", () => {
-    expectFail(
-      wrapper({ report: json(RUNNER_ERROR()), exit: 0 }),
-      "playwright-runner",
-      "globalSetup failed",
-    );
-  });
+  it.skipIf(windows)(
+    "O12: child exit 0 with a runner error and no tests → fail",
+    () => {
+      expect.hasAssertions();
+      expectFail(
+        wrapper({ report: json(RUNNER_ERROR()), exit: 0 }),
+        "playwright-runner",
+        "globalSetup failed",
+      );
+    },
+  );
 
-  it("O13: child killed by a signal after a clean report → O11 with code 1", () => {
-    const r = wrapper({ report: json(PASSING()), signal: "SIGTERM" });
-    expectFail(
-      r,
-      "playwright-process",
-      "Playwright exited with code 1 but the report lists no failures",
-    );
-  });
+  it.skipIf(windows)(
+    "O13: child killed by a signal after a clean report → O11 with code 1",
+    () => {
+      const r = wrapper({ report: json(PASSING()), signal: "SIGTERM" });
+      expect.hasAssertions();
+      expectFail(
+        r,
+        "playwright-process",
+        "Playwright exited with code 1 but the report lists no failures",
+      );
+    },
+  );
 
-  it("O13: child killed by a signal before writing a report → O7, exit 1", () => {
-    expectFail(wrapper({ signal: "SIGKILL" }), "playwright-report", READ);
-  });
+  it.skipIf(windows)(
+    "O13: child killed by a signal before writing a report → O7, exit 1",
+    () => {
+      expect.hasAssertions();
+      expectFail(wrapper({ signal: "SIGKILL" }), "playwright-report", READ);
+    },
+  );
 
-  it("O13: bun cannot be spawned → O7, exit 1, no hang", () => {
+  it.skipIf(windows)("O13: bun cannot be spawned → O7, exit 1, no hang", () => {
     const r = run(WRAPPER, {}, { bun: false });
     expect(r.status).toBe(1);
-    const s = JSON.parse(r.stdout) as Summary;
+    const s: unknown = JSON.parse(r.stdout);
+    assertSummary(s);
     expect([s.ok, s.failed[0]?.test, s.failed[0]?.message]).toEqual([
       false,
       "playwright-report",
@@ -438,7 +481,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
 });
 
 describe("#2223 criterion 4: a stale results.json is never read as this run's result", () => {
-  it.each([
+  it.skipIf(windows).each([
     ["default playwright-report/", "playwright-report", {}],
     [
       "PLAYWRIGHT_REPORT_DIR=custom-report (OQ-2)",
@@ -458,16 +501,19 @@ describe("#2223 criterion 4: a stale results.json is never read as this run's re
     expect(s.artifacts.reportPath).toBe(reportPath(r, dir));
   });
 
-  it("PLAYWRIGHT_REPORT_DIR: the report Playwright writes there is the one read", () => {
-    const r = wrapper(
-      { report: json(PASSING()), exit: 0 },
-      { PLAYWRIGHT_REPORT_DIR: "custom-report" },
-    );
+  it.skipIf(windows)(
+    "PLAYWRIGHT_REPORT_DIR: the report Playwright writes there is the one read",
+    () => {
+      const r = wrapper(
+        { report: json(PASSING()), exit: 0 },
+        { PLAYWRIGHT_REPORT_DIR: "custom-report" },
+      );
 
-    expect(expectPass(r).artifacts.reportPath).toBe(
-      reportPath(r, "custom-report"),
-    );
-  });
+      expect(expectPass(r).artifacts.reportPath).toBe(
+        reportPath(r, "custom-report"),
+      );
+    },
+  );
 });
 
 describe("#2223 criterion 5: CLI and project selection unchanged", () => {
@@ -478,7 +524,7 @@ describe("#2223 criterion 5: CLI and project selection unchanged", () => {
     "--project=chromium-admin",
   ];
 
-  it.each([
+  it.skipIf(windows).each([
     ["unset", {}, ["run", "test:e2e", ...FOUR]],
     [
       "VERIFY_E2E_PROJECTS=chromium",
@@ -496,7 +542,7 @@ describe("#2223 criterion 5: CLI and project selection unchanged", () => {
     expect(r.calls.e2e).toEqual([argv]);
   });
 
-  it.each(["relative", "symlink"] as const)(
+  it.skipIf(windows).each(["relative", "symlink"] as const)(
     "main runs when invoked by a %s path (realpath main guard)",
     (via) => {
       const r = run(WRAPPER, { e2e: [{ report: json(PASSING()) }] }, { via });

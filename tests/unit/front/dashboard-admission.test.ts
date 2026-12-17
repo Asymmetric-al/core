@@ -1,9 +1,23 @@
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
 import { randomBytes } from "node:crypto";
 
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   admitFromFront,
   FRONT_ORIGIN_HEADER,
@@ -25,14 +39,7 @@ const state = vi.hoisted(() => ({
   rows: [] as unknown[],
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Vary the signed-in member and assignment rows independently of the signed front stamp so dashboard admission tests can distinguish a bad stamp from an ineligible role.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -41,32 +48,6 @@ vi.mock("@supabase/ssr", () => ({
       }),
     },
     rpc: async () => ({ data: state.rows, error: null }),
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string) => {
-      if (fn !== "resolve_verified_host") {
-        throw new Error(fn);
-      }
-
-      return {
-        abortSignal: async () => ({
-          data: [
-            {
-              tenant_id: "00000000-0000-0000-0000-000000000001",
-              site_id: null,
-              generation: 1,
-              surfaces: ["website", "donor_account", "staff", "missionary"],
-              state: "active",
-              is_home: true,
-            },
-          ],
-          error: null,
-        }),
-      };
-    },
   }),
 }));
 
@@ -85,7 +66,39 @@ const MISSIONARY_HOST = "https://missionary-internal.asymmetric.al";
 let adminKey: string;
 let missionaryKey: string;
 
+const dashboardLookup = vi.fn(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = postgrestRequestUrl(input);
+
+    if (
+      init?.method !== "POST" ||
+      url.href !==
+        "https://example.supabase.co/rest/v1/rpc/resolve_verified_host"
+    ) {
+      throw new Error(`Unexpected dashboard read: ${url.pathname}`);
+    }
+
+    await parsePostgrestJsonBody(
+      init,
+      z.strictObject({ p_host: z.string().min(1) }),
+    );
+
+    return Response.json([
+      {
+        tenant_id: TA,
+        site_id: null,
+        generation: 1,
+        surfaces: ["website", "donor_account", "staff", "missionary"],
+        state: "active",
+        is_home: true,
+      },
+    ]);
+  },
+);
+
 beforeEach(() => {
+  stubSupabasePublicEnv();
+  vi.stubGlobal("fetch", dashboardLookup);
   resetFrontConfigLogForTests();
   adminKey = freshKey();
   missionaryKey = freshKey();
@@ -99,6 +112,15 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  const failure = dashboardLookup.mock.settledResults.find(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failure) {
+    throw new Error("Dashboard lookup failed", { cause: failure });
+  }
 });
 
 function adminRequest(
@@ -454,10 +476,10 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       label,
     ).toBe("one.asymmetric.al");
     const overridden = res.headers.get("x-middleware-override-headers");
-    expect(overridden, label).not.toBeNull();
-    expect(overridden!.split(","), label).toContain("host");
-    expect(overridden!.split(","), label).not.toContain(FRONT_STAMP_HEADER);
-    expect(overridden!.split(","), label).not.toContain(FRONT_ORIGIN_HEADER);
+    assert.isNotNull(overridden, label);
+    expect(overridden.split(","), label).toContain("host");
+    expect(overridden.split(","), label).not.toContain(FRONT_STAMP_HEADER);
+    expect(overridden.split(","), label).not.toContain(FRONT_ORIGIN_HEADER);
     expect(
       res.headers.get(`x-middleware-request-${FRONT_STAMP_HEADER}`),
       label,
@@ -580,7 +602,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
             "x-asym-front-custom": "forged",
             "x-vercel-protection-bypass": "health-bypass",
           },
-          ...(method === "POST" ? { body: "{}" } : {}),
+          body: method === "POST" ? "{}" : undefined,
         }),
       );
 
@@ -624,7 +646,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
           method,
           ...(method === "POST" || method === "PUT"
             ? { headers: { "content-type": "application/json" }, body: "{}" }
-            : {}),
+            : undefined),
         }),
       );
 
@@ -639,11 +661,11 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       "/api/cms/public/a/%2e%2e/b",
       "/api/cms/public/a%5cb",
     ]) {
-      const rawReq = {
-        method: "GET",
-        headers: new Headers(),
-        nextUrl: { pathname: unnormalized },
-      } as unknown as NextRequest;
+      const rawReq = adminRequest("/");
+      Object.defineProperty(rawReq.nextUrl, "pathname", {
+        value: unnormalized,
+        configurable: true,
+      });
 
       await expect(
         admitFromFront(rawReq, {
@@ -670,7 +692,6 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
             "x-asym-front-origin": "https://evil.example.test",
             "x-vercel-protection-bypass": "health-bypass",
           },
-          ...(method === "POST" ? { body: "{}" } : {}),
         }),
       );
 
@@ -698,7 +719,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
           method,
           ...(method === "POST"
             ? { headers: { "content-type": "application/json" }, body: "{}" }
-            : {}),
+            : undefined),
         }),
       );
 

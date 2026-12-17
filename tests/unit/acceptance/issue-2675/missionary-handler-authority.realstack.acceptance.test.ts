@@ -1,15 +1,25 @@
+import { z } from "zod";
+import { readRowId, readRows, readText } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import { exerciseMovedDonorPatch } from "../../../fixtures/missionary-task-patch";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
 describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());
@@ -35,7 +45,9 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
           await db.query("reset role");
           expect(result.rows).toHaveLength(1);
 
-          return result.rows[0];
+          return z
+            .looseObject({ title: z.string(), donor_id: z.string().nullable() })
+            .parse(result.rows[0]);
         },
       );
     },
@@ -76,8 +88,8 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
     ).toHaveLength(0);
     expect(result.rows).toHaveLength(guards.length);
 
-    for (const row of result.rows) {
-      expect(row.restricted, row.name).toBe(true);
+    for (const row of readRows(result.rows)) {
+      expect(row.restricted, readText(row.name)).toBe(true);
     }
   });
 
@@ -93,20 +105,24 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
       const scope = [user, tenant, assignment];
 
       const list = async (id: string | null = null) =>
-        (
-          await db.query(
-            "select id, title, donor_id from public.missionary_owned_tasks($1,$2,$3) where $4::uuid is null or id=$4",
-            [...scope, id],
-          )
-        ).rows;
+        readRows(
+          (
+            await db.query(
+              "select id, title, donor_id from public.missionary_owned_tasks($1,$2,$3) where $4::uuid is null or id=$4",
+              [...scope, id],
+            )
+          ).rows,
+        );
 
       const write = async (op: string, id: string | null, patch = {}) =>
-        (
-          await db.query(
-            "select id, title, donor_id from public.missionary_task_write($1,$2,$3,$4,$5,$6)",
-            [...scope, op, id, patch],
-          )
-        ).rows;
+        readRows(
+          (
+            await db.query(
+              "select id, title, donor_id from public.missionary_task_write($1,$2,$3,$4,$5,$6)",
+              [...scope, op, id, patch],
+            )
+          ).rows,
+        );
 
       await db.query("begin");
 
@@ -162,30 +178,32 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
 
         {
           const [created] = await write("create", null, { title: "General" });
+          const createdId = readRowId(created);
           expect(
             (
               await db.query(
                 "select status, priority, sort_key from public.missionary_tasks where id=$1",
-                [created.id],
+                [createdId],
               )
             ).rows,
           ).toEqual([{ status: "pending", priority: "medium", sort_key: 0 }]);
+          const taskId: unknown = expect.any(String);
           expect(created).toEqual({
-            id: expect.any(String),
+            id: taskId,
             title: "General",
             donor_id: null,
           });
           await expect(list()).resolves.toEqual(
             expect.arrayContaining([created, originalRow]),
           );
-          await expect(list(created.id)).resolves.toEqual([created]);
+          await expect(list(createdId)).resolves.toEqual([created]);
           await expect(
-            write("update", created.id, { title: "Edited" }),
+            write("update", createdId, { title: "Edited" }),
           ).resolves.toEqual([{ ...created, title: "Edited" }]);
-          await expect(write("delete", created.id)).resolves.toEqual([
+          await expect(write("delete", createdId)).resolves.toEqual([
             { ...created, title: "Edited" },
           ]);
-          await expect(list(created.id)).resolves.toEqual([]);
+          await expect(list(createdId)).resolves.toEqual([]);
           await expect(
             write("update", original, { donor_id: donor }),
           ).resolves.toEqual([{ ...originalRow, donor_id: donor }]);
@@ -341,15 +359,15 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
 
       await db.query(
         "update public.donors set missionary_id=$2,ministry_assignment_id=$3 where id=$1",
-        [first.donor, newOwner, newWorker.rows[0]!.id],
+        [first.donor, newOwner, readRowId(newWorker.rows[0])],
       );
       await db.query("set local role service_role");
-      const scope = [profile, first.tenant, first.assignment];
+      const firstScope = [profile, first.tenant, first.assignment];
       expect(
         (
           await db.query(
             "select id, donor_id from public.missionary_owned_tasks($1,$2,$3)",
-            scope,
+            firstScope,
           )
         ).rows,
       ).toEqual([{ id: first.task, donor_id: null }]);
@@ -357,7 +375,7 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         (
           await db.query(
             "select id from public.missionary_owned_tasks($1,$2,$3) where donor_id=$4",
-            [...scope, first.donor],
+            [...firstScope, first.donor],
           )
         ).rows,
       ).toEqual([]);
@@ -365,19 +383,21 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         (
           await db.query(
             "select id,donor_id from public.missionary_task_write($1,$2,$3,'update',$4,$5)",
-            [...scope, first.task, { title: "edited" }],
+            [...firstScope, first.task, { title: "edited" }],
           )
         ).rows,
       ).toEqual([{ id: first.task, donor_id: null }]);
       await db.query("rollback to savepoint move_donor");
 
       const activityIds = async () =>
-        (
-          await db.query(
-            "select id from public.donor_activities where donor_id = any($1::uuid[]) order by id",
-            [[first.donor, second.donor, otherDonor]],
-          )
-        ).rows;
+        readRows(
+          (
+            await db.query(
+              "select id from public.donor_activities where donor_id = any($1::uuid[]) order by id",
+              [[first.donor, second.donor, otherDonor]],
+            )
+          ).rows,
+        );
 
       const initialActivities = await activityIds();
       await expect(activity(first, second.donor)).resolves.toEqual([]);
@@ -488,21 +508,25 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
       });
 
       expect(created).toBeTruthy();
+      assert.isDefined(created);
       await expect(
-        task(first, "update", created!, { title: "updated" }),
+        task(first, "update", created, { title: "updated" }),
       ).resolves.toEqual([created]);
-      await expect(task(first, "delete", created!)).resolves.toEqual([created]);
+      await expect(task(first, "delete", created)).resolves.toEqual([created]);
       await expect(follow(first, "update", first.request)).resolves.toEqual([
         first.request,
       ]);
       await expect(edit(first)).resolves.toEqual([first.missionary]);
 
       const followerRow = async () =>
-        (
-          await db.query("select * from public.follower_requests where id=$1", [
-            first.request,
-          ])
-        ).rows;
+        readRows(
+          (
+            await db.query(
+              "select * from public.follower_requests where id=$1",
+              [first.request],
+            )
+          ).rows,
+        );
 
       const originalFollower = await followerRow();
       expect(originalFollower).toHaveLength(1);

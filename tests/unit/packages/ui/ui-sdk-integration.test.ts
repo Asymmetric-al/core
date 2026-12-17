@@ -3,7 +3,9 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import tailwindPostcss from "@tailwindcss/postcss";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { firstNonCommentLine } from "../../../../scripts/verify/shadcn-config-guardrails.mjs";
 
@@ -18,8 +20,19 @@ const uiRequire = createRequire(uiManifestPath);
 const dashboards = ["apps/admin", "apps/donor", "apps/missionary"] as const;
 const sdkPackages = ["@ui-sdk/core", "@ui-sdk/react"] as const;
 
+const dependencies = z.record(z.string(), z.string());
+
+const workspaceManifest = z.object({
+  dependencies: dependencies.optional(),
+  devDependencies: dependencies.optional(),
+  peerDependencies: dependencies.optional(),
+  optionalDependencies: dependencies.optional(),
+});
+
 const readJson = (file: string) =>
-  JSON.parse(readFileSync(path.join(repoRoot, file), "utf-8"));
+  z
+    .json()
+    .parse(JSON.parse(readFileSync(path.resolve(repoRoot, file), "utf-8")));
 
 // Tracked plus untracked, not ignored: a new file is checked before staging.
 const trackedFiles = (...pathspecs: string[]) =>
@@ -37,7 +50,7 @@ const trackedFiles = (...pathspecs: string[]) =>
     { cwd: repoRoot, encoding: "utf-8" },
   )
     .split("\0")
-    .filter((file) => file && existsSync(path.join(repoRoot, file)));
+    .filter((file) => file !== "" && existsSync(path.join(repoRoot, file)));
 
 const importsSdk = (source: string) =>
   /from\s+["']@ui-sdk\/|import\s*\(\s*["']@ui-sdk\/|require\(\s*["']@ui-sdk\//.test(
@@ -46,16 +59,19 @@ const importsSdk = (source: string) =>
 
 describe("UI SDK integration in @asym/ui", () => {
   it("is declared only by packages/ui, exactly pinned to one installed release", () => {
-    const manifest = readJson("packages/ui/package.json");
+    const manifest = workspaceManifest
+      .required({ dependencies: true, peerDependencies: true })
+      .parse(readJson("packages/ui/package.json"));
+
     const pins = sdkPackages.map((name) => manifest.dependencies[name]);
     expect(pins[0]).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/);
     expect(pins[1]).toBe(pins[0]);
 
     for (const name of sdkPackages) {
       expect(
-        JSON.parse(
-          readFileSync(uiRequire.resolve(`${name}/package.json`), "utf-8"),
-        ).version,
+        z
+          .object({ version: z.string() })
+          .parse(readJson(uiRequire.resolve(`${name}/package.json`))).version,
       ).toBe(pins[0]);
     }
 
@@ -65,15 +81,17 @@ describe("UI SDK integration in @asym/ui", () => {
       "packages/*/package.json",
       "tooling/*/package.json",
     ).filter((file) => {
-      const workspace = readJson(file);
+      const workspace = workspaceManifest.parse(readJson(file));
+
+      const fields: (keyof typeof workspace)[] = [
+        "dependencies",
+        "devDependencies",
+        "peerDependencies",
+        "optionalDependencies",
+      ];
 
       return sdkPackages.some((name) =>
-        [
-          "dependencies",
-          "devDependencies",
-          "peerDependencies",
-          "optionalDependencies",
-        ].some((field) => workspace[field]?.[name] !== undefined),
+        fields.some((field) => workspace[field]?.[name] !== undefined),
       );
     });
 
@@ -113,7 +131,7 @@ describe("UI SDK integration in @asym/ui", () => {
   });
 
   it("reaches every dashboard through the narrow @asym/ui primitive export", () => {
-    const wrapper = realpathSync(
+    const ratingWrapper = realpathSync(
       path.join(repoRoot, "packages/ui/components/primitives/rating.tsx"),
     );
 
@@ -127,7 +145,7 @@ describe("UI SDK integration in @asym/ui", () => {
           appRequire.resolve("@asym/ui/components/primitives/rating"),
         ),
         app,
-      ).toBe(wrapper);
+      ).toBe(ratingWrapper);
     }
 
     // Every SDK wrapper is a primitive with its own export, never re-exported
@@ -243,7 +261,11 @@ describe("UI SDK cascade layer", () => {
       "utf-8",
     );
 
-    expect(firstNonCommentLine(globals)).toBe("@layer ui-sdk;");
+    const firstLine = z
+      .function({ input: [z.string()], output: z.string() })
+      .parse(firstNonCommentLine);
+
+    expect(firstLine(globals)).toBe("@layer ui-sdk;");
 
     const statements = globals
       .replaceAll(/\/\*[\s\S]*?\*\//g, "")
@@ -263,7 +285,7 @@ describe("UI SDK cascade layer", () => {
       "utf-8",
     );
 
-    const names = (order.match(/@layer\s+([^;]+);/)?.[1] ?? "")
+    const names = (/@layer\s+([^;]+);/.exec(order)?.[1] ?? "")
       .split(",")
       .map((name) => name.trim());
 
@@ -277,24 +299,45 @@ describe("UI SDK cascade layer", () => {
 
   it("compiles to the lowest styled layer of the shared stylesheet", async () => {
     const rootRequire = createRequire(path.join(repoRoot, "package.json"));
-    const tailwindPostcss = rootRequire("@tailwindcss/postcss");
 
-    const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-      "postcss",
+    const loadPostcss = createRequire(
+      rootRequire.resolve("@tailwindcss/postcss"),
     );
+
+    const postcss = z
+      .function({ input: [z.array(z.unknown())] })
+      .parse(loadPostcss("postcss"));
 
     const stylesheet = path.join(repoRoot, "packages/ui/styles/globals.css");
 
-    const { css } = await postcss([
+    const processor = postcss([
       tailwindPostcss({ base: repoRoot, optimize: false }),
-    ]).process(readFileSync(stylesheet, "utf-8"), { from: stylesheet });
+    ]);
 
+    const { process: processCss } = z
+      .object({
+        process: z.function({
+          input: [z.string(), z.strictObject({ from: z.string() })],
+        }),
+      })
+      .parse(processor);
+
+    const result: unknown = await processCss.call(
+      processor,
+      readFileSync(stylesheet, "utf-8"),
+      { from: stylesheet },
+    );
+
+    const { css } = z.object({ css: z.string() }).parse(result);
     const declaredOrder: string[] = [];
 
-    for (const match of (css as string).matchAll(
+    for (const match of css.matchAll(
       /@layer\s+([\w-]+(?:\s*,\s*[\w-]+)*)\s*;/g,
     )) {
-      for (const name of match[1]!.split(",").map((part) => part.trim())) {
+      const layers = match[1];
+      assert.isDefined(layers);
+
+      for (const name of layers.split(",").map((part) => part.trim())) {
         if (!declaredOrder.includes(name)) {
           declaredOrder.push(name);
         }

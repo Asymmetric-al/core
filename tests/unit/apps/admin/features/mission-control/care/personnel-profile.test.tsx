@@ -1,4 +1,5 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
+import type { MemberCarePrivateNote } from "@asym/database/hooks";
 import {
   act,
   cleanup,
@@ -8,7 +9,7 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   PersonnelProfile,
   PersonnelProfileActions,
@@ -119,6 +120,13 @@ const entry = (
   isPrivate: false,
 });
 
+function privateNote(
+  id: string,
+  content: string,
+): ActivityLogEntry & MemberCarePrivateNote {
+  return { ...entry(id, "activity", content), isPrivate: true };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   pending.value = false;
@@ -146,7 +154,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([
+test.each([
   ["Care thread", "Care thread update"],
   ["Private notes", "Private care note"],
 ])(
@@ -166,7 +174,7 @@ it.each([
     rerender(
       <PersonnelProfile personnel={person} activities={[]} privateNotes={[]} />,
     );
-    expect((screen.getByLabelText(label) as HTMLTextAreaElement).readOnly).toBe(
+    expect(screen.getByLabelText<HTMLTextAreaElement>(label).readOnly).toBe(
       true,
     );
     pending.value = false;
@@ -184,30 +192,28 @@ it.each([
         content: "Please follow up next week.",
       }),
     );
-    expect((screen.getByLabelText(label) as HTMLTextAreaElement).value).toBe(
+    expect(screen.getByLabelText<HTMLTextAreaElement>(label).value).toBe(
       "Please follow up next week.",
     );
   },
 );
 
-it("locks the contact fields while a contact is being saved", () => {
+test("locks the contact fields while a contact is being saved", () => {
   const { rerender } = render(<PersonnelProfileActions personnel={person} />);
   fireEvent.click(screen.getByRole("button", { name: "Log contact" }));
   pending.value = true;
   rerender(<PersonnelProfileActions personnel={person} />);
   expect(
-    (screen.getByLabelText("Contact note") as HTMLTextAreaElement).disabled,
+    screen.getByLabelText<HTMLTextAreaElement>("Contact note").disabled,
   ).toBe(true);
   expect(
-    (
-      screen.getByRole("combobox", {
-        name: "Contact type",
-      }) as HTMLButtonElement
-    ).disabled,
+    screen.getByRole<HTMLButtonElement>("combobox", {
+      name: "Contact type",
+    }).disabled,
   ).toBe(true);
 });
 
-it.each([
+test.each([
   ["Care thread", "Care thread update", "Post update"],
   ["Private notes", "Private care note", "Save note"],
 ])(
@@ -222,14 +228,12 @@ it.each([
     });
     fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
     fireEvent.click(screen.getByRole("tab", { name: section }));
-    expect((screen.getByLabelText(label) as HTMLTextAreaElement).value).toBe(
+    expect(screen.getByLabelText<HTMLTextAreaElement>(label).value).toBe(
       "Keep this draft.",
     );
     fireEvent.click(screen.getByRole("button", { name: action }));
     await waitFor(() =>
-      expect((screen.getByLabelText(label) as HTMLTextAreaElement).value).toBe(
-        "",
-      ),
+      expect(screen.getByLabelText<HTMLTextAreaElement>(label).value).toBe(""),
     );
     expect(post).toHaveBeenCalledWith({
       personnelId: person.id,
@@ -238,7 +242,7 @@ it.each([
   },
 );
 
-it("opens a contact form instead of fabricating a check-in; retains notes after failure", async () => {
+test("opens a contact form instead of fabricating a check-in; retains notes after failure", async () => {
   log.mockRejectedValueOnce(new Error("Offline"));
   render(<PersonnelProfileActions personnel={person} />);
   fireEvent.click(screen.getByRole("button", { name: "Log contact" }));
@@ -252,7 +256,7 @@ it("opens a contact form instead of fabricating a check-in; retains notes after 
     expect(screen.getByRole("alert").textContent).toContain("could not"),
   );
   expect(
-    (screen.getByLabelText("Contact note") as HTMLTextAreaElement).value,
+    screen.getByLabelText<HTMLTextAreaElement>("Contact note").value,
   ).toContain("We spoke about rest.");
   expect(log).toHaveBeenCalledWith({
     personnelId: "member",
@@ -261,7 +265,7 @@ it("opens a contact form instead of fabricating a check-in; retains notes after 
   });
 });
 
-it("shows unassessed signals without meters and keeps plain contact text literal", () => {
+test("shows unassessed signals without meters and keeps plain contact text literal", () => {
   const json = JSON.stringify({
     type: "doc",
     content: [
@@ -290,7 +294,7 @@ it("shows unassessed signals without meters and keeps plain contact text literal
   expect(screen.getByText(/<not markup>/)).toBeTruthy();
 });
 
-it("reads legacy HTML activity as plain text without rendering stored markup", () => {
+test("reads legacy HTML activity as plain text without rendering stored markup", () => {
   const { container } = render(
     <PersonnelProfile
       personnel={person}
@@ -318,7 +322,7 @@ it("reads legacy HTML activity as plain text without rendering stored markup", (
   ).toBeTruthy();
 });
 
-it("shows only thread posts oldest first and rejects empty editor documents", () => {
+test("shows only thread posts oldest first and rejects empty editor documents", () => {
   render(
     <PersonnelProfile
       personnel={person}
@@ -333,19 +337,19 @@ it("shows only thread posts oldest first and rejects empty editor documents", ()
   fireEvent.click(screen.getByRole("tab", { name: "Care thread" }));
   const panel = screen.getByRole("region", { name: "Care thread" });
   expect(within(panel).queryByText("Contact only")).toBeNull();
-  expect(panel.textContent!.indexOf("Old post")).toBeLessThan(
-    panel.textContent!.indexOf("New post"),
+  expect(panel.textContent.indexOf("Old post")).toBeLessThan(
+    panel.textContent.indexOf("New post"),
   );
   fireEvent.change(screen.getByLabelText("Care thread update"), {
     target: { value: '{"type":"doc","content":[{"type":"paragraph"}]}' },
   });
   expect(
-    (screen.getByRole("button", { name: "Post update" }) as HTMLButtonElement)
+    screen.getByRole<HTMLButtonElement>("button", { name: "Post update" })
       .disabled,
   ).toBe(true);
 });
 
-it("keeps thread posts and private notes in compact type at every width", () => {
+test("keeps thread posts and private notes in compact type at every width", () => {
   const json = JSON.stringify({
     type: "doc",
     content: [
@@ -357,7 +361,7 @@ it("keeps thread posts and private notes in compact type at every width", () => 
     <PersonnelProfile
       personnel={person}
       activities={[entry("post", "thread", json)]}
-      privateNotes={[{ ...entry("note", "activity", json), isPrivate: true }]}
+      privateNotes={[privateNote("note", json)]}
     />,
   );
   fireEvent.click(screen.getByRole("tab", { name: "Care thread" }));
@@ -370,7 +374,7 @@ it("keeps thread posts and private notes in compact type at every width", () => 
   }
 });
 
-it("selects and clears a goal target date with the shared calendar", async () => {
+test("selects and clears a goal target date with the shared calendar", async () => {
   render(
     <PersonnelProfile personnel={person} activities={[]} privateNotes={[]} />,
   );
@@ -389,7 +393,8 @@ it("selects and clears a goal target date with the shared calendar", async () =>
     );
 
   expect(day).toBeTruthy();
-  fireEvent.click(day!);
+  assert.isDefined(day);
+  fireEvent.click(day);
   expect(
     screen.getByLabelText("Target date (optional)").textContent,
   ).not.toContain("Select date");
@@ -404,14 +409,16 @@ it("selects and clears a goal target date with the shared calendar", async () =>
   );
   fireEvent.click(screen.getByLabelText("Target date (optional)"));
   const reopened = await screen.findByRole("dialog", { name: "Target date" });
-  fireEvent.click(
-    within(reopened)
-      .getAllByRole("button")
-      .find(
-        (button) =>
-          button.textContent === "15" && !button.hasAttribute("data-outside"),
-      )!,
-  );
+
+  const reopenedDay = within(reopened)
+    .getAllByRole("button")
+    .find(
+      (button) =>
+        button.textContent === "15" && !button.hasAttribute("data-outside"),
+    );
+
+  assert.isDefined(reopenedDay);
+  fireEvent.click(reopenedDay);
   fireEvent.click(screen.getByRole("button", { name: "Add goal" }));
   const now = new Date();
   await waitFor(() =>
@@ -427,7 +434,7 @@ it("selects and clears a goal target date with the shared calendar", async () =>
   );
 });
 
-it("uses real goal IDs and updates the selected saved cadence", async () => {
+test("uses real goal IDs and updates the selected saved cadence", async () => {
   render(
     <PersonnelProfile
       personnel={person}
@@ -482,9 +489,9 @@ it("uses real goal IDs and updates the selected saved cadence", async () => {
       expect.objectContaining({ id: "goal-2", status: "active" }),
     ),
   );
-  expect(
-    (screen.getByLabelText("Every (days)") as HTMLInputElement).value,
-  ).toBe("14");
+  expect(screen.getByLabelText<HTMLInputElement>("Every (days)").value).toBe(
+    "14",
+  );
   fireEvent.change(screen.getByLabelText("Every (days)"), {
     target: { value: "21" },
   });
@@ -497,7 +504,7 @@ it("uses real goal IDs and updates the selected saved cadence", async () => {
   expect(screen.getByLabelText("Target date (optional)")).toBeTruthy();
 });
 
-it("names each goal button after its goal and keeps the pressed one focusable while saving", () => {
+test("names each goal button after its goal and keeps the pressed one focusable while saving", () => {
   const goals = [
     {
       id: "goal-1",
@@ -546,7 +553,7 @@ it("names each goal button after its goal and keeps the pressed one focusable wh
   expect(document.activeElement).toBe(markDone);
 });
 
-it("keeps focus on a completed goal's button when the list moves it to the end", async () => {
+test("keeps focus on a completed goal's button when the list moves it to the end", async () => {
   const careGoal = (title: string, status: "active" | "completed") => ({
     id: `goal-${title}`,
     personnelId: "member",
@@ -568,9 +575,13 @@ it("keeps focus on a completed goal's button when the list moves it to the end",
   act(() => markDone.focus());
   fireEvent.click(markDone);
   const moves: number[] = [];
+  const list = markDone.closest("ul");
+  assert.isNotNull(list);
   new MutationObserver((records) =>
-    records.forEach((record) => moves.push(record.removedNodes.length)),
-  ).observe(markDone.closest("ul")!, { childList: true });
+    records.forEach((record) => {
+      moves.push(record.removedNodes.length);
+    }),
+  ).observe(list, { childList: true });
   view.rerender(
     <PersonnelProfile
       personnel={person}
@@ -588,12 +599,12 @@ it("keeps focus on a completed goal's button when the list moves it to the end",
   expect(document.activeElement).toBe(reopen);
 });
 
-it("says what is wrong with the contact interval and lets Add schedule show it", async () => {
+test("says what is wrong with the contact interval and lets Add schedule show it", async () => {
   render(
     <PersonnelProfile personnel={person} activities={[]} privateNotes={[]} />,
   );
   fireEvent.click(screen.getByRole("tab", { name: "Care plan" }));
-  const days = screen.getByLabelText("Every (days)") as HTMLInputElement;
+  const days = screen.getByLabelText<HTMLInputElement>("Every (days)");
   const add = screen.getByRole("button", { name: "Add schedule" });
   const message = "Enter a whole number of days, 1 or more.";
 
@@ -621,7 +632,7 @@ it("says what is wrong with the contact interval and lets Add schedule show it",
   );
 });
 
-it("shows the contact interval error once the field is left invalid", () => {
+test("shows the contact interval error once the field is left invalid", () => {
   render(
     <PersonnelProfile personnel={person} activities={[]} privateNotes={[]} />,
   );
@@ -635,24 +646,17 @@ it("shows the contact interval error once the field is left invalid", () => {
   expect(days.getAttribute("aria-invalid")).toBe("true");
 });
 
-it("reads legacy private-note HTML without changing literal angle brackets", () => {
+test("reads legacy private-note HTML without changing literal angle brackets", () => {
   render(
     <PersonnelProfile
       personnel={person}
       activities={[]}
       privateNotes={[
-        {
-          ...entry(
-            "html",
-            "activity",
-            "<p>A &amp; B</p><p>Second paragraph</p><script>bad()</script>",
-          ),
-          isPrivate: true,
-        },
-        {
-          ...entry("literal", "activity", "Keep <person> and 2 < 3"),
-          isPrivate: true,
-        },
+        privateNote(
+          "html",
+          "<p>A &amp; B</p><p>Second paragraph</p><script>bad()</script>",
+        ),
+        privateNote("literal", "Keep <person> and 2 < 3"),
       ]}
     />,
   );
@@ -662,7 +666,7 @@ it("reads legacy private-note HTML without changing literal angle brackets", () 
   expect(screen.queryByText(/bad\(\)/)).toBeNull();
 });
 
-it("preserves literal <img> text in saved care activities and detects HTML entity-encoded custody src attributes", () => {
+test("preserves literal <img> text in saved care activities and detects HTML entity-encoded custody src attributes", () => {
   const custodyId = "33333333-3333-4333-8333-333333333333";
   const literalImgText = "Explained <img> tags & Outlook rendering";
   const encodedCustodyHtml = `<p>Encoded</p><img alt="encoded-photo" src="/api/media/${custodyId}?variant&#61;w320"/>`;
@@ -684,7 +688,7 @@ it("preserves literal <img> text in saved care activities and detects HTML entit
   expect(viewer.getAttribute("data-image-policy")).toBe("care");
 });
 
-it("renders imported custody HTML images through RichTextViewer across care thread, care activities, and private notes", () => {
+test("renders imported custody HTML images through RichTextViewer across care thread, care activities, and private notes", () => {
   const custodyId = "33333333-3333-4333-8333-333333333333";
   const threadHtml = `<p>Thread note</p><img alt="thread-photo" src="/api/media/${custodyId}"/>`;
   const activityHtml = `<p>Visit photo</p><img alt="visit-photo" src="/api/media/${custodyId}?variant="/>`;
@@ -696,12 +700,7 @@ it("renders imported custody HTML images through RichTextViewer across care thre
         entry("thread-html", "thread", threadHtml),
         entry("activity-html", "activity", activityHtml),
       ]}
-      privateNotes={[
-        {
-          ...entry("private-html", "activity", privateHtml),
-          isPrivate: true,
-        },
-      ]}
+      privateNotes={[privateNote("private-html", privateHtml)]}
     />,
   );
   const overviewPanel = screen.getByRole("region", { name: "Recent activity" });

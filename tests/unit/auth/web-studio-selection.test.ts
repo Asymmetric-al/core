@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   WEB_STUDIO_TENANT_COOKIE,
@@ -71,6 +71,7 @@ describe("the signed cookie", () => {
     );
 
     const [version, , assignment, signature] = value.split(".");
+    assert.isDefined(assignment);
     const retargeted = [version, TB, assignment, signature].join(".");
     const flipped = value.slice(0, -2) + (value.endsWith("A") ? "BB" : "AA");
 
@@ -81,7 +82,7 @@ describe("the signed cookie", () => {
       `v2.${TA}.${assignment}.${signature}`,
       `${value}.extra`,
       "not-a-cookie",
-      `v1.${TA}.${assignment!.toUpperCase()}.${signature}`,
+      `v1.${TA}.${assignment.toUpperCase()}.${signature}`,
     ]) {
       await expect(readWebStudioCookie(forged, SECRET)).resolves.toEqual({
         kind: "unusable",

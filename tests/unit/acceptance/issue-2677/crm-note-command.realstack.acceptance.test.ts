@@ -1,8 +1,13 @@
+import { z } from "zod";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import type { Outcome } from "../issue-2675/harness";
+import type { Tables } from "@asym/database/types";
+import { readMembershipIds } from "../issue-2676/membership-ids";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
@@ -11,6 +16,7 @@ import {
   describe,
   expect,
   it,
+  test,
 } from "vitest";
 
 import {
@@ -27,6 +33,20 @@ import {
   evaluateTenantRlsCatalog,
   queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+  readRequiredRow,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
+
+function errorCode(error: unknown) {
+  return isRecord(error) ? readText(error.code ?? "?") : "?";
+}
 
 const ARGS = "uuid,uuid,text,text,text,text,text,text,uuid";
 const COMMAND = `tenant_guard.create_crm_note(${ARGS})`;
@@ -43,13 +63,13 @@ type Note = {
   tenant?: string;
 };
 
-const list = (path: string) => JSON.parse(readFileSync(path, "utf-8"));
+const list = (path: string) => readRow(JSON.parse(readFileSync(path, "utf-8")));
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
-it("documents the server-minted key as this release's exception", () => {
+test("documents the server-minted key as this release's exception", () => {
   const doc = readFileSync("docs/security/tenant-guard.md", "utf-8").replaceAll(
     /\s+/g,
     " ",
@@ -76,8 +96,8 @@ const SUITE_TITLE =
   "the CRM note command (D-18: AL-2676: human commands require x-asym-tenant)";
 
 describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
-  let db: pg.Client;
-  let id: Record<string, string>;
+  let db: Client;
+  let id: ReturnType<typeof readMembershipIds>;
 
   async function act(
     role: string,
@@ -104,7 +124,11 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       }
 
       if (assignment) {
-        headers["x-asym-assignment"] = id[assignment]!;
+        const selected = id[assignment];
+
+        if (selected !== undefined) {
+          headers["x-asym-assignment"] = selected;
+        }
       }
 
       await db.query(
@@ -116,18 +140,18 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           JSON.stringify(headers),
         ],
       );
-      const result = await db.query(sql, params);
+      const result = await db.query<Outcome["rows"][number]>(sql, params);
       await db.query("reset role");
       await db.query(
         "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
       );
       await db.query("release savepoint act");
 
-      return { rows: result.rows, code: null as string | null };
+      return { rows: result.rows, code: null };
     } catch (error) {
       await db.query("rollback to savepoint act");
 
-      return { rows: [], code: (error as { code?: string }).code ?? "?" };
+      return { rows: [], code: errorCode(error) };
     }
   }
 
@@ -155,24 +179,25 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   }
 
   async function written(key: string) {
-    const notes = await db.query(
+    const notes = await db.query<Pick<Tables<"crm_notes">, "tenant_id" | "id">>(
       "select * from public.crm_notes where idempotency_key = $1",
       [key],
     );
 
-    const logs = await db.query(
-      "select * from public.crm_command_logs where idempotency_key = $1",
-      [key],
-    );
+    const logs = await db.query<
+      Pick<Tables<"crm_command_logs">, "tenant_id" | "id">
+    >("select * from public.crm_command_logs where idempotency_key = $1", [
+      key,
+    ]);
 
     return { notes: notes.rows, logs: logs.rows };
   }
 
   beforeEach(async () => {
-    db = new pg.Client({ connectionString: ADMIN_URL });
+    db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
     await db.query("begin");
-    id = fixtureIds();
+    id = readMembershipIds(fixtureIds());
     id.mDevB = randomUUID();
     await db.query(fixtureSql(id));
     await db.query(
@@ -199,12 +224,12 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     });
 
     expect(result.code).toBeNull();
-    const reply = result.rows[0].result;
+    const reply = readRow(readColumn(result.rows[0], "result"));
     expect(reply.duplicate).toBe(false);
     const rows = await written(key);
     expect(rows.notes).toEqual([
       expect.objectContaining({
-        id: reply.note.id,
+        id: readRowId(reply.note),
         tenant_id: id.TA,
         author_profile_id: id.UDEV,
         linked_record_id: id.TB,
@@ -219,7 +244,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         actor_profile_id: id.UDEV,
         action: "crm.note.create",
         resource_type: "note",
-        resource_id: reply.note.id,
+        resource_id: readRowId(reply.note),
         status: "succeeded",
       }),
     ]);
@@ -321,7 +346,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     for (const tenant of [id.TA, id.TB]) {
       const note = rows.notes.find((row) => row.tenant_id === tenant);
       expect(rows.logs.find((row) => row.tenant_id === tenant)).toMatchObject({
-        resource_id: note.id,
+        resource_id: readRequiredRow(note).id,
       });
     }
   });
@@ -391,10 +416,11 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     const again = await create("UDEV", "mDev", { key });
     expect(first.code).toBeNull();
     expect(again.code).toBeNull();
-    expect(again.rows[0].result).toMatchObject({
+    const original = readRow(readColumn(first.rows[0], "result"));
+    expect(readColumn(again.rows[0], "result")).toMatchObject({
       duplicate: true,
-      commandLogId: first.rows[0].result.commandLogId,
-      note: { id: first.rows[0].result.note.id },
+      commandLogId: original.commandLogId,
+      note: { id: readRowId(original.note) },
     });
 
     for (const [user, assignment, note] of [
@@ -611,10 +637,16 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
   it("passes the catalog gate's command checks, and variants of it fail them", async () => {
     const judge = async () => {
-      const result = await queryTenantRlsCatalog(db, { rowMode: "array" });
+      const result: unknown = await queryTenantRlsCatalog(db, {
+        rowMode: "array",
+      });
+
+      const {
+        rows: [[snapshot]],
+      } = z.object({ rows: z.tuple([z.tuple([z.string()])]) }).parse(result);
 
       return evaluateTenantRlsCatalog(
-        JSON.parse(result.rows[0][0]),
+        JSON.parse(snapshot),
         list(TENANT_RLS_EXCEPTIONS_PATH),
         list(ANON_DEFINER_ALLOWLIST_PATH),
         list(TENANT_POLICY_EXCEPTIONS_PATH),
@@ -631,11 +663,16 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
     await expect(judge()).resolves.toEqual([]);
 
-    const source = (
-      await db.query("select pg_get_functiondef($1::regprocedure) as def", [
-        COMMAND,
-      ])
-    ).rows[0].def as string;
+    const source = readText(
+      readColumn(
+        (
+          await db.query("select pg_get_functiondef($1::regprocedure) as def", [
+            COMMAND,
+          ])
+        ).rows[0],
+        "def",
+      ),
+    );
 
     const suffix = randomUUID().replaceAll("-", "");
 
@@ -675,7 +712,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       expect(failures, kind).toContainEqual(
         expect.stringMatching(
           new RegExp(
-            `^COMMAND_CAPABILITY ${names[kind]!.replace(".", "\\.")}\\(`,
+            `^COMMAND_CAPABILITY ${readText(names[kind]).replace(".", "\\.")}\\(`,
           ),
         ),
       );
@@ -684,7 +721,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     expect(failures).toContainEqual(
       expect.stringMatching(
         new RegExp(
-          `^COMMAND_HUMAN_NO_PREAMBLE ${names.late!.replace(".", "\\.")}\\(`,
+          `^COMMAND_HUMAN_NO_PREAMBLE ${readText(names.late).replace(".", "\\.")}\\(`,
         ),
       ),
     );
@@ -699,9 +736,9 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 describe.skipIf(!ADMIN_URL)(
   "the CRM note command against a membership change in flight (committed) (D-18: AL-2676: human commands require x-asym-tenant)",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    const one = new pg.Client({ connectionString: ADMIN_URL });
-    const two = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
+    const one = new Client({ connectionString: ADMIN_URL });
+    const two = new Client({ connectionString: ADMIN_URL });
     const tenant = randomUUID();
     const users: string[] = [];
     let twoPid = 0;
@@ -715,11 +752,22 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       await Promise.all([admin.connect(), one.connect(), two.connect()]);
-      twoPid = (await two.query("select pg_backend_pid() as p")).rows[0]!.p;
+      twoPid = readInteger(
+        readColumn(
+          (await two.query("select pg_backend_pid() as p")).rows[0],
+          "p",
+        ),
+      );
       await admin.query(
         "insert into public.tenants (id, name, slug) values ($1, 'wp4a2b race', $2)",
         [tenant, `wp4a2b-race-${tenant}`],
       );
+    });
+
+    beforeEach(async () => {
+      await admin.query("rollback");
+      await one.query("rollback");
+      await two.query("rollback");
     });
 
     afterAll(async () => {
@@ -749,12 +797,6 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    beforeEach(async () => {
-      await admin.query("rollback");
-      await one.query("rollback");
-      await two.query("rollback");
-    });
-
     async function administrator() {
       const user = randomUUID();
       const assignment = randomUUID();
@@ -772,7 +814,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function begin(
-      client: pg.Client,
+      client: Client,
       person: { user: string; assignment: string },
     ) {
       await client.query("begin");
@@ -800,25 +842,22 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    function create(client: pg.Client, key: string) {
-      return client
-        .query(
+    async function create(client: Client, key: string) {
+      try {
+        const r = await client.query<{
+          result: {
+            duplicate: boolean;
+            note: { id: string; body: string };
+          } | null;
+        }>(
           "select public.create_crm_note($1, $2, 'Pastoral', 'Sensitive detail', 'restricted', null, null, null, null) as result",
           [tenant, key],
-        )
-        .then(
-          (r) => ({
-            code: null as string | null,
-            result: r.rows[0].result as {
-              duplicate: boolean;
-              note: { id: string; body: string };
-            } | null,
-          }),
-          (error: { code?: string }) => ({
-            code: error.code ?? "?",
-            result: null,
-          }),
         );
+
+        return { code: null, result: readRequiredRow(r.rows[0]).result };
+      } catch (error) {
+        return { code: errorCode(error), result: null };
+      }
     }
 
     async function waitsOnLock() {
@@ -828,11 +867,13 @@ describe.skipIf(!ADMIN_URL)(
           [twoPid],
         );
 
-        if (r.rows[0]?.wait_event_type === "Lock") {
+        if (readOptionalColumn(r.rows[0], "wait_event_type") === "Lock") {
           return true;
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 50);
+        });
       }
 
       return false;
@@ -844,7 +885,7 @@ describe.skipIf(!ADMIN_URL)(
         [tenant, key],
       );
 
-      return r.rows[0];
+      return readRows(r.rows)[0];
     }
 
     it.each([
@@ -862,7 +903,9 @@ describe.skipIf(!ADMIN_URL)(
         const person = await administrator();
         const key = randomUUID();
 
-        if (kind === "retry") {
+        const retry = kind === "retry";
+
+        if (retry) {
           await begin(one, person);
           expect((await create(one, key)).code).toBeNull();
           await one.query("commit");
@@ -875,21 +918,24 @@ describe.skipIf(!ADMIN_URL)(
         await expect(waitsOnLock()).resolves.toBe(true);
         await admin.query(outcome === "commits" ? "commit" : "rollback");
         const reply = await pending;
-        const before = kind === "retry" ? 1 : 0;
+        const refused = outcome === "commits";
 
-        if (outcome === "commits") {
-          expect(reply).toEqual({ code: "42501", result: null });
-          await two.query("rollback");
-          await expect(stored(key)).resolves.toEqual({
-            notes: before,
-            logs: before,
-          });
-        } else {
-          expect(reply.code).toBeNull();
-          expect(reply.result?.duplicate).toBe(kind === "retry");
-          await two.query("commit");
-          await expect(stored(key)).resolves.toEqual({ notes: 1, logs: 1 });
-        }
+        const result =
+          reply.result === null
+            ? reply
+            : { code: reply.code, duplicate: reply.result?.duplicate };
+
+        expect(result).toEqual(
+          refused
+            ? { code: "42501", result: null }
+            : { code: null, duplicate: retry },
+        );
+        await two.query(refused ? "rollback" : "commit");
+        const count = refused && !retry ? 0 : 1;
+        await expect(stored(key)).resolves.toEqual({
+          notes: count,
+          logs: count,
+        });
       },
     );
 
@@ -905,14 +951,16 @@ describe.skipIf(!ADMIN_URL)(
         const key = randomUUID();
         await one.query("begin");
 
-        const insertedNote = (
-          await one.query(
-            `insert into public.crm_notes (tenant_id, title, body, visibility, author_profile_id, idempotency_key)
+        const insertedNote = readRowId(
+          (
+            await one.query(
+              `insert into public.crm_notes (tenant_id, title, body, visibility, author_profile_id, idempotency_key)
              values ($1, 'Pastoral', 'Sensitive detail', 'restricted', $2, $3)
              returning id`,
-            [tenant, person.user, key],
-          )
-        ).rows[0].id as string;
+              [tenant, person.user, key],
+            )
+          ).rows[0],
+        );
 
         await one.query(
           `insert into public.crm_command_logs (tenant_id, actor_user_id, actor_profile_id, request_id, action, resource_type, resource_id, idempotency_key, status)
@@ -925,12 +973,13 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query("begin");
         await admin.query("set local lock_timeout = '300ms'");
 
-        const attempt = await admin
-          .query(CHANGES[change], [person.assignment])
-          .then(
-            () => null,
-            (error: { code?: string }) => error.code ?? "?",
-          );
+        let attempt: string | null = null;
+
+        try {
+          await admin.query(CHANGES[change], [person.assignment]);
+        } catch (error) {
+          attempt = errorCode(error);
+        }
 
         await admin.query("rollback");
         expect(attempt).toBe("55P03");

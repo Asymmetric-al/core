@@ -52,7 +52,7 @@ describe("git-guardrails Claude hook", () => {
       'git restore "."/',
       'git restore ."/"',
       "git restore $'.'",
-      "git checkout${IFS}.",
+      `git checkout\${IFS}.`,
       "git checkout$IFS.",
       "git$IFSpush",
       "git checkout -f .",

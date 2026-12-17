@@ -1,3 +1,7 @@
+import { isString, isNumber } from "../../../../apps/admin/lib/value-guards";
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { z } from "zod";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 
@@ -21,13 +25,22 @@ import {
 } from "@asym/api/storage/media-store";
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
+import { getAdminClient } from "@asym/database/supabase/admin";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
+import { rpcArgs } from "@asym/database/types";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
+import {
+  readColumn,
+  readRequiredRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const url = process.env.WP6_MEDIA_IT_URL;
 const database = process.env.WP6_MEDIA_IT_DATABASE_URL;
@@ -38,6 +51,7 @@ const configured = Boolean(url || database || anonKey || serviceKey);
 
 const requestScope = new AsyncLocalStorage<NextRequest>();
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Storage routes need the requesting staff member's cookies from AsyncLocalStorage because Vitest has no Next.js request store.
 vi.mock("next/headers", async (importOriginal) => {
   const original = await importOriginal<typeof import("next/headers")>();
 
@@ -48,14 +62,12 @@ vi.mock("next/headers", async (importOriginal) => {
   };
 });
 
-let realAdminClient: SupabaseClient | null = null;
+let realAdminClient: SupabaseClient<Database> | null = null;
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () =>
-    realAdminClient
-      ? { client: realAdminClient, error: null }
-      : { client: null, error: "Admin client unavailable" },
-}));
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", process.env.WP6_MEDIA_IT_URL);
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", process.env.WP6_MEDIA_IT_SERVICE_KEY);
+});
 
 const { registered, registerFailures } = vi.hoisted(() => ({
   registered: [] as { id: string; tenantId: string }[],
@@ -79,12 +91,41 @@ vi.mock("../../../../apps/admin/src/cms/ports/service-port", () => ({
   deleteMediaRecord: async () => undefined,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({
-    logExport: async () => undefined,
-    log: async () => undefined,
+const uploadStart = z.looseObject({
+  assetId: z.string(),
+  stagingPath: z.string(),
+  token: z.string(),
+  signedUrl: z.string(),
+});
+
+const uploadResult = z.looseObject({
+  asset: z.looseObject({
+    id: z.string(),
+    status: z.string(),
+    width: z.number().nullable(),
+    height: z.number().nullable(),
+    contentHash: z.string().nullable(),
+    masterKey: z.string(),
+    variants: z.record(
+      z.string(),
+      z.looseObject({ key: z.string(), byteSize: z.number() }),
+    ),
   }),
-}));
+});
+
+function storageStatus(error: unknown) {
+  const status = isRecord(error) ? error.statusCode : undefined;
+
+  return isString(status) || isNumber(status) ? status : undefined;
+}
+
+function downloaded(data: Blob | null) {
+  if (!data) {
+    throw new TypeError("Expected a downloaded media object");
+  }
+
+  return data;
+}
 
 const SAMPLE_XMP_XML =
   '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description exif:GPSLatitude="37,46.5N" xmlns:exif="http://ns.adobe.com/exif/1.0/"/></rdf:RDF></x:xmpmeta>';
@@ -130,14 +171,14 @@ function injectWebpXmpChunk(webp: Buffer): Buffer {
 async function createDirtyJpeg(
   width = 1800,
   height = 1200,
-  background: { r: number; g: number; b: number } = { r: 44, g: 112, b: 184 },
+  background?: { r: number; g: number; b: number },
 ): Promise<Buffer> {
   const base = await sharp({
     create: {
       width,
       height,
       channels: 3,
-      background,
+      background: background ?? { r: 44, g: 112, b: 184 },
     },
   })
     .withMetadata({ orientation: 6 })
@@ -270,7 +311,7 @@ type CreatedUser = {
   cookieHeader: string;
 };
 
-it.runIf(required && !configured)(
+test.runIf(required && !configured)(
   "local-supabase supplies WP6_MEDIA_IT settings (fails, never skips)",
   () => {
     expect(configured).toBe(true);
@@ -294,7 +335,20 @@ describe.skipIf(!required && !configured)(
     const mMissionaryA = randomUUID();
     const mStaffNoCapA = randomUUID();
 
-    let db: pg.Client | undefined;
+    let db: Client | undefined;
+    let storageAdmin: SupabaseClient<Database>;
+    let mediaUrl: string;
+    let uploadKey: string;
+    let adminKey: string;
+
+    function connectedDb() {
+      if (!db) {
+        throw new Error("Media fixture database is not connected");
+      }
+
+      return db;
+    }
+
     let staffA!: CreatedUser;
     let staffB!: CreatedUser;
     let multiUser!: CreatedUser;
@@ -313,7 +367,7 @@ describe.skipIf(!required && !configured)(
       const createRes = await fetch(`${url}/auth/v1/admin/users`, {
         method: "POST",
         headers: {
-          apikey: serviceKey!,
+          apikey: adminKey,
           Authorization: `Bearer ${serviceKey}`,
           "Content-Type": "application/json",
         },
@@ -321,12 +375,12 @@ describe.skipIf(!required && !configured)(
       });
 
       expect(createRes.ok, `create user ${prefix}`).toBe(true);
-      const createdJson = (await createRes.json()) as { id: string };
-      createdUserIds.push(createdJson.id);
+      const createdId = readRowId(await createRes.json());
+      createdUserIds.push(createdId);
 
       const capturedCookies = new Map<string, string>();
 
-      const ssrClient = createServerClient(url!, anonKey!, {
+      const ssrClient = createServerClient(mediaUrl, uploadKey, {
         cookies: {
           getAll: () =>
             [...capturedCookies.entries()].map(([name, value]) => ({
@@ -358,10 +412,10 @@ describe.skipIf(!required && !configured)(
       expect(cookieHeader).toContain("-auth-token");
 
       return {
-        id: createdJson.id,
+        id: createdId,
         email,
         password,
-        accessToken: signInData.session!.access_token,
+        accessToken: readText(signInData.session?.access_token),
         cookieHeader,
       };
     }
@@ -371,7 +425,7 @@ describe.skipIf(!required && !configured)(
       user: CreatedUser,
       tenantId: string,
       assignmentId: string,
-      body: object,
+      body: JsonBodyObject,
     ) {
       return new NextRequest(`http://127.0.0.1:3001${path}`, {
         method: "POST",
@@ -449,10 +503,15 @@ describe.skipIf(!required && !configured)(
         );
       }
 
-      db = new pg.Client({ connectionString: database });
+      mediaUrl = url;
+      uploadKey = anonKey;
+      adminKey = serviceKey;
+      db = new Client({ connectionString: database });
       await db.connect();
 
-      const envMarker = await db.query(`select kind from platform.environment`);
+      const envMarker = await db.query<{ kind: string | null }>(
+        `select kind from platform.environment`,
+      );
 
       if (
         envMarker.rows.length !== 1 ||
@@ -461,7 +520,7 @@ describe.skipIf(!required && !configured)(
         await db.end();
         db = undefined;
         throw new Error(
-          `Refusing to run WP6_MEDIA_IT against non-disposable database (platform.environment.kind=${String(envMarker.rows[0]?.kind ?? "missing")})`,
+          `Refusing to run WP6_MEDIA_IT against non-disposable database (platform.environment.kind=${envMarker.rows[0]?.kind ?? "missing"})`,
         );
       }
 
@@ -469,9 +528,14 @@ describe.skipIf(!required && !configured)(
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", anonKey);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anonKey);
 
-      realAdminClient = createClient(url, serviceKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
+      const admin = getAdminClient();
+
+      if (!admin.client) {
+        throw new Error(admin.error);
+      }
+
+      storageAdmin = admin.client;
+      realAdminClient = storageAdmin;
 
       staffA = await createSignedInUser("staff-a");
       staffB = await createSignedInUser("staff-b");
@@ -586,7 +650,7 @@ describe.skipIf(!required && !configured)(
           await fetch(`${url}/auth/v1/admin/users/${uid}`, {
             method: "DELETE",
             headers: {
-              apikey: serviceKey!,
+              apikey: adminKey,
               Authorization: `Bearer ${serviceKey}`,
             },
           }).catch(() => undefined);
@@ -598,12 +662,12 @@ describe.skipIf(!required && !configured)(
 
     it("uploads both care purposes through private storage and checks access before conditional reads", async () => {
       const assignment = randomUUID();
-      await db!.query(
+      await connectedDb().query(
         "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_active) values($1,$2,$3,'staff','member_care',true)",
         [assignment, staffA.id, tenantA],
       );
 
-      const before = await db!.query(
+      const before = await connectedDb().query(
         "select count(*) from storage.objects where bucket_id='document-uploads' and name like $1",
         [`editor/${tenantA}/%`],
       );
@@ -637,31 +701,34 @@ describe.skipIf(!required && !configured)(
         );
 
         const res = await requestScope.run(req, () => careUpload(req));
-        const body = await res.json();
+        const body: unknown = await res.json();
         expect(res.status, JSON.stringify(body)).toBe(201);
-        const assetId = body.url.split("/").at(-1);
+        const mediaPath = readText(readColumn(body, "url"));
+        const assetId = mediaPath.slice(mediaPath.lastIndexOf("/") + 1);
         careIds.push(assetId);
-        expect(body.url).toBe(`/api/media/${assetId}`);
+        expect(mediaPath).toBe(`/api/media/${assetId}`);
 
-        const query = await db!.query(
-          "select master_key,variants from public.media_assets where id=$1",
-          [assetId],
-        );
+        const query = await connectedDb().query<{
+          master_key: string | null;
+          variants: Record<string, { key: string }>;
+        }>("select master_key,variants from public.media_assets where id=$1", [
+          assetId,
+        ]);
 
         await trackAssetKeys({
-          masterKey: query.rows[0].master_key,
-          variants: query.rows[0].variants,
+          masterKey: readRequiredRow(query.rows[0]).master_key,
+          variants: readRequiredRow(query.rows[0]).variants,
         });
 
-        async function read(requestHeaders: HeadersInit) {
-          const r = new NextRequest(`http://127.0.0.1:3001${body.url}`, {
+        const read = async (requestHeaders: HeadersInit) => {
+          const r = new NextRequest(`http://127.0.0.1:3001${mediaPath}`, {
             headers: requestHeaders,
           });
 
           return await requestScope.run(r, () =>
             mediaGet(r, { params: Promise.resolve({ assetId }) }),
           );
-        }
+        };
 
         const allowed = await read(headers);
         expect(allowed.status).toBe(200);
@@ -672,10 +739,10 @@ describe.skipIf(!required && !configured)(
         expect(metadata.exif).toBeUndefined();
         expect(metadata.xmp).toBeUndefined();
         const conditionalAllowed = new Headers(headers);
-        conditionalAllowed.set("if-none-match", etag!);
+        conditionalAllowed.set("if-none-match", readText(etag));
         expect((await read(conditionalAllowed)).status).toBe(304);
         const other = staffRequest("/", staffB, tenantB, mStaffB, {}).headers;
-        other.set("if-none-match", etag!);
+        other.set("if-none-match", readText(etag));
         expect((await read(other)).status).toBe(404);
         expect((await read({})).status).toBe(401);
 
@@ -694,14 +761,14 @@ describe.skipIf(!required && !configured)(
 
       expect(
         (
-          await db!.query(
+          await connectedDb().query(
             "select count(*) from storage.objects where bucket_id='document-uploads' and name like $1",
             [`editor/${tenantA}/%`],
           )
         ).rows,
       ).toEqual(before.rows);
       const foreignOrphanId = randomUUID();
-      await db!.query(
+      await connectedDb().query(
         `insert into public.media_assets(id,tenant_id,created_by,care_purpose,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height,updated_at)
          values($1,$2,$3,'care-thread','ready',128,'image/jpeg','image/jpeg',repeat('f',64),$4,128,1,1,clock_timestamp()-interval '3 days')`,
         [
@@ -711,26 +778,26 @@ describe.skipIf(!required && !configured)(
           `${tenantB}/${"f".repeat(64)}/${randomUUID()}`,
         ],
       );
-      await db!.query(
+      await connectedDb().query(
         "update public.media_assets set updated_at=clock_timestamp()-interval '2 days' where id=any($1::uuid[])",
         [careIds],
       );
       await runDisposableMediaPurgeAndSweep({ tenantId: tenantA });
 
-      const orphans = await db!.query(
+      const orphans = await connectedDb().query<{ master_key: string | null }>(
         "select master_key from public.media_assets where id=any($1::uuid[]) and status='deleted' and purge_after>=deleted_at+interval '35 days'",
         [careIds],
       );
 
       expect(orphans.rowCount).toBe(2);
 
-      const foreignOrphanStatus = await db!.query<{ status: string }>(
+      const foreignOrphanStatus = await connectedDb().query<{ status: string }>(
         "select status from public.media_assets where id=$1",
         [foreignOrphanId],
       );
 
       expect(foreignOrphanStatus.rows).toEqual([{ status: "ready" }]);
-      await db!.query(
+      await connectedDb().query(
         "update public.media_assets set deleted_at=now()-interval '36 days',purge_after=now()-interval '1 day' where id=any($1::uuid[])",
         [careIds],
       );
@@ -744,19 +811,19 @@ describe.skipIf(!required && !configured)(
       for (const orphan of orphans.rows) {
         expect(
           (
-            await realAdminClient!.storage
+            await storageAdmin.storage
               .from(MEDIA_BUCKET)
-              .exists(orphan.master_key)
+              .exists(readText(orphan.master_key))
           ).data,
         ).toBe(false);
       }
 
       const legacyKey = `editor/${tenantA}/${staffA.id}/${randomUUID()}.jpg`;
-      const legacyBucket = realAdminClient!.storage.from("document-uploads");
+      const legacyBucket = storageAdmin.storage.from("document-uploads");
       const originalBytes = new Uint8Array(await createDirtyJpeg(32, 16));
 
       try {
-        const uploader = createClient(url!, anonKey!, {
+        const uploader = createClient(mediaUrl, uploadKey, {
           global: {
             headers: {
               Authorization: `Bearer ${staffA.accessToken}`,
@@ -774,17 +841,17 @@ describe.skipIf(!required && !configured)(
           ).error,
         ).toBeNull();
 
-        const object = await db!.query(
+        const object = await connectedDb().query(
           "select metadata from storage.objects where bucket_id='document-uploads' and name=$1",
           [legacyKey],
         );
 
         const file = await readCareOriginal({
-          storage: new URL(url!),
+          storage: new URL(mediaUrl),
           auth: { authorization: `Bearer ${staffA.accessToken}` },
-          anonKey: anonKey!,
+          anonKey: uploadKey,
           key: legacyKey,
-          metadata: object.rows[0].metadata,
+          metadata: readColumn(object.rows[0], "metadata"),
         });
 
         expect(Buffer.from(await file.arrayBuffer())).toEqual(
@@ -812,19 +879,14 @@ describe.skipIf(!required && !configured)(
 
       expect(startRes.status).toBe(201);
 
-      const started = (await startRes.json()) as {
-        assetId: string;
-        stagingPath: string;
-        token: string;
-        signedUrl: string;
-      };
+      const started = uploadStart.parse(await startRes.json());
 
       expect(started.stagingPath).toBe(
         buildMediaStagingKey(tenantA, started.assetId),
       );
       createdStorageKeys.add(started.stagingPath);
 
-      const userClient = createClient(url!, anonKey!, {
+      const userClient = createClient(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -871,17 +933,7 @@ describe.skipIf(!required && !configured)(
 
       expect(finalizeRes.status).toBe(200);
 
-      const { asset } = (await finalizeRes.json()) as {
-        asset: {
-          id: string;
-          status: string;
-          width: number;
-          height: number;
-          contentHash: string;
-          masterKey: string;
-          variants: Record<string, { key: string; byteSize: number }>;
-        };
-      };
+      const { asset } = uploadResult.parse(await finalizeRes.json());
 
       await trackAssetKeys(asset);
       expect(asset.status).toBe("ready");
@@ -893,7 +945,7 @@ describe.skipIf(!required && !configured)(
         "w960",
       ]);
 
-      const stagedAfter = await realAdminClient!.storage
+      const stagedAfter = await storageAdmin.storage
         .from(MEDIA_BUCKET)
         .download(started.stagingPath);
 
@@ -901,16 +953,14 @@ describe.skipIf(!required && !configured)(
 
       for (const [outLabel, key] of [
         ["master", asset.masterKey],
-        ["w320", asset.variants.w320!.key],
-        ["w960", asset.variants.w960!.key],
-        ["w1600", asset.variants.w1600!.key],
+        ["w320", readRequiredRow(asset.variants.w320).key],
+        ["w960", readRequiredRow(asset.variants.w960).key],
+        ["w1600", readRequiredRow(asset.variants.w1600).key],
       ] as const) {
-        const dl = await realAdminClient!.storage
-          .from(MEDIA_BUCKET)
-          .download(key);
+        const dl = await storageAdmin.storage.from(MEDIA_BUCKET).download(key);
 
         expect(dl.error, `jpeg:${outLabel}`).toBeNull();
-        const buf = Buffer.from(await dl.data!.arrayBuffer());
+        const buf = Buffer.from(await downloaded(dl.data).arrayBuffer());
         const meta = await sharp(buf).metadata();
         expect(meta.exif, `jpeg:${outLabel}`).toBeUndefined();
         expect(meta.icc, `jpeg:${outLabel}`).toBeUndefined();
@@ -936,9 +986,7 @@ describe.skipIf(!required && !configured)(
         expect(inMeta.exif, ext).toBeDefined();
         expect(inMeta.icc, ext).toBeDefined();
 
-        if (expectInputXmp) {
-          expect(inMeta.xmp, ext).toBeDefined();
-        }
+        expect(!expectInputXmp || inMeta.xmp !== undefined, ext).toBe(true);
 
         const s = await startMediaPost(
           staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
@@ -949,11 +997,7 @@ describe.skipIf(!required && !configured)(
 
         expect(s.status, ext).toBe(201);
 
-        const sJson = (await s.json()) as {
-          assetId: string;
-          stagingPath: string;
-          token: string;
-        };
+        const sJson = uploadStart.parse(await s.json());
 
         createdStorageKeys.add(sJson.stagingPath);
 
@@ -973,14 +1017,7 @@ describe.skipIf(!required && !configured)(
 
         expect(f.status, ext).toBe(200);
 
-        const fJson = (await f.json()) as {
-          asset: {
-            width: number;
-            height: number;
-            masterKey: string;
-            variants: Record<string, { key: string }>;
-          };
-        };
+        const fJson = uploadResult.parse(await f.json());
 
         await trackAssetKeys(fJson.asset);
         expect(fJson.asset.width, ext).toBe(1700);
@@ -993,18 +1030,18 @@ describe.skipIf(!required && !configured)(
 
         for (const [outLabel, key] of [
           ["master", fJson.asset.masterKey],
-          ["w320", fJson.asset.variants.w320!.key],
-          ["w960", fJson.asset.variants.w960!.key],
-          ["w1600", fJson.asset.variants.w1600!.key],
+          ["w320", readRequiredRow(fJson.asset.variants.w320).key],
+          ["w960", readRequiredRow(fJson.asset.variants.w960).key],
+          ["w1600", readRequiredRow(fJson.asset.variants.w1600).key],
         ] as const) {
-          const dl = await realAdminClient!.storage
+          const dl = await storageAdmin.storage
             .from(MEDIA_BUCKET)
             .download(key);
 
           expect(dl.error, `${ext}:${outLabel}`).toBeNull();
 
           const meta = await sharp(
-            Buffer.from(await dl.data!.arrayBuffer()),
+            Buffer.from(await downloaded(dl.data).arrayBuffer()),
           ).metadata();
 
           expect(meta.icc, `${ext}:${outLabel}`).toBeUndefined();
@@ -1026,13 +1063,9 @@ describe.skipIf(!required && !configured)(
         }),
       );
 
-      const started = (await startRes.json()) as {
-        assetId: string;
-        stagingPath: string;
-        token: string;
-      };
+      const started = uploadStart.parse(await startRes.json());
 
-      const anonStorageClient = createClient(url!, anonKey!, {
+      const anonStorageClient = createClient(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -1048,17 +1081,11 @@ describe.skipIf(!required && !configured)(
         }),
       );
 
-      const { asset } = (await finRes.json()) as {
-        asset: {
-          id: string;
-          masterKey: string;
-          variants: Record<string, { key: string }>;
-        };
-      };
+      const { asset } = uploadResult.parse(await finRes.json());
 
       await trackAssetKeys(asset);
 
-      const signedInClient = createClient(url!, anonKey!, {
+      const signedInClient = createClient(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
         global: {
           headers: {
@@ -1110,7 +1137,7 @@ describe.skipIf(!required && !configured)(
 
       expect(directRemove.data ?? []).toEqual([]);
 
-      const stillPresent = await realAdminClient!.storage
+      const stillPresent = await storageAdmin.storage
         .from(MEDIA_BUCKET)
         .download(asset.masterKey);
 
@@ -1169,13 +1196,9 @@ describe.skipIf(!required && !configured)(
           }),
         );
 
-        const sJson = (await s.json()) as {
-          assetId: string;
-          stagingPath: string;
-          token: string;
-        };
+        const sJson = uploadStart.parse(await s.json());
 
-        const c = createClient(url!, anonKey!, {
+        const c = createClient(mediaUrl, uploadKey, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
 
@@ -1197,13 +1220,7 @@ describe.skipIf(!required && !configured)(
           ),
         );
 
-        const fJson = (await f.json()) as {
-          asset: {
-            id: string;
-            masterKey: string;
-            variants: Record<string, { key: string }>;
-          };
-        };
+        const fJson = uploadResult.parse(await f.json());
 
         await trackAssetKeys(fJson.asset);
 
@@ -1248,19 +1265,23 @@ describe.skipIf(!required && !configured)(
       const servedBytesA = Buffer.from(await multiCookieA.arrayBuffer());
 
       const variantBytesA = Buffer.from(
-        await (
-          await realAdminClient!.storage
-            .from(MEDIA_BUCKET)
-            .download(assetA.variants.w960!.key)
-        ).data!.arrayBuffer(),
+        await downloaded(
+          (
+            await storageAdmin.storage
+              .from(MEDIA_BUCKET)
+              .download(readRequiredRow(assetA.variants.w960).key)
+          ).data,
+        ).arrayBuffer(),
       );
 
       const masterBytesA = Buffer.from(
-        await (
-          await realAdminClient!.storage
-            .from(MEDIA_BUCKET)
-            .download(assetA.masterKey)
-        ).data!.arrayBuffer(),
+        await downloaded(
+          (
+            await storageAdmin.storage
+              .from(MEDIA_BUCKET)
+              .download(assetA.masterKey)
+          ).data,
+        ).arrayBuffer(),
       );
 
       expect(servedBytesA.equals(variantBytesA)).toBe(true);
@@ -1270,7 +1291,7 @@ describe.skipIf(!required && !configured)(
         new NextRequest(`http://127.0.0.1:3000/api/media/${assetA.id}`, {
           headers: {
             cookie: multiUser.cookieHeader,
-            "if-none-match": etagA!,
+            "if-none-match": readText(etagA),
           },
         }),
         { params: Promise.resolve({ assetId: assetA.id }) },
@@ -1467,15 +1488,18 @@ describe.skipIf(!required && !configured)(
       ).toBe(true);
 
       const originalCapFn = String(
-        (
-          await db!.query(
-            `select pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure) as def`,
-          )
-        ).rows[0]!.def,
+        readColumn(
+          (
+            await connectedDb().query(
+              `select pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure) as def`,
+            )
+          ).rows[0],
+          "def",
+        ),
       );
 
       try {
-        await db!.query(
+        await connectedDb().query(
           `create or replace function authz.assignment_capabilities(p_assignment_id uuid)
            returns text[] language sql stable security invoker set search_path = '' as $$
              select case
@@ -1498,12 +1522,12 @@ describe.skipIf(!required && !configured)(
           0,
         );
       } finally {
-        await db!.query(originalCapFn);
+        await connectedDb().query(originalCapFn);
       }
     });
 
     it("refuses over-limit bytes, MIME and pixels at all three layers and keeps 25 MP w1600 under 4.5 MB (1030, W6-R5)", async () => {
-      const signedInClient = createClient(url!, anonKey!, {
+      const signedInClient = createClient(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
         global: {
           headers: {
@@ -1530,7 +1554,7 @@ describe.skipIf(!required && !configured)(
 
       expect(gifCmd.error?.code).toBe("22023");
 
-      const anonStorage = createClient(url!, anonKey!, {
+      const anonStorage = createClient(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -1544,11 +1568,7 @@ describe.skipIf(!required && !configured)(
 
         expect(res.status).toBe(201);
 
-        const json = (await res.json()) as {
-          assetId: string;
-          stagingPath: string;
-          token: string;
-        };
+        const json = uploadStart.parse(await res.json());
 
         createdStorageKeys.add(json.stagingPath);
 
@@ -1567,12 +1587,7 @@ describe.skipIf(!required && !configured)(
         );
 
       expect(bucketOversize.error).not.toBeNull();
-      expect(
-        String(
-          (bucketOversize.error as { statusCode?: string | number })
-            .statusCode ?? "",
-        ),
-      ).toBe("413");
+      expect(String(storageStatus(bucketOversize.error) ?? "")).toBe("413");
 
       const gifBucketStarted = await startForLimit("image/png");
 
@@ -1589,12 +1604,7 @@ describe.skipIf(!required && !configured)(
         );
 
       expect(bucketGif.error).not.toBeNull();
-      expect(
-        String(
-          (bucketGif.error as { statusCode?: string | number }).statusCode ??
-            "",
-        ),
-      ).toBe("415");
+      expect(String(storageStatus(bucketGif.error) ?? "")).toBe("415");
 
       const disguisedStarted = await startForLimit("image/png");
 
@@ -1620,12 +1630,12 @@ describe.skipIf(!required && !configured)(
 
       expect(disguisedFinalize.status).toBe(415);
 
-      const failedRow = await db!.query(
+      const failedRow = await connectedDb().query(
         `select status from public.media_assets where id = $1`,
         [disguisedStarted.assetId],
       );
 
-      expect(failedRow.rows[0]!.status).toBe("failed");
+      expect(readColumn(failedRow.rows[0], "status")).toBe("failed");
 
       const bombPng = await sharp({
         create: {
@@ -1645,11 +1655,7 @@ describe.skipIf(!required && !configured)(
         }),
       );
 
-      const bombStarted = (await bombStart.json()) as {
-        assetId: string;
-        stagingPath: string;
-        token: string;
-      };
+      const bombStarted = uploadStart.parse(await bombStart.json());
 
       createdStorageKeys.add(bombStarted.stagingPath);
 
@@ -1683,11 +1689,7 @@ describe.skipIf(!required && !configured)(
         }),
       );
 
-      const ceilStarted = (await ceilStart.json()) as {
-        assetId: string;
-        stagingPath: string;
-        token: string;
-      };
+      const ceilStarted = uploadStart.parse(await ceilStart.json());
 
       createdStorageKeys.add(ceilStarted.stagingPath);
       await anonStorage.storage
@@ -1707,19 +1709,15 @@ describe.skipIf(!required && !configured)(
 
       expect(ceilFin.status).toBe(200);
 
-      const { asset: ceilAsset } = (await ceilFin.json()) as {
-        asset: {
-          id: string;
-          masterKey: string;
-          variants: Record<string, { key: string; byteSize: number }>;
-        };
-      };
+      const { asset: ceilAsset } = uploadResult.parse(await ceilFin.json());
 
       await trackAssetKeys(ceilAsset);
-      expect(ceilAsset.variants.w1600!.byteSize).toBeLessThan(4_500_000);
-      expect(ceilAsset.variants.w1600!.byteSize).toBeLessThanOrEqual(
-        MEDIA_MAX_VARIANT_BYTES,
+      expect(readRequiredRow(ceilAsset.variants.w1600).byteSize).toBeLessThan(
+        4_500_000,
       );
+      expect(
+        readRequiredRow(ceilAsset.variants.w1600).byteSize,
+      ).toBeLessThanOrEqual(MEDIA_MAX_VARIANT_BYTES);
 
       const trailingSuffix = Buffer.from(
         "BENIGN_TRAILING_DATA_AFTER_CONTAINER",
@@ -1741,11 +1739,7 @@ describe.skipIf(!required && !configured)(
 
         expect(trStart.status, label).toBe(201);
 
-        const trStarted = (await trStart.json()) as {
-          assetId: string;
-          stagingPath: string;
-          token: string;
-        };
+        const trStarted = uploadStart.parse(await trStart.json());
 
         createdStorageKeys.add(trStarted.stagingPath);
 
@@ -1768,30 +1762,32 @@ describe.skipIf(!required && !configured)(
 
         expect(trFin.status, label).toBe(415);
 
-        const trRow = await db!.query(
+        const trRow = await connectedDb().query(
           `select status from public.media_assets where id = $1`,
           [trStarted.assetId],
         );
 
-        expect(trRow.rows[0]!.status, label).toBe("failed");
+        expect(readColumn(trRow.rows[0], "status"), label).toBe("failed");
       }
     });
 
     it("proves idempotent finalize across all objects, brand-new concurrent finalize, surviving shared bytes on delete, and mid-finalize tombstone key retention (1031, W6-R15)", async () => {
       const jpg = await createDirtyJpeg(800, 600, { r: 30, g: 90, b: 170 });
 
-      const anonStorage = createClient(url!, anonKey!, {
+      const anonStorage = createClient(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
-      const start1 = (await (
-        await startMediaPost(
-          staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
-            byteSize: jpg.byteLength,
-            mimeType: "image/jpeg",
-          }),
-        )
-      ).json()) as { assetId: string; stagingPath: string; token: string };
+      const start1 = uploadStart.parse(
+        await (
+          await startMediaPost(
+            staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+              byteSize: jpg.byteLength,
+              mimeType: "image/jpeg",
+            }),
+          )
+        ).json(),
+      );
 
       createdStorageKeys.add(start1.stagingPath);
       await anonStorage.storage
@@ -1800,20 +1796,15 @@ describe.skipIf(!required && !configured)(
           contentType: "image/jpeg",
         });
 
-      const fin1 = (await (
-        await finalizeMediaPost(
-          staffRequest("/api/cms/media/finalize", staffA, tenantA, mStaffA, {
-            assetId: start1.assetId,
-          }),
-        )
-      ).json()) as {
-        asset: {
-          id: string;
-          contentHash: string;
-          masterKey: string;
-          variants: Record<string, { key: string }>;
-        };
-      };
+      const fin1 = uploadResult.parse(
+        await (
+          await finalizeMediaPost(
+            staffRequest("/api/cms/media/finalize", staffA, tenantA, mStaffA, {
+              assetId: start1.assetId,
+            }),
+          )
+        ).json(),
+      );
 
       await trackAssetKeys(fin1.asset);
 
@@ -1822,7 +1813,7 @@ describe.skipIf(!required && !configured)(
         ...Object.values(fin1.asset.variants).map((v) => v.key),
       ].sort();
 
-      const objsBefore = await db!.query(
+      const objsBefore = await connectedDb().query(
         `select id, name, created_at from storage.objects
           where bucket_id = $1 and name = any($2::text[])
           order by name`,
@@ -1839,7 +1830,7 @@ describe.skipIf(!required && !configured)(
 
       expect(retryRes.status).toBe(200);
 
-      const objsAfter = await db!.query(
+      const objsAfter = await connectedDb().query(
         `select id, name, created_at from storage.objects
           where bucket_id = $1 and name = any($2::text[])
           order by name`,
@@ -1854,14 +1845,16 @@ describe.skipIf(!required && !configured)(
         b: 118,
       });
 
-      const startRace = (await (
-        await startMediaPost(
-          staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
-            byteSize: freshConcurrentJpg.byteLength,
-            mimeType: "image/jpeg",
-          }),
-        )
-      ).json()) as { assetId: string; stagingPath: string; token: string };
+      const startRace = uploadStart.parse(
+        await (
+          await startMediaPost(
+            staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+              byteSize: freshConcurrentJpg.byteLength,
+              mimeType: "image/jpeg",
+            }),
+          )
+        ).json(),
+      );
 
       createdStorageKeys.add(startRace.stagingPath);
       await anonStorage.storage
@@ -1886,13 +1879,13 @@ describe.skipIf(!required && !configured)(
       expect(race1.masterKey).not.toBe(fin1.asset.masterKey);
 
       const raceKeys = [
-        race1.masterKey!,
+        readText(race1.masterKey),
         ...Object.values(race1.variants)
           .filter((v): v is NonNullable<typeof v> => Boolean(v))
           .map((v) => v.key),
       ].sort();
 
-      const raceObjs = await db!.query(
+      const raceObjs = await connectedDb().query(
         `select id, name, created_at from storage.objects
           where bucket_id = $1 and name = any($2::text[])
           order by name`,
@@ -1901,14 +1894,16 @@ describe.skipIf(!required && !configured)(
 
       expect(raceObjs.rows).toHaveLength(raceKeys.length);
 
-      const startDuplicate = (await (
-        await startMediaPost(
-          staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
-            byteSize: jpg.byteLength,
-            mimeType: "image/jpeg",
-          }),
-        )
-      ).json()) as { assetId: string; stagingPath: string; token: string };
+      const startDuplicate = uploadStart.parse(
+        await (
+          await startMediaPost(
+            staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+              byteSize: jpg.byteLength,
+              mimeType: "image/jpeg",
+            }),
+          )
+        ).json(),
+      );
 
       createdStorageKeys.add(startDuplicate.stagingPath);
       await anonStorage.storage
@@ -1936,11 +1931,13 @@ describe.skipIf(!required && !configured)(
 
       expect(del1.status).toBe(200);
 
-      const del1Body = (await del1.json()) as {
-        status: string;
-        deletedAt: string;
-        purgeAfter: string;
-      };
+      const del1Body = z
+        .object({
+          status: z.string(),
+          deletedAt: z.string(),
+          purgeAfter: z.string(),
+        })
+        .parse(await del1.json());
 
       expect(del1Body.status).toBe("deleted");
       expect(
@@ -1964,7 +1961,7 @@ describe.skipIf(!required && !configured)(
 
       expect(deletedGet.status).toBe(404);
 
-      const objsAfterDelete = await db!.query(
+      const objsAfterDelete = await connectedDb().query(
         `select id, name, created_at from storage.objects
           where bucket_id = $1 and name = any($2::text[])
           order by name`,
@@ -1990,14 +1987,16 @@ describe.skipIf(!required && !configured)(
         b: 64,
       });
 
-      const midDelStart = (await (
-        await startMediaPost(
-          staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
-            byteSize: midDelJpg.byteLength,
-            mimeType: "image/jpeg",
-          }),
-        )
-      ).json()) as { assetId: string; stagingPath: string; token: string };
+      const midDelStart = uploadStart.parse(
+        await (
+          await startMediaPost(
+            staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+              byteSize: midDelJpg.byteLength,
+              mimeType: "image/jpeg",
+            }),
+          )
+        ).json(),
+      );
 
       createdStorageKeys.add(midDelStart.stagingPath);
       await anonStorage.storage
@@ -2014,7 +2013,7 @@ describe.skipIf(!required && !configured)(
       createdStorageKeys.add(midMasterKey);
       createdStorageKeys.add(midVariantKey);
 
-      const midDeclare = await realAdminClient!.rpc("declare_media_finalize", {
+      const midDeclare = await storageAdmin.rpc("declare_media_finalize", {
         p_tenant_id: tenantA,
         p_asset_id: midDelStart.assetId,
         p_content_hash: midHash,
@@ -2036,13 +2035,13 @@ describe.skipIf(!required && !configured)(
       });
 
       expect(midDeclare.error).toBeNull();
-      await realAdminClient!.storage
+      await storageAdmin.storage
         .from(MEDIA_BUCKET)
         .upload(midMasterKey, midDelJpg, {
           contentType: "image/jpeg",
           upsert: false,
         });
-      await realAdminClient!.storage
+      await storageAdmin.storage
         .from(MEDIA_BUCKET)
         .upload(midVariantKey, midDelJpg, {
           contentType: "image/jpeg",
@@ -2057,7 +2056,7 @@ describe.skipIf(!required && !configured)(
 
       expect(midDeleteRes.status).toBe(200);
 
-      const midPublish = await realAdminClient!.rpc("publish_media_finalize", {
+      const midPublish = await storageAdmin.rpc("publish_media_finalize", {
         p_tenant_id: tenantA,
         p_asset_id: midDelStart.assetId,
         p_content_hash: midHash,
@@ -2065,12 +2064,12 @@ describe.skipIf(!required && !configured)(
       });
 
       expect(midPublish.error).toBeNull();
-      expect(midPublish.data as { outcome: string; status: string }).toEqual({
+      expect(midPublish.data).toEqual({
         outcome: "terminal",
         status: "deleted",
       });
 
-      const midTombRow = await db!.query(
+      const midTombRow = await connectedDb().query(
         `select status, content_hash, master_key, variants, deleted_at, purge_after
            from public.media_assets
           where id = $1`,
@@ -2082,35 +2081,38 @@ describe.skipIf(!required && !configured)(
         content_hash: midHash,
         master_key: midMasterKey,
       });
-      expect(midTombRow.rows[0]!.deleted_at).not.toBeNull();
-      expect(midTombRow.rows[0]!.purge_after).not.toBeNull();
-      expect(
-        (midTombRow.rows[0]!.variants as Record<string, { key: string }>).w320
-          ?.key,
-      ).toBe(midVariantKey);
+      expect(readColumn(midTombRow.rows[0], "deleted_at")).not.toBeNull();
+      expect(readColumn(midTombRow.rows[0], "purge_after")).not.toBeNull();
+      expect(readColumn(midTombRow.rows[0], "variants", "w320", "key")).toBe(
+        midVariantKey,
+      );
 
-      const keptMidObjs = await db!.query(
+      const keptMidObjs = await connectedDb().query(
         `select name from storage.objects
           where bucket_id = $1 and name = any($2::text[])
           order by name`,
         [MEDIA_BUCKET, [midMasterKey, midVariantKey]],
       );
 
-      expect(keptMidObjs.rows.map((r) => r.name)).toEqual(
+      expect(keptMidObjs.rows.map((r) => readColumn(r, "name"))).toEqual(
         [midMasterKey, midVariantKey].sort(),
       );
     });
 
     it("registers an upload only after the person's own token reads it as ready in the organization Web Studio selected, and a retry writes no second object (WP6 rest, pull request 2, invariants 1, 3 and 4)", async () => {
-      process.env.NEXT_PUBLIC_SUPABASE_URL = url!;
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anonKey!;
+      process.env.NEXT_PUBLIC_SUPABASE_URL = url;
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anonKey;
 
       const { webStudioMediaRegisterEndpoint } =
         await import("../../../../apps/admin/src/cms/media-endpoints");
 
-      const register = webStudioMediaRegisterEndpoint.handler as (
-        req: unknown,
-      ) => Promise<Response>;
+      const { BasePayload, createPayloadRequest } =
+        await import("../../../../apps/admin/node_modules/payload/dist/index.js");
+
+      const payload = Object.assign(new BasePayload(), { marker: "payload" });
+      payload.config = await (
+        await import("../../../../apps/admin/payload.config")
+      ).default;
 
       registered.length = 0;
 
@@ -2127,14 +2129,16 @@ describe.skipIf(!required && !configured)(
         isTenantAdmin: false,
       });
 
-      const ask = (
+      const ask = async (
         user: CreatedUser,
         who: ReturnType<typeof actor>,
         assetId: string,
       ) =>
-        register(
-          Object.assign(
-            new Request(
+        await webStudioMediaRegisterEndpoint.handler(
+          await createPayloadRequest({
+            payload,
+            user: who,
+            req: new Request(
               "http://127.0.0.1:3001/web-studio/api/web-studio/media/register",
               {
                 method: "POST",
@@ -2145,8 +2149,8 @@ describe.skipIf(!required && !configured)(
                 body: JSON.stringify({ assetId, alt: "Registered" }),
               },
             ),
-            { user: who, payload: { marker: "payload" }, context: {} },
-          ),
+            context: {},
+          }),
         );
 
       const bytes = await sharp({
@@ -2155,11 +2159,10 @@ describe.skipIf(!required && !configured)(
         .jpeg()
         .toBuffer();
 
-      const upload = async (
+      const stageUpload = async (
         user: CreatedUser,
         tenantId: string,
         assignmentId: string,
-        finalize = true,
       ) => {
         const startRes = await startMediaPost(
           staffRequest("/api/cms/media/start", user, tenantId, assignmentId, {
@@ -2170,11 +2173,7 @@ describe.skipIf(!required && !configured)(
 
         expect(startRes.status).toBe(201);
 
-        const started = (await startRes.json()) as {
-          assetId: string;
-          stagingPath: string;
-          signedUrl: string;
-        };
+        const started = uploadStart.parse(await startRes.json());
 
         createdStorageKeys.add(started.stagingPath);
 
@@ -2186,45 +2185,52 @@ describe.skipIf(!required && !configured)(
 
         expect(put.ok, `signed PUT ${put.status}`).toBe(true);
 
-        if (finalize) {
-          const finalizeRes = await finalizeMediaPost(
-            staffRequest(
-              "/api/cms/media/finalize",
-              user,
-              tenantId,
-              assignmentId,
-              {
-                assetId: started.assetId,
-              },
-            ),
-          );
-
-          expect(finalizeRes.status).toBe(200);
-          await trackAssetKeys(
-            (
-              (await finalizeRes.json()) as {
-                asset: Parameters<typeof trackAssetKeys>[0];
-              }
-            ).asset,
-          );
-        }
-
         return started.assetId;
+      };
+
+      const upload = async (
+        user: CreatedUser,
+        tenantId: string,
+        assignmentId: string,
+      ) => {
+        const assetId = await stageUpload(user, tenantId, assignmentId);
+
+        const finalizeRes = await finalizeMediaPost(
+          staffRequest(
+            "/api/cms/media/finalize",
+            user,
+            tenantId,
+            assignmentId,
+            {
+              assetId,
+            },
+          ),
+        );
+
+        expect(finalizeRes.status).toBe(200);
+        await trackAssetKeys(
+          uploadResult.parse(await finalizeRes.json()).asset,
+        );
+
+        return assetId;
       };
 
       const objectsUnder = async (tenantId: string) =>
         Number(
-          (
-            await db!.query(
-              "select count(*) from storage.objects where bucket_id = $1 and name like $2",
-              [MEDIA_BUCKET, `${tenantId}/%`],
-            )
-          ).rows[0].count,
+          readColumn(
+            (
+              await connectedDb().query(
+                "select count(*) from storage.objects where bucket_id = $1 and name like $2",
+                [MEDIA_BUCKET, `${tenantId}/%`],
+              )
+            ).rows[0],
+            "count",
+          ),
         );
 
       const readyA = await upload(staffA, tenantA, mStaffA);
       const readyB = await upload(staffB, tenantB, mStaffB);
-      const uploadingA = await upload(staffA, tenantA, mStaffA, false);
+      const uploadingA = await stageUpload(staffA, tenantA, mStaffA);
       const deletedA = await upload(staffA, tenantA, mStaffA);
       expect(
         (
@@ -2294,7 +2300,7 @@ describe.skipIf(!required && !configured)(
     });
 
     it("AL-2679 PR 1 local Storage proof: late-delete generation race, #2773 variant-bytes mismatch, shared/legacy purge, half-way exists() retry, and disposable guard", async () => {
-      const anonStorage = createClient(url!, anonKey!, {
+      const anonStorage = createClient(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -2314,14 +2320,22 @@ describe.skipIf(!required && !configured)(
         tenantId: string,
         membershipId: string,
       ) => {
-        const started = (await (
-          await startMediaPost(
-            staffRequest("/api/cms/media/start", user, tenantId, membershipId, {
-              byteSize: sampleJpg.byteLength,
-              mimeType: "image/jpeg",
-            }),
-          )
-        ).json()) as { assetId: string; stagingPath: string; token: string };
+        const started = uploadStart.parse(
+          await (
+            await startMediaPost(
+              staffRequest(
+                "/api/cms/media/start",
+                user,
+                tenantId,
+                membershipId,
+                {
+                  byteSize: sampleJpg.byteLength,
+                  mimeType: "image/jpeg",
+                },
+              ),
+            )
+          ).json(),
+        );
 
         createdStorageKeys.add(started.stagingPath);
 
@@ -2347,14 +2361,7 @@ describe.skipIf(!required && !configured)(
 
         expect(finRes.status).toBe(200);
 
-        const { asset } = (await finRes.json()) as {
-          asset: {
-            id: string;
-            contentHash: string;
-            masterKey: string;
-            variants: Record<string, { key: string }>;
-          };
-        };
+        const { asset } = uploadResult.parse(await finRes.json());
 
         createdStorageKeys.add(asset.masterKey);
 
@@ -2382,9 +2389,9 @@ describe.skipIf(!required && !configured)(
         .jpeg({ quality: 80 })
         .toBuffer();
 
-      const a1VariantKey = a1.variants.w320!.key;
-      await realAdminClient!.storage.from(MEDIA_BUCKET).remove([a1VariantKey]);
-      await realAdminClient!.storage
+      const a1VariantKey = readRequiredRow(a1.variants.w320).key;
+      await storageAdmin.storage.from(MEDIA_BUCKET).remove([a1VariantKey]);
+      await storageAdmin.storage
         .from(MEDIA_BUCKET)
         .upload(a1VariantKey, tamperedBytes, {
           contentType: "image/jpeg",
@@ -2393,7 +2400,7 @@ describe.skipIf(!required && !configured)(
 
       const a2 = await startAndFinalize(staffA, tenantA, mStaffA);
       expect(a2.masterKey).not.toBe(a1.masterKey);
-      expect(a2.variants.w320!.key).not.toBe(a1VariantKey);
+      expect(readRequiredRow(a2.variants.w320).key).not.toBe(a1VariantKey);
 
       const del1 = await deleteMediaPost(
         staffRequest("/api/cms/media/delete", staffA, tenantA, mStaffA, {
@@ -2402,7 +2409,7 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(del1.status).toBe(200);
-      await db!.query(
+      await connectedDb().query(
         `UPDATE public.media_assets
             SET deleted_at = clock_timestamp() - interval '40 days',
                 purge_after = clock_timestamp() - interval '5 days'
@@ -2410,31 +2417,31 @@ describe.skipIf(!required && !configured)(
         [a1.id],
       );
 
-      const openRes = await realAdminClient!.rpc("open_media_purge_run", {
+      const openRes = await storageAdmin.rpc("open_media_purge_run", {
         p_ttl_seconds: 300,
       });
 
       expect(openRes.error).toBeNull();
 
-      const fenceToken = (openRes.data as { fencing_token: string })
-        .fencing_token;
+      const fenceToken = readText(readColumn(openRes.data, "fencing_token"));
 
-      const claimRes = await realAdminClient!.rpc(
-        "claim_media_generation_purges",
-        {
-          p_fencing_token: fenceToken,
-          p_limit: 50,
-          p_disposable_tenant_id: tenantA,
-        },
-      );
+      const claimRes = await storageAdmin.rpc("claim_media_generation_purges", {
+        p_fencing_token: fenceToken,
+        p_limit: 50,
+        p_disposable_tenant_id: tenantA,
+      });
 
       expect(claimRes.error).toBeNull();
 
-      const a1Claim = (
-        claimRes.data as {
-          claims: { claim_id: string; storage_keys: string[] }[];
-        }
-      ).claims.find((c) => c.storage_keys.includes(a1.masterKey));
+      const a1Claim = z
+        .array(
+          z.looseObject({
+            claim_id: z.string(),
+            storage_keys: z.array(z.string()),
+          }),
+        )
+        .parse(readColumn(claimRes.data, "claims"))
+        .find((c) => c.storage_keys.includes(a1.masterKey));
 
       expect(a1Claim).toBeDefined();
 
@@ -2442,31 +2449,37 @@ describe.skipIf(!required && !configured)(
       expect(a3.masterKey).not.toBe(a1.masterKey);
       expect(a3.masterKey).toBe(a2.masterKey);
 
-      const rmLate = await realAdminClient!.storage
+      const rmLate = await storageAdmin.storage
         .from(MEDIA_BUCKET)
-        .remove(a1Claim!.storage_keys);
+        .remove(readRequiredRow(a1Claim).storage_keys);
 
       expect(rmLate.error).toBeNull();
 
-      const compRes = await realAdminClient!.rpc("complete_media_purge_claim", {
-        p_fencing_token: fenceToken,
-        p_claim_id: a1Claim!.claim_id,
-        p_outcome: "purged",
-        p_failure_code: null,
-      });
+      const compRes = await storageAdmin.rpc(
+        "complete_media_purge_claim",
+        rpcArgs("complete_media_purge_claim", {
+          p_fencing_token: fenceToken,
+          p_claim_id: readRequiredRow(a1Claim).claim_id,
+          p_outcome: "purged",
+          p_failure_code: null,
+        }),
+      );
 
       expect(compRes.error).toBeNull();
 
-      const finRunRes = await realAdminClient!.rpc("finish_media_purge_run", {
-        p_fencing_token: fenceToken,
-        p_status: "completed",
-        p_counts: {},
-        p_failure_code: null,
-      });
+      const finRunRes = await storageAdmin.rpc(
+        "finish_media_purge_run",
+        rpcArgs("finish_media_purge_run", {
+          p_fencing_token: fenceToken,
+          p_status: "completed",
+          p_counts: {},
+          p_failure_code: null,
+        }),
+      );
 
       expect(finRunRes.error).toBeNull();
 
-      const a1Check = await realAdminClient!.storage
+      const a1Check = await storageAdmin.storage
         .from(MEDIA_BUCKET)
         .exists(a1.masterKey);
 
@@ -2490,12 +2503,12 @@ describe.skipIf(!required && !configured)(
 
       expect(b1Serve.status).toBe(200);
 
-      const a1Row = await db!.query(
+      const a1Row = await connectedDb().query(
         "SELECT purged_at FROM public.media_assets WHERE id = $1",
         [a1.id],
       );
 
-      expect(a1Row.rows[0]!.purged_at).not.toBeNull();
+      expect(readColumn(a1Row.rows[0], "purged_at")).not.toBeNull();
 
       const del2 = await deleteMediaPost(
         staffRequest("/api/cms/media/delete", staffA, tenantA, mStaffA, {
@@ -2504,7 +2517,7 @@ describe.skipIf(!required && !configured)(
       );
 
       expect(del2.status).toBe(200);
-      await db!.query(
+      await connectedDb().query(
         `UPDATE public.media_assets
             SET deleted_at = clock_timestamp() - interval '40 days',
                 purge_after = clock_timestamp() - interval '5 days'
@@ -2517,20 +2530,20 @@ describe.skipIf(!required && !configured)(
       const legacyVariant = buildMediaVariantKey(tenantA, legacyHash, "w320");
       createdStorageKeys.add(legacyMaster);
       createdStorageKeys.add(legacyVariant);
-      await realAdminClient!.storage
+      await storageAdmin.storage
         .from(MEDIA_BUCKET)
         .upload(legacyMaster, sampleJpg, {
           contentType: "image/jpeg",
           upsert: false,
         });
-      await realAdminClient!.storage
+      await storageAdmin.storage
         .from(MEDIA_BUCKET)
         .upload(legacyVariant, tamperedBytes, {
           contentType: "image/jpeg",
           upsert: false,
         });
       const legacyId = randomUUID();
-      await db!.query(
+      await connectedDb().query(
         `INSERT INTO public.media_assets (
            id, tenant_id, status, declared_byte_size, declared_mime_type,
            mime_type, content_hash, generation, master_key, variants,
@@ -2556,7 +2569,7 @@ describe.skipIf(!required && !configured)(
           }),
         ],
       );
-      await db!.query(
+      await connectedDb().query(
         `INSERT INTO public.media_storage_generations (
            tenant_id, content_hash, generation, master_key, variants, state
          ) VALUES ($1, $2, '', $3, $4::jsonb, 'active')
@@ -2577,14 +2590,16 @@ describe.skipIf(!required && !configured)(
         ],
       );
 
-      const abandoned = (await (
-        await startMediaPost(
-          staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
-            byteSize: sampleJpg.byteLength,
-            mimeType: "image/jpeg",
-          }),
-        )
-      ).json()) as { assetId: string; stagingPath: string; token: string };
+      const abandoned = uploadStart.parse(
+        await (
+          await startMediaPost(
+            staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+              byteSize: sampleJpg.byteLength,
+              mimeType: "image/jpeg",
+            }),
+          )
+        ).json(),
+      );
 
       createdStorageKeys.add(abandoned.stagingPath);
 
@@ -2595,7 +2610,7 @@ describe.skipIf(!required && !configured)(
         });
 
       expect(abUp.error).toBeNull();
-      await db!.query(
+      await connectedDb().query(
         `UPDATE public.media_assets
             SET created_at = clock_timestamp() - interval '10 days',
                 upload_token_expires_at = clock_timestamp() - interval '9 days'
@@ -2613,19 +2628,16 @@ describe.skipIf(!required && !configured)(
       expect(purgeSummary.purged).toBeGreaterThanOrEqual(1);
       expect(purgeSummary.failedStorageCalls).toBe(0);
       expect(
-        (await realAdminClient!.storage.from(MEDIA_BUCKET).exists(legacyMaster))
+        (await storageAdmin.storage.from(MEDIA_BUCKET).exists(legacyMaster))
+          .data,
+      ).toBe(false);
+      expect(
+        (await storageAdmin.storage.from(MEDIA_BUCKET).exists(legacyVariant))
           .data,
       ).toBe(false);
       expect(
         (
-          await realAdminClient!.storage
-            .from(MEDIA_BUCKET)
-            .exists(legacyVariant)
-        ).data,
-      ).toBe(false);
-      expect(
-        (
-          await realAdminClient!.storage
+          await storageAdmin.storage
             .from(MEDIA_BUCKET)
             .exists(abandoned.stagingPath)
         ).data,
@@ -2647,7 +2659,7 @@ describe.skipIf(!required && !configured)(
       const editorKey = `editor/${tenantA}/${staffA.id}/${randomUUID()}.jpg`;
       const emailKey = `email-assets/${tenantA}/probe/${randomUUID()}.jpg`;
 
-      const donorStorageClient = createClient(url!, anonKey!, {
+      const donorStorageClient = createClient(mediaUrl, uploadKey, {
         global: {
           headers: {
             Authorization: `Bearer ${donorA.accessToken}`,
@@ -2655,7 +2667,7 @@ describe.skipIf(!required && !configured)(
         },
       });
 
-      const staffStorageClient = createClient(url!, anonKey!, {
+      const staffStorageClient = createClient(mediaUrl, uploadKey, {
         global: {
           headers: {
             Authorization: `Bearer ${staffA.accessToken}`,
@@ -2663,11 +2675,48 @@ describe.skipIf(!required && !configured)(
         },
       });
 
-      const anonStorage = createClient(url!, anonKey!, {
+      const anonStorage = createClient(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
-      let primaryError: unknown;
+      const cleanup = async (primaryError?: unknown) => {
+        const cleanupErrors: string[] = [];
+
+        for (const [bucket, key] of [
+          ["profiles", profileKey],
+          ["document-uploads", editorKey],
+          ["email-assets", emailKey],
+        ] as const) {
+          try {
+            const { error } = await storageAdmin.storage
+              .from(bucket)
+              .remove([key]);
+
+            if (error) {
+              cleanupErrors.push(`${bucket}/${key}: ${error.message}`);
+            }
+          } catch (error) {
+            cleanupErrors.push(
+              `${bucket}/${key}: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        }
+
+        if (cleanupErrors.length > 0) {
+          const cleanupError = new Error(
+            `Disposable Storage closure proof cleanup failed: ${cleanupErrors.join("; ")}`,
+          );
+
+          const hasPrimaryError = Boolean(primaryError);
+
+          throw hasPrimaryError
+            ? new AggregateError(
+                [primaryError, cleanupError],
+                `Disposable Storage closure proof failed and cleanup also failed: ${cleanupErrors.join("; ")}`,
+              )
+            : cleanupError;
+        }
+      };
 
       try {
         const upProfile = await donorStorageClient.storage
@@ -2691,7 +2740,7 @@ describe.skipIf(!required && !configured)(
           "document-uploads owner folder upload",
         ).toBeNull();
 
-        const upEmail = await realAdminClient!.storage
+        const upEmail = await storageAdmin.storage
           .from("email-assets")
           .upload(emailKey, probeBytes, {
             contentType: "image/jpeg",
@@ -2737,7 +2786,7 @@ describe.skipIf(!required && !configured)(
           `${url}/storage/v1/object/authenticated/profiles/${profileKey}`,
           {
             headers: {
-              apikey: anonKey!,
+              apikey: uploadKey,
               Authorization: `Bearer ${donorA.accessToken}`,
             },
           },
@@ -2752,7 +2801,7 @@ describe.skipIf(!required && !configured)(
           `${url}/storage/v1/object/authenticated/profiles/${profileKey}`,
           {
             headers: {
-              apikey: anonKey!,
+              apikey: uploadKey,
               Authorization: `Bearer ${staffA.accessToken}`,
             },
           },
@@ -2764,7 +2813,7 @@ describe.skipIf(!required && !configured)(
           `${url}/storage/v1/object/authenticated/profiles/${profileKey}`,
           {
             headers: {
-              apikey: anonKey!,
+              apikey: uploadKey,
               Authorization: `Bearer ${staffB.accessToken}`,
             },
           },
@@ -2776,7 +2825,7 @@ describe.skipIf(!required && !configured)(
           `${url}/storage/v1/object/authenticated/document-uploads/${editorKey}`,
           {
             headers: {
-              apikey: anonKey!,
+              apikey: uploadKey,
               Authorization: `Bearer ${staffA.accessToken}`,
             },
           },
@@ -2791,7 +2840,7 @@ describe.skipIf(!required && !configured)(
           `${url}/storage/v1/object/authenticated/document-uploads/${editorKey}`,
           {
             headers: {
-              apikey: anonKey!,
+              apikey: uploadKey,
               Authorization: `Bearer ${donorA.accessToken}`,
             },
           },
@@ -2803,7 +2852,7 @@ describe.skipIf(!required && !configured)(
           `${url}/storage/v1/object/authenticated/document-uploads/${editorKey}`,
           {
             headers: {
-              apikey: anonKey!,
+              apikey: uploadKey,
               Authorization: `Bearer ${staffB.accessToken}`,
             },
           },
@@ -2820,11 +2869,7 @@ describe.skipIf(!required && !configured)(
 
         expect(startRes.status).toBe(201);
 
-        const started = (await startRes.json()) as {
-          assetId: string;
-          stagingPath: string;
-          token: string;
-        };
+        const started = uploadStart.parse(await startRes.json());
 
         createdStorageKeys.add(started.stagingPath);
 
@@ -2844,13 +2889,7 @@ describe.skipIf(!required && !configured)(
 
         expect(finRes.status).toBe(200);
 
-        const finalized = (await finRes.json()) as {
-          asset: {
-            id: string;
-            masterKey: string;
-            variants: Record<string, { key: string }>;
-          };
-        };
+        const finalized = uploadResult.parse(await finRes.json());
 
         await trackAssetKeys(finalized.asset);
 
@@ -2866,47 +2905,18 @@ describe.skipIf(!required && !configured)(
 
         expect(custodyRes.status).toBe(200);
       } catch (error) {
-        primaryError = error;
-      } finally {
-        const cleanupErrors: string[] = [];
+        await cleanup(error);
 
-        for (const [bucket, key] of [
-          ["profiles", profileKey],
-          ["document-uploads", editorKey],
-          ["email-assets", emailKey],
-        ] as const) {
-          try {
-            const { error } = await realAdminClient!.storage
-              .from(bucket)
-              .remove([key]);
+        const failed = Boolean(error);
 
-            if (error) {
-              cleanupErrors.push(`${bucket}/${key}: ${error.message}`);
-            }
-          } catch (error) {
-            cleanupErrors.push(
-              `${bucket}/${key}: ${error instanceof Error ? error.message : String(error)}`,
-            );
-          }
+        if (failed) {
+          throw error;
         }
 
-        if (cleanupErrors.length > 0) {
-          const cleanupError = new Error(
-            `Disposable Storage closure proof cleanup failed: ${cleanupErrors.join("; ")}`,
-          );
-
-          primaryError = primaryError
-            ? new AggregateError(
-                [primaryError, cleanupError],
-                `Disposable Storage closure proof failed and cleanup also failed: ${cleanupErrors.join("; ")}`,
-              )
-            : cleanupError;
-        }
+        return;
       }
 
-      if (primaryError) {
-        throw primaryError;
-      }
+      await cleanup();
     });
   },
 );

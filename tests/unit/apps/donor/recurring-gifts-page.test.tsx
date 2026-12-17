@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { getQueryClient } from "@asym/database/providers";
+import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import React from "react";
 import type { ComponentType } from "react";
 import {
   afterEach,
@@ -28,35 +29,34 @@ const LINKED_WALLET = {
   ],
 };
 
-const state = vi.hoisted(() => ({
-  gifts: [] as unknown[],
-  giftsComplete: undefined as boolean | undefined,
-  wallet: null as unknown,
+interface RecurringState {
+  gifts: ReturnType<typeof gift>[];
+  giftsComplete: boolean | undefined;
+  wallet: { status: "unavailable"; methods: [] } | null;
+}
+
+const state = vi.hoisted((): RecurringState => ({
+  gifts: [],
+  giftsComplete: undefined,
+  wallet: null,
 }));
 
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
+const unexpected: string[] = [];
 
-vi.mock("../../../../packages/database/hooks/index", () => ({
-  useDonorPortalSnapshot: () => ({
-    data: {
-      recurringGifts: state.gifts,
-      recurringGiftsComplete: state.giftsComplete,
-    },
-    isLoading: false,
-    error: null,
-  }),
-  useDonorWallet: () => ({ data: state.wallet ?? LINKED_WALLET }),
-}));
+function renderGifts() {
+  const client = getQueryClient();
+  client.setQueryData(["donor", "portal"], {
+    recurringGifts: state.gifts,
+    recurringGiftsComplete: state.giftsComplete,
+  });
+  client.setQueryData(["donor", "wallet"], state.wallet ?? LINKED_WALLET);
+
+  return render(
+    <QueryClientProvider client={client}>
+      <RecurringGiftsPage />
+    </QueryClientProvider>,
+  );
+}
 
 let RecurringGiftsPage: ComponentType;
 
@@ -68,18 +68,43 @@ beforeAll(async () => {
 }, 20_000);
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
+    unexpected.push(`${init.method} ${path}`);
+    throw new Error(`Unexpected request ${path}`);
+  });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 20, 12));
 });
 
 afterEach(() => {
   cleanup();
+  getQueryClient().clear();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+
   vi.useRealTimers();
   state.gifts = [];
   state.wallet = null;
 });
 
-const gift = (overrides: Record<string, unknown>) => ({
+interface GiftOverrides {
+  id?: string;
+  amountCents?: number;
+  amount?: number;
+  currency?: string | null;
+  frequency?: string;
+  status?: string;
+  nextChargeAt?: string | null;
+  paymentMethodLabel?: string;
+  designation?: { id: string; name: string; type: string; avatarUrl: null };
+  missionary?: { id: string; name: string; avatarUrl: null };
+  fund?: { id: string; name: string };
+}
+
+const gift = (overrides: GiftOverrides) => ({
   id: "gift",
   amountCents: 5000,
   amount: 50,
@@ -126,7 +151,7 @@ describe("Recurring gifts", () => {
         fund: { id: "f", name: "Nairobi Water Wells" },
       }),
     ];
-    render(<RecurringGiftsPage />);
+    renderGifts();
 
     expect(
       screen.getByRole("heading", { level: 1, name: "Recurring gifts" }),
@@ -156,7 +181,7 @@ describe("Recurring gifts", () => {
     state.gifts = [
       gift({ id: "gift-jordan", paymentMethodLabel: "Visa ending in 1111" }),
     ];
-    render(<RecurringGiftsPage />);
+    renderGifts();
 
     expect(
       screen.getByRole("status", { name: "Billing availability" }).textContent,
@@ -171,10 +196,15 @@ describe("Recurring gifts", () => {
 
   it("AL-2681 part C-3 fix round B6: the unavailable sentence arrives in a polite status region that was on the page before it, and is said once", () => {
     state.gifts = [gift({ id: "gift-jordan" })];
-    const view = render(<RecurringGiftsPage />);
+    const view = renderGifts();
     const regionsBefore = screen.getAllByRole("status");
     state.wallet = { status: "unavailable", methods: [] };
-    view.rerender(<RecurringGiftsPage />);
+    getQueryClient().setQueryData(["donor", "wallet"], state.wallet);
+    view.rerender(
+      <QueryClientProvider client={getQueryClient()}>
+        <RecurringGiftsPage />
+      </QueryClientProvider>,
+    );
 
     const sentence =
       "Saved payment methods and billing settings aren't available here yet.";
@@ -195,7 +225,7 @@ describe("Recurring gifts", () => {
     "uses canonical %s minor units for each gift and its monthly total",
     (currency, amountCents, expected) => {
       state.gifts = [gift({ currency, amountCents, amount: 999 })];
-      render(<RecurringGiftsPage />);
+      renderGifts();
 
       const row = screen.getByRole("listitem", { name: "Jordan Hale" });
       expect(within(row).getByText(expected)).toBeTruthy();
@@ -209,7 +239,7 @@ describe("Recurring gifts", () => {
       gift({ id: "usd", currency: "USD" }),
       gift({ id: "eur", currency: "EUR" }),
     ];
-    render(<RecurringGiftsPage />);
+    renderGifts();
 
     expect(screen.getByText("$50.00 a month")).toBeTruthy();
     expect(screen.getByText("€50.00 a month")).toBeTruthy();
@@ -224,7 +254,7 @@ describe("Recurring gifts", () => {
     "does not infer a currency for an unknown %s gift",
     (currency) => {
       state.gifts = [gift({ currency })];
-      render(<RecurringGiftsPage />);
+      renderGifts();
 
       expect(screen.getByText("Amount unavailable a month")).toBeTruthy();
       expect(screen.getByText("Monthly total unavailable")).toBeTruthy();
@@ -244,7 +274,7 @@ describe("Recurring gifts", () => {
       gift({ id: "paused", currency: "USD", status: "paused" }),
       gift({ id: "stopped", currency: "", status: "cancelled" }),
     ];
-    render(<RecurringGiftsPage />);
+    renderGifts();
 
     expect(screen.getByText("€100.00 a month")).toBeTruthy();
     expect(screen.getByText(/From 2 active gifts/)).toBeTruthy();
@@ -257,7 +287,7 @@ describe("Recurring gifts", () => {
       state.gifts = [
         gift({ currency: "EUR", frequency, amountCents: 1200, amount: 12 }),
       ];
-      render(<RecurringGiftsPage />);
+      renderGifts();
 
       expect(screen.getByText("€12.00 every 2 weeks")).toBeTruthy();
       expect(screen.getByText("€26.00 a month")).toBeTruthy();
@@ -281,7 +311,7 @@ describe("Recurring gifts", () => {
         amount: 0.03,
       }),
     ];
-    render(<RecurringGiftsPage />);
+    renderGifts();
 
     expect(screen.getByText("$0.13 a month")).toBeTruthy();
     expect(screen.getAllByText("$0.03 every 2 weeks")).toHaveLength(2);
@@ -290,17 +320,17 @@ describe("Recurring gifts", () => {
   it("explains spreading only for quarterly and annual gifts", () => {
     const spread = /spread across the months/;
     state.gifts = [gift({ id: "monthly-only" })];
-    const view = render(<RecurringGiftsPage />);
+    const view = renderGifts();
     expect(screen.queryByText(spread)).toBeNull();
     view.unmount();
 
     state.gifts = [gift({ id: "weekly", frequency: "weekly", amount: 10 })];
-    const weekly = render(<RecurringGiftsPage />);
+    const weekly = renderGifts();
     expect(screen.queryByText(spread)).toBeNull();
     weekly.unmount();
 
     state.gifts = [gift({ id: "yearly", frequency: "annually", amount: 600 })];
-    render(<RecurringGiftsPage />);
+    renderGifts();
     expect(screen.getByText(spread)).toBeTruthy();
   });
 
@@ -319,7 +349,7 @@ describe("Recurring gifts", () => {
         missionary: { id: "x", name: "Field Team 2", avatarUrl: null },
       }),
     ];
-    render(<RecurringGiftsPage />);
+    renderGifts();
     expect(screen.getByText("Paused")).toBeTruthy();
     expect(screen.getByText("No gift scheduled while paused")).toBeTruthy();
     expect(screen.getByText("Stopped")).toBeTruthy();
@@ -335,7 +365,7 @@ describe("Recurring gifts", () => {
         frequency: "biweekly",
       }),
     ];
-    render(<RecurringGiftsPage />);
+    renderGifts();
     const jordan = screen.getByRole("listitem", { name: "Jordan Hale" });
     expect(within(jordan).getByText("$26.00 every 2 weeks")).toBeTruthy();
     // 26 gifts a year over 12 months.
@@ -345,7 +375,7 @@ describe("Recurring gifts", () => {
 
   it("shows gifts and their total in the gift's own currency", () => {
     state.gifts = [gift({ id: "gift-jordan", currency: "cad" })];
-    render(<RecurringGiftsPage />);
+    renderGifts();
     const jordan = screen.getByRole("listitem", { name: "Jordan Hale" });
     expect(within(jordan).getByText("CA$50.00 a month")).toBeTruthy();
     expect(screen.getAllByText("CA$50.00 a month")).toHaveLength(2);
@@ -366,7 +396,7 @@ describe("Recurring gifts", () => {
         missionary: { id: "t", name: "Field Team 1", avatarUrl: null },
       }),
     ];
-    render(<RecurringGiftsPage />);
+    renderGifts();
     expect(screen.getByText("Monthly total unavailable")).toBeTruthy();
     expect(
       screen.getByText(
@@ -383,7 +413,7 @@ describe("Recurring gifts", () => {
     state.giftsComplete = false;
 
     try {
-      render(<RecurringGiftsPage />);
+      renderGifts();
       expect(screen.getByText("Monthly total unavailable")).toBeTruthy();
       expect(
         screen.queryByText("$50.00 a month", { exact: true }),
@@ -398,7 +428,7 @@ describe("Recurring gifts", () => {
   });
 
   it("tells a donor with no recurring gifts what one is, with no link to a deleted page", () => {
-    render(<RecurringGiftsPage />);
+    renderGifts();
     expect(screen.getByText("No recurring gifts yet")).toBeTruthy();
     expect(screen.queryAllByRole("link")).toEqual([]);
     expect(

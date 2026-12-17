@@ -1,8 +1,9 @@
 import { writeFile } from "node:fs/promises";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
+import { z } from "zod";
 
-import { expect, test } from "./test";
+import { expect, test, taskActionCounts } from "./test";
 
 import type { Page } from "@playwright/test";
 
@@ -22,21 +23,30 @@ async function control(page: Page, detail: FixtureCommand) {
 }
 
 async function counts(page: Page) {
-  return JSON.parse(
-    (await page
-      .getByRole("status", { name: "Task action counts", includeHidden: true })
-      .textContent()) || "{}",
+  return await taskActionCounts(
+    page.getByRole("status", {
+      name: "Task action counts",
+      includeHidden: true,
+    }),
   );
 }
 
+const taskDeletionState = z.object({
+  mode: z.string(),
+  pending: z.boolean(),
+  taskIds: z.array(z.string()),
+});
+
 async function fixtureState(page: Page) {
-  return JSON.parse(
-    (await page
-      .getByRole("status", {
-        name: "Task deletion fixture state",
-        includeHidden: true,
-      })
-      .textContent()) || "{}",
+  return taskDeletionState.parse(
+    JSON.parse(
+      (await page
+        .getByRole("status", {
+          name: "Task deletion fixture state",
+          includeHidden: true,
+        })
+        .textContent()) || "{}",
+    ),
   );
 }
 

@@ -1,5 +1,6 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -7,40 +8,51 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { PENDING_FOLLOW_REQUESTS_QUERY_KEY } from "../../../../packages/database/hooks/missionary-portal";
 import { AppHeader } from "../../../../apps/missionary/components/app-header";
 import { AppSidebar } from "../../../../apps/missionary/components/app-sidebar";
 import { SidebarProvider } from "../../../../packages/ui/components/shadcn/sidebar";
 
-const counts = vi.hoisted(() => ({ followRequests: 4, overdue: 0 }));
+const counts = { followRequests: 4, overdue: 0 };
 const screenSize = vi.hoisted(() => ({ phone: false }));
 
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: vi.fn(),
-  subscribeToClientAuthState: () => () => {},
-}));
+function Workspace({ children }: { children: React.ReactNode }) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/",
-}));
+  const tasks = Array.from({ length: counts.overdue }, (_, index) => ({
+    id: `task-${index}`,
+    title: "Call partner",
+    priority: "none",
+    status: "not_started",
+    due_date: "2001-01-01",
+  }));
 
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryPortalSnapshot: () => ({ data: {} }),
-  usePendingFollowRequestCount: () => ({ data: counts.followRequests }),
-}));
+  client.setQueryData(["missionary", "portal"], { tasks });
+  client.setQueryData(PENDING_FOLLOW_REQUESTS_QUERY_KEY, counts.followRequests);
 
-// The overdue count comes from the portal snapshot; stub the view builder so
-// the test controls it directly.
-vi.mock("@asym/missionary/components/dashboard-view", () => ({
-  buildMissionaryDashboardView: () => ({
-    pendingTasks: Array.from({ length: counts.overdue }, () => ({
-      overdue: true,
-    })),
-  }),
-}));
+  return (
+    <PathnameContext value="/">
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </PathnameContext>
+  );
+}
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path !== "/api/auth/session?profile=1") {
+      throw new Error(`Unexpected route ${path}`);
+    }
+
+    return Response.json({ error: "Signed out" }, { status: 401 });
+  });
   counts.followRequests = 4;
   counts.overdue = 0;
   screenSize.phone = false;
@@ -64,24 +76,28 @@ afterEach(() => {
 
 function renderSidebar({ open = true }: { open?: boolean } = {}) {
   return render(
-    <SidebarProvider defaultOpen={open}>
-      <AppSidebar role="missionary" />
-      <AppHeader title="Home" />
-    </SidebarProvider>,
+    <Workspace>
+      <SidebarProvider defaultOpen={open}>
+        <AppSidebar role="missionary" />
+        <AppHeader title="Home" />
+      </SidebarProvider>
+    </Workspace>,
   );
 }
 
-it.each([undefined, "/logo.png"])(
+test.each([undefined, "/logo.png"])(
   "names the organization home link when the sidebar is collapsed (logo %s)",
   (tenantLogo) => {
     render(
-      <SidebarProvider defaultOpen={false}>
-        <AppSidebar
-          role="missionary"
-          tenantName="Chiang Mai Sending Society"
-          tenantLogo={tenantLogo}
-        />
-      </SidebarProvider>,
+      <Workspace>
+        <SidebarProvider defaultOpen={false}>
+          <AppSidebar
+            role="missionary"
+            tenantName="Chiang Mai Sending Society"
+            tenantLogo={tenantLogo}
+          />
+        </SidebarProvider>
+      </Workspace>,
     );
     expect(
       screen

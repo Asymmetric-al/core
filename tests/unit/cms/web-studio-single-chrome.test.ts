@@ -15,7 +15,7 @@ describe("Web Studio single chrome", () => {
     expect(globalsImport).toBeGreaterThan(orderImport);
 
     const order = read("apps/admin/app/css-layer-order.css");
-    const statement = order.match(/@layer\s+([^;]+);/)?.[1] ?? "";
+    const statement = /@layer\s+([^;]+);/.exec(order)?.[1] ?? "";
     expect(statement.split(",").map((name) => name.trim())).toEqual([
       "properties",
       "ui-sdk",

@@ -1,10 +1,21 @@
+import {
+  readBoolean,
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
+import { isObject, isString } from "../../helpers/workflow-values";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import { z } from "zod";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 import { assessEnvironmentMarker } from "../../../../scripts/lib/environment-marker.mjs";
@@ -26,67 +37,57 @@ function assertSafeReplayAdminUrl(adminUrl: string): void {
   }
 }
 
-function readPgError(err: unknown): {
-  code?: string;
-  message?: string;
-  hint?: string;
-} {
-  if (typeof err !== "object" || err === null) {
-    return {};
-  }
-
-  const record: Record<string, unknown> = Object.fromEntries(
-    Object.entries(err),
+function readPgError(err: unknown) {
+  const fields = new Map<string, unknown>(
+    isObject(err) ? Object.entries(err) : [],
   );
 
-  const out: { code?: string; message?: string; hint?: string } = {};
+  const code = fields.get("code");
+  const message = fields.get("message");
+  const hint = fields.get("hint");
+  const detail = isString(message) ? message : undefined;
 
-  if (typeof record.code === "string") {
-    out.code = record.code;
-  }
+  const description =
+    detail ?? (err instanceof Error ? err.message : undefined);
 
-  if (typeof record.message === "string") {
-    out.message = record.message;
-  } else if (err instanceof Error) {
-    out.message = err.message;
-  }
-
-  if (typeof record.hint === "string") {
-    out.hint = record.hint;
-  }
-
-  return out;
+  return {
+    ...(isString(code) ? { code } : undefined),
+    ...(description === undefined ? undefined : { message: description }),
+    ...(isString(hint) ? { hint } : undefined),
+  };
 }
 
 async function waitForLockWait(
-  admin: pg.Client,
+  admin: Client,
   pid: number,
   timeoutMs = 5000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
 
   while (Date.now() < deadline) {
-    const res = await admin.query<{ waiting: boolean }>(
+    const res = await admin.query(
       "select wait_event_type = 'Lock' as waiting from pg_stat_activity where pid = $1",
       [pid],
     );
 
-    if (res.rows[0]?.waiting) {
+    if (readOptionalColumn(res.rows[0], "waiting") === true) {
       return;
     }
 
-    await new Promise((r) => setTimeout(r, 15));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 15);
+    });
   }
 
   throw new Error(`Timed out waiting for backend ${pid} to block on a lock`);
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
 
-it("refuses non-loopback and routing-override URLs before running N11 rollback SQL", () => {
+test("refuses non-loopback and routing-override URLs before running N11 rollback SQL", () => {
   expect(() =>
     assertSafeReplayAdminUrl("postgres://postgres:pw@db.example.com:5432/app"),
   ).toThrow(/non-loopback/);
@@ -106,6 +107,18 @@ it("refuses non-loopback and routing-override URLs before running N11 rollback S
   ).not.toThrow();
 });
 
+const settingsSites = z.array(
+  z.looseObject({
+    id: z.string(),
+    name: z.string(),
+    footer_credit: z.boolean().optional(),
+  }),
+);
+
+function readSites(row: unknown) {
+  return settingsSites.parse(readColumn(row, "result", "sites"));
+}
+
 type Caller = {
   userId: string;
   tenantId: string;
@@ -116,7 +129,7 @@ type Caller = {
 describe.skipIf(!ADMIN_URL)(
   "N2 part 3 PR A: public Site identity, default-off footer credit, and expand-safe admission (AL-2671)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const tag = randomUUID().slice(0, 8);
 
     const id = {
@@ -187,13 +200,13 @@ describe.skipIf(!ADMIN_URL)(
       roleClass: "staff",
     };
 
-    async function asRole<T extends pg.QueryResultRow = pg.QueryResultRow>(
+    async function asRole(
       role: "anon" | "authenticated",
       caller: Caller | null,
       sql: string,
       params: unknown[] = [],
     ): Promise<{
-      rows: T[];
+      rows: ReturnType<typeof readRows>;
       code: string | null;
       message: string;
       hint: string | null;
@@ -208,37 +221,40 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await db.query(`set local role ${role}`);
 
-        if (caller) {
-          await db.query(
-            `select set_config('request.jwt.claims', $1, true),
+        await (caller
+          ? db.query(
+              `select set_config('request.jwt.claims', $1, true),
                     set_config('request.jwt.claim.sub', '', true),
                     set_config('request.headers', $2, true)`,
-            [
-              JSON.stringify({
-                sub: caller.userId,
-                role,
-                ...(sessionId ? { session_id: sessionId } : {}),
-              }),
-              JSON.stringify({
-                "x-asym-tenant": caller.tenantId,
-                "x-asym-assignment": caller.membershipId,
-                "x-asym-role-class": caller.roleClass,
-              }),
-            ],
-          );
-        } else {
-          await db.query(
-            `select set_config('request.jwt.claims', '', true),
+              [
+                JSON.stringify({
+                  sub: caller.userId,
+                  role,
+                  ...(sessionId ? { session_id: sessionId } : undefined),
+                }),
+                JSON.stringify({
+                  "x-asym-tenant": caller.tenantId,
+                  "x-asym-assignment": caller.membershipId,
+                  "x-asym-role-class": caller.roleClass,
+                }),
+              ],
+            )
+          : db.query(
+              `select set_config('request.jwt.claims', '', true),
                     set_config('request.jwt.claim.sub', '', true),
                     set_config('request.headers', '', true)`,
-          );
-        }
+            ));
 
-        const res = await db.query<T>(sql, params);
+        const res = await db.query(sql, params);
         await db.query("reset role");
         await db.query("rollback to savepoint sp_n23");
 
-        return { rows: res.rows, code: null, message: "", hint: null };
+        return {
+          rows: readRows(res.rows),
+          code: null,
+          message: "",
+          hint: null,
+        };
       } catch (error) {
         const pgErr = readPgError(error);
         await db.query("reset role").catch(() => undefined);
@@ -484,7 +500,7 @@ describe.skipIf(!ADMIN_URL)(
         tenant_id: z.guid(),
       });
 
-      const oldSettings = await asRole<{ result: unknown }>(
+      const oldSettings = await asRole(
         "authenticated",
         adminA,
         "select public.tenant_site_settings($1) as result",
@@ -493,11 +509,12 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(oldSettings.code, oldSettings.message).toBeNull();
       expect(
-        baseSiteSettingsRpcSchema.safeParse(oldSettings.rows[0]!.result)
-          .success,
+        baseSiteSettingsRpcSchema.safeParse(
+          readColumn(oldSettings.rows[0], "result"),
+        ).success,
       ).toBe(true);
 
-      const oldCreate = await asRole<{ result: unknown }>(
+      const oldCreate = await asRole(
         "authenticated",
         adminA,
         "select public.create_site($1, $2) as result",
@@ -506,10 +523,12 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(oldCreate.code, oldCreate.message).toBeNull();
       expect(
-        baseSiteCommandRowSchema.safeParse(oldCreate.rows[0]!.result).success,
+        baseSiteCommandRowSchema.safeParse(
+          readColumn(oldCreate.rows[0], "result"),
+        ).success,
       ).toBe(true);
 
-      const oldStatus = await asRole<{ result: unknown }>(
+      const oldStatus = await asRole(
         "authenticated",
         adminA,
         "select public.set_site_status($1, $2, $3) as result",
@@ -518,12 +537,12 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(oldStatus.code, oldStatus.message).toBeNull();
       expect(
-        baseSiteCommandRowSchema.safeParse(oldStatus.rows[0]!.result).success,
+        baseSiteCommandRowSchema.safeParse(
+          readColumn(oldStatus.rows[0], "result"),
+        ).success,
       ).toBe(true);
 
-      const v2Settings = await asRole<{
-        result: { sites: Record<string, unknown>[] };
-      }>(
+      const v2Settings = await asRole(
         "authenticated",
         adminA,
         "select public.tenant_site_settings_v2($1) as result",
@@ -531,12 +550,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(v2Settings.code, v2Settings.message).toBeNull();
-      expect(v2Settings.rows[0]!.result.sites).toHaveLength(2);
-      expect(
-        v2Settings.rows[0]!.result.sites.every(
-          (site) => site.footer_credit === false,
-        ),
-      ).toBe(true);
+      const v2Sites = readSites(v2Settings.rows[0]);
+      expect(v2Sites).toHaveLength(2);
+      expect(v2Sites.every((site) => site.footer_credit === false)).toBe(true);
 
       const v2Foreign = await asRole(
         "authenticated",
@@ -549,32 +565,33 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("defaults footer_credit to false on existing and newly created Sites and classifies sites.name and sites.footer_credit as public", async () => {
-      const existing = await db.query<{ id: string; footer_credit: boolean }>(
+      const existing = await db.query(
         `select id::text, footer_credit from public.sites where id in ($1, $2, $3) order by id`,
         [id.siteA1, id.siteA2, id.siteB1],
       );
 
-      expect(existing.rows.every((r) => r.footer_credit === false)).toBe(true);
+      expect(
+        readRows(existing.rows).every((r) => r.footer_credit === false),
+      ).toBe(true);
 
       const created = await inAuthenticatedSavepoint(
         "sp_fresh_site_default",
         adminA,
         async () => {
-          const createRes = await db.query<{
-            result: Record<string, unknown>;
-          }>("select public.create_site($1, $2) as result", [
-            id.TA,
-            "Fresh Default Off Site",
-          ]);
+          const createRes = await db.query(
+            "select public.create_site($1, $2) as result",
+            [id.TA, "Fresh Default Off Site"],
+          );
 
-          const createdSite = createRes.rows[0]!.result;
+          const createdSite = readRow(readColumn(createRes.rows[0], "result"));
 
-          const settingsRes = await db.query<{
-            result: { sites: Record<string, unknown>[] };
-          }>("select public.tenant_site_settings_v2($1) as result", [id.TA]);
+          const settingsRes = await db.query(
+            "select public.tenant_site_settings_v2($1) as result",
+            [id.TA],
+          );
 
-          const listed = settingsRes.rows[0]!.result.sites.find(
-            (site) => site.id === createdSite.id,
+          const listed = readSites(settingsRes.rows[0]).find(
+            (site) => site.id === readRowId(createdSite),
           );
 
           return { result: createdSite, listed };
@@ -584,14 +601,7 @@ describe.skipIf(!ADMIN_URL)(
       expect("footer_credit" in created.result).toBe(false);
       expect(created.listed?.footer_credit).toBe(false);
 
-      const policies = await db.query<{
-        field_key: string;
-        surface: string;
-        category: string;
-        visible: boolean;
-        editable: boolean;
-        exportable: boolean;
-      }>(
+      const policies = await db.query(
         `select field_key, surface, sensitivity_category::text as category, visible, editable, exportable
            from public.field_policies
           where tenant_id is null
@@ -600,9 +610,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const map = Object.fromEntries(
-        policies.rows.map((r) => [
-          `${r.field_key} ${r.surface}`,
-          `${r.category} ${r.visible ? "v" : "-"}${r.editable ? "e" : "-"}${r.exportable ? "x" : "-"}`,
+        readRows(policies.rows).map((r) => [
+          `${readText(r.field_key)} ${readText(r.surface)}`,
+          `${readText(r.category)} ${readBoolean(r.visible) ? "v" : "-"}${readBoolean(r.editable) ? "e" : "-"}${readBoolean(r.exportable) ? "x" : "-"}`,
         ]),
       );
 
@@ -670,15 +680,20 @@ describe.skipIf(!ADMIN_URL)(
         [expiredSessionId],
       );
 
-      const beforeExpiredAudit = (
-        await db.query<{ n: number }>(
-          "select count(*)::int as n from public.audit_logs where tenant_id = $1 and resource_type = 'site' and resource_id = $2 and action = 'site_identity_updated'",
-          [id.TA, id.siteA1],
-        )
-      ).rows[0]!.n;
+      const beforeExpiredAudit = readInteger(
+        readColumn(
+          (
+            await db.query(
+              "select count(*)::int as n from public.audit_logs where tenant_id = $1 and resource_type = 'site' and resource_id = $2 and action = 'site_identity_updated'",
+              [id.TA, id.siteA1],
+            )
+          ).rows[0],
+          "n",
+        ),
+      );
 
       await db.query("savepoint sp_expired_proof");
-      let expiredErr: { code?: string; message?: string; hint?: string } = {};
+      let expiredErr: ReturnType<typeof readPgError> | undefined;
 
       try {
         await db.query("set local role authenticated");
@@ -710,27 +725,34 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint sp_expired_proof");
       }
 
-      expect(expiredErr.code).toBe("42501");
-      expect(expiredErr.hint).toBe("FRESH_PROOF_REQUIRED");
+      expect(expiredErr?.code).toBe("42501");
+      expect(expiredErr?.hint).toBe("FRESH_PROOF_REQUIRED");
 
-      const siteAfterExpired = (
-        await db.query<{ name: string; footer_credit: boolean }>(
-          "select name, footer_credit from public.sites where id = $1",
-          [id.siteA1],
-        )
-      ).rows[0]!;
+      const siteAfterExpired = readRow(
+        (
+          await db.query(
+            "select name, footer_credit from public.sites where id = $1",
+            [id.siteA1],
+          )
+        ).rows[0],
+      );
 
       expect(siteAfterExpired).toEqual({
         name: "Alpha Primary",
         footer_credit: false,
       });
 
-      const afterExpiredAudit = (
-        await db.query<{ n: number }>(
-          "select count(*)::int as n from public.audit_logs where tenant_id = $1 and resource_type = 'site' and resource_id = $2 and action = 'site_identity_updated'",
-          [id.TA, id.siteA1],
-        )
-      ).rows[0]!.n;
+      const afterExpiredAudit = readInteger(
+        readColumn(
+          (
+            await db.query(
+              "select count(*)::int as n from public.audit_logs where tenant_id = $1 and resource_type = 'site' and resource_id = $2 and action = 'site_identity_updated'",
+              [id.TA, id.siteA1],
+            )
+          ).rows[0],
+          "n",
+        ),
+      );
 
       expect(afterExpiredAudit).toBe(beforeExpiredAudit);
 
@@ -768,9 +790,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      const settingsB = await asRole<{
-        result: { sites: Record<string, unknown>[] };
-      }>(
+      const settingsB = await asRole(
         "authenticated",
         adminB,
         "select public.tenant_site_settings($1) as result",
@@ -778,8 +798,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(settingsB.code, settingsB.message).toBeNull();
-      expect(settingsB.rows[0]!.result.sites).toHaveLength(1);
-      expect(settingsB.rows[0]!.result.sites[0]!.id).toBe(id.siteB1);
+      const sitesB = readSites(settingsB.rows[0]);
+      expect(sitesB).toHaveLength(1);
+      expect(readRowId(sitesB[0])).toBe(id.siteB1);
 
       const editSessionId = await createProviderSession(
         db,
@@ -809,40 +830,37 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        const updated = await db.query<{ result: Record<string, unknown> }>(
+        const updated = await db.query(
           "select public.set_site_identity($1, $2, $3, $4) as result",
           [id.TA, id.siteA1, "Alpha Missions", true],
         );
 
-        expect(updated.rows[0]!.result).toMatchObject({
+        expect(readColumn(updated.rows[0], "result")).toMatchObject({
           id: id.siteA1,
           tenant_id: id.TA,
           name: "Alpha Missions",
           footer_credit: true,
         });
 
-        const settingsA = await db.query<{
-          result: { sites: Record<string, unknown>[] };
-        }>("select public.tenant_site_settings_v2($1) as result", [id.TA]);
+        const settingsA = await db.query(
+          "select public.tenant_site_settings_v2($1) as result",
+          [id.TA],
+        );
 
-        expect(settingsA.rows[0]!.result.sites).toHaveLength(2);
-        expect(
-          settingsA.rows[0]!.result.sites.find((s) => s.id === id.siteA1),
-        ).toMatchObject({ name: "Alpha Missions", footer_credit: true });
-        expect(
-          settingsA.rows[0]!.result.sites.find((s) => s.id === id.siteA2),
-        ).toMatchObject({ name: "Alpha Campaigns", footer_credit: false });
+        const sitesA = readSites(settingsA.rows[0]);
+        expect(sitesA).toHaveLength(2);
+        expect(sitesA.find((s) => s.id === id.siteA1)).toMatchObject({
+          name: "Alpha Missions",
+          footer_credit: true,
+        });
+        expect(sitesA.find((s) => s.id === id.siteA2)).toMatchObject({
+          name: "Alpha Campaigns",
+          footer_credit: false,
+        });
 
         await db.query("reset role");
 
-        const auditRows = await db.query<{
-          tenant_id: string;
-          user_id: string;
-          action: string;
-          resource_type: string;
-          resource_id: string;
-          details: Record<string, unknown>;
-        }>(
+        const auditRows = await db.query(
           `select tenant_id, user_id, action, resource_type, resource_id, details
              from public.audit_logs
             where tenant_id = $1
@@ -853,7 +871,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(auditRows.rows).toHaveLength(1);
-        expect(auditRows.rows[0]).toEqual({
+        expect(readRow(auditRows.rows[0])).toEqual({
           tenant_id: id.TA,
           user_id: id.userAdminA,
           action: "site_identity_updated",
@@ -866,14 +884,12 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
 
-        const betaRow = await db.query<{
-          name: string;
-          footer_credit: boolean;
-        }>("select name, footer_credit from public.sites where id = $1", [
-          id.siteB1,
-        ]);
+        const betaRow = await db.query(
+          "select name, footer_credit from public.sites where id = $1",
+          [id.siteB1],
+        );
 
-        expect(betaRow.rows[0]).toEqual({
+        expect(readRow(betaRow.rows[0])).toEqual({
           name: "Beta Private",
           footer_credit: false,
         });
@@ -893,9 +909,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(bothNull.code).toBe("22023");
 
-      const renameOnly = await asRole<{
-        result: Record<string, unknown>;
-      }>(
+      const renameOnly = await asRole(
         "authenticated",
         adminA,
         "with flip as (select public.set_site_identity($1, $2, null, true) as first_step), renamed as (select public.set_site_identity($1, $2, $3, null) as result from flip) select result from renamed",
@@ -903,7 +917,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(renameOnly.code, renameOnly.message).toBeNull();
-      expect(renameOnly.rows[0]!.result).toMatchObject({
+      expect(readColumn(renameOnly.rows[0], "result")).toMatchObject({
         id: id.siteA2,
         name: "Alpha Campaigns Renamed",
         footer_credit: true,
@@ -913,39 +927,40 @@ describe.skipIf(!ADMIN_URL)(
         "sp_disable_credit",
         adminA,
         async () => {
-          const enabled = await db.query<{ result: Record<string, unknown> }>(
+          const enabled = await db.query(
             "select public.set_site_identity($1, $2, null, true) as result",
             [id.TA, id.siteA2],
           );
 
-          expect(enabled.rows[0]!.result).toMatchObject({
+          expect(readColumn(enabled.rows[0], "result")).toMatchObject({
             id: id.siteA2,
             footer_credit: true,
           });
 
-          const renamed = await db.query<{ result: Record<string, unknown> }>(
+          const renamed = await db.query(
             "select public.set_site_identity($1, $2, $3, null) as result",
             [id.TA, id.siteA2, "Concurrent Rename"],
           );
 
-          expect(renamed.rows[0]!.result).toMatchObject({
+          expect(readColumn(renamed.rows[0], "result")).toMatchObject({
             id: id.siteA2,
             name: "Concurrent Rename",
             footer_credit: true,
           });
 
-          const disabled = await db.query<{ result: Record<string, unknown> }>(
+          const disabled = await db.query(
             "select public.set_site_identity($1, $2, null, false) as result",
             [id.TA, id.siteA2],
           );
 
-          const reread = await db.query<{
-            result: { sites: Record<string, unknown>[] };
-          }>("select public.tenant_site_settings_v2($1) as result", [id.TA]);
+          const reread = await db.query(
+            "select public.tenant_site_settings_v2($1) as result",
+            [id.TA],
+          );
 
           return {
-            returned: disabled.rows[0]!.result,
-            stored: reread.rows[0]!.result.sites.find(
+            returned: readColumn(disabled.rows[0], "result"),
+            stored: readSites(reread.rows[0]).find(
               (site) => site.id === id.siteA2,
             ),
           };
@@ -973,12 +988,17 @@ describe.skipIf(!ADMIN_URL)(
           [id.siteA1],
         );
 
-        const genA1 = (
-          await db.query<{ generation: string }>(
-            "select generation::text from public.site_domains where host = $1",
-            [hosts.a1],
-          )
-        ).rows[0]!.generation;
+        const genA1 = readText(
+          readColumn(
+            (
+              await db.query(
+                "select generation::text from public.site_domains where host = $1",
+                [hosts.a1],
+              )
+            ).rows[0],
+            "generation",
+          ),
+        );
 
         const fullSite = await asRole(
           "anon",
@@ -1182,13 +1202,13 @@ describe.skipIf(!ADMIN_URL)(
   },
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "rejects a contended set_site_identity when staff proof lapses while waiting on FOR UPDATE (T4)",
   async () => {
     assertSafeReplayAdminUrl(ADMIN_URL);
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    const conn1 = new pg.Client({ connectionString: ADMIN_URL });
-    const conn2 = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
+    const conn1 = new Client({ connectionString: ADMIN_URL });
+    const conn2 = new Client({ connectionString: ADMIN_URL });
     const tenantId = randomUUID();
     const userId = randomUUID();
     const membershipId = randomUUID();
@@ -1222,9 +1242,12 @@ it.skipIf(!ADMIN_URL)(
       sessionId = await createProviderSession(admin, userId, tenantId);
       await admin.query("commit");
 
-      const conn2Pid = (
-        await conn2.query<{ pid: number }>("select pg_backend_pid() as pid")
-      ).rows[0]!.pid;
+      const conn2Pid = readInteger(
+        readColumn(
+          (await conn2.query("select pg_backend_pid() as pid")).rows[0],
+          "pid",
+        ),
+      );
 
       await conn1.query("begin");
       await conn1.query(
@@ -1252,17 +1275,22 @@ it.skipIf(!ADMIN_URL)(
         ],
       );
 
-      const pendingUpdate = conn2
-        .query("select public.set_site_identity($1, $2, $3, $4)", [
-          tenantId,
-          siteId,
-          "Lapsed Proof Rename",
-          true,
-        ])
-        .then(
-          () => ({ ok: true as const, err: null }),
-          (error: unknown) => ({ ok: false as const, err: readPgError(error) }),
-        );
+      const updateSite = async () => {
+        try {
+          await conn2.query("select public.set_site_identity($1, $2, $3, $4)", [
+            tenantId,
+            siteId,
+            "Lapsed Proof Rename",
+            true,
+          ]);
+
+          return { ok: true as const, err: null };
+        } catch (error) {
+          return { ok: false as const, err: readPgError(error) };
+        }
+      };
+
+      const pendingUpdate = updateSite();
 
       await waitForLockWait(admin, conn2Pid);
 
@@ -1280,24 +1308,31 @@ it.skipIf(!ADMIN_URL)(
       expect(outcome.err?.code).toBe("42501");
       expect(outcome.err?.hint).toBe("FRESH_PROOF_REQUIRED");
 
-      const siteAfter = (
-        await admin.query<{ name: string; footer_credit: boolean }>(
-          "select name, footer_credit from public.sites where id = $1",
-          [siteId],
-        )
-      ).rows[0]!;
+      const siteAfter = readRow(
+        (
+          await admin.query(
+            "select name, footer_credit from public.sites where id = $1",
+            [siteId],
+          )
+        ).rows[0],
+      );
 
       expect(siteAfter).toEqual({
         name: "Contended Site",
         footer_credit: false,
       });
 
-      const auditCount = (
-        await admin.query<{ n: number }>(
-          "select count(*)::int as n from public.audit_logs where tenant_id = $1 and resource_type = 'site' and resource_id = $2 and action = 'site_identity_updated'",
-          [tenantId, siteId],
-        )
-      ).rows[0]!.n;
+      const auditCount = readInteger(
+        readColumn(
+          (
+            await admin.query(
+              "select count(*)::int as n from public.audit_logs where tenant_id = $1 and resource_type = 'site' and resource_id = $2 and action = 'site_identity_updated'",
+              [tenantId, siteId],
+            )
+          ).rows[0],
+          "n",
+        ),
+      );
 
       expect(auditCount).toBe(0);
     } finally {
@@ -1339,13 +1374,13 @@ it.skipIf(!ADMIN_URL)(
   },
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "preserves both edits and records the first committed state in the second audit entry across two concurrent set_site_identity sessions (T7)",
   async () => {
     assertSafeReplayAdminUrl(ADMIN_URL);
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    const conn1 = new pg.Client({ connectionString: ADMIN_URL });
-    const conn2 = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
+    const conn1 = new Client({ connectionString: ADMIN_URL });
+    const conn2 = new Client({ connectionString: ADMIN_URL });
     const tenantId = randomUUID();
     const userId = randomUUID();
     const membershipId = randomUUID();
@@ -1379,7 +1414,7 @@ it.skipIf(!ADMIN_URL)(
       sessionId = await createProviderSession(admin, userId, tenantId);
       await admin.query("commit");
 
-      const setupSession = async (client: pg.Client) => {
+      const setupSession = async (client: Client) => {
         await client.query("begin");
         await client.query("set local role authenticated");
         await client.query(
@@ -1401,9 +1436,12 @@ it.skipIf(!ADMIN_URL)(
         );
       };
 
-      const conn2Pid = (
-        await conn2.query<{ pid: number }>("select pg_backend_pid() as pid")
-      ).rows[0]!.pid;
+      const conn2Pid = readInteger(
+        readColumn(
+          (await conn2.query("select pg_backend_pid() as pid")).rows[0],
+          "pid",
+        ),
+      );
 
       await setupSession(conn1);
       await conn1.query("select public.set_site_identity($1, $2, $3, null)", [
@@ -1414,7 +1452,7 @@ it.skipIf(!ADMIN_URL)(
 
       await setupSession(conn2);
 
-      const pendingCredit = conn2.query<{ result: Record<string, unknown> }>(
+      const pendingCredit = conn2.query(
         "select public.set_site_identity($1, $2, null, true) as result",
         [tenantId, siteId],
       );
@@ -1425,18 +1463,20 @@ it.skipIf(!ADMIN_URL)(
       const secondRes = await pendingCredit;
       await conn2.query("commit");
 
-      expect(secondRes.rows[0]!.result).toMatchObject({
+      expect(readColumn(secondRes.rows[0], "result")).toMatchObject({
         id: siteId,
         name: "Concurrent Name",
         footer_credit: true,
       });
 
-      const siteAfter = (
-        await admin.query<{ name: string; footer_credit: boolean }>(
-          "select name, footer_credit from public.sites where id = $1",
-          [siteId],
-        )
-      ).rows[0]!;
+      const siteAfter = readRow(
+        (
+          await admin.query(
+            "select name, footer_credit from public.sites where id = $1",
+            [siteId],
+          )
+        ).rows[0],
+      );
 
       expect(siteAfter).toEqual({
         name: "Concurrent Name",
@@ -1444,12 +1484,7 @@ it.skipIf(!ADMIN_URL)(
       });
 
       const audits = (
-        await admin.query<{
-          details: {
-            from: { name: string; footer_credit: boolean };
-            to: { name: string; footer_credit: boolean };
-          };
-        }>(
+        await admin.query(
           `select details
              from public.audit_logs
             where tenant_id = $1
@@ -1462,11 +1497,11 @@ it.skipIf(!ADMIN_URL)(
       ).rows;
 
       expect(audits).toHaveLength(2);
-      expect(audits[0]!.details).toMatchObject({
+      expect(readRow(readColumn(audits[0], "details"))).toMatchObject({
         from: { name: "Concurrent Start", footer_credit: false },
         to: { name: "Concurrent Name", footer_credit: false },
       });
-      expect(audits[1]!.details).toMatchObject({
+      expect(readRow(readColumn(audits[1], "details"))).toMatchObject({
         from: { name: "Concurrent Name", footer_credit: false },
         to: { name: "Concurrent Name", footer_credit: true },
       });
@@ -1509,19 +1544,24 @@ it.skipIf(!ADMIN_URL)(
   },
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "defaults footer_credit to false on a Site seeded before migration 20270116010000 runs (N11)",
   async () => {
     assertSafeReplayAdminUrl(ADMIN_URL);
-    const preUpDb = new pg.Client({ connectionString: ADMIN_URL });
+    const preUpDb = new Client({ connectionString: ADMIN_URL });
     await preUpDb.connect();
 
     try {
-      const marker = await preUpDb.query<{ kind: string | null }>(
+      const marker = await preUpDb.query(
         "select case when to_regprocedure('platform.environment_kind()') is not null then platform.environment_kind() else null end as kind",
       );
 
-      const envKind = marker.rows[0]?.kind ?? null;
+      const envKind =
+        z
+          .string()
+          .nullish()
+          .parse(readOptionalColumn(marker.rows[0], "kind")) ?? null;
+
       const verdict = assessEnvironmentMarker(envKind);
 
       if (!verdict.ok) {
@@ -1539,7 +1579,7 @@ it.skipIf(!ADMIN_URL)(
           .replaceAll(/^SELECT pg_catalog\.pg_notify\([^;]+\);$/gm, "");
 
       const downSql = readFileSync(
-        resolve(
+        path.resolve(
           process.cwd(),
           "supabase/migrations/rollback_20270116010000_n2_3_public_site_identity.sql",
         ),
@@ -1547,7 +1587,7 @@ it.skipIf(!ADMIN_URL)(
       );
 
       const upSql = readFileSync(
-        resolve(
+        path.resolve(
           process.cwd(),
           "supabase/migrations/20270116010000_n2_3_public_site_identity.sql",
         ),
@@ -1568,7 +1608,7 @@ it.skipIf(!ADMIN_URL)(
       await preUpDb.query("set constraints all immediate");
       await preUpDb.query(stripTxn(upSql));
 
-      const afterUp = await preUpDb.query<{ footer_credit: boolean }>(
+      const afterUp = await preUpDb.query(
         "select footer_credit from public.sites where id = $1",
         [preExistingSiteId],
       );

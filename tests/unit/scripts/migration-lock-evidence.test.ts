@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 
 import {
   DONORS,
@@ -389,10 +389,15 @@ describe("migration order", () => {
       "20270401000000_late.sql": enforce,
     });
 
-    const [early, added, , late] = Object.values(paths);
+    const early = paths["20270101000000_early.sql"];
+    const added = paths["20270201000000_add.sql"];
+    const late = paths["20270401000000_late.sql"];
+    assert.isDefined(early);
+    assert.isDefined(added);
+    assert.isDefined(late);
 
     const result = verifyMigrationExpandOnly({
-      files: [late!, added!, early!],
+      files: [late, added, early],
       repoRoot: dir,
       log: () => {},
       error: () => {},

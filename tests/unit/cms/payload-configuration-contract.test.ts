@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { isObjectValue } from "../../../apps/admin/lib/value-guards";
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
 
 type PayloadConfig = Awaited<
   (typeof import("../../../apps/admin/payload.config"))["default"]
@@ -138,11 +144,17 @@ describe("Web Studio display conventions", () => {
       );
 
       // Payload 4: admin.disabled replaces disableListColumn/ListFilter.
-      const disabled = (field?.admin as { disabled?: unknown } | undefined)
-        ?.disabled as { column?: boolean; filter?: boolean } | undefined;
+      const admin = field?.admin;
 
-      expect(disabled?.column, name).toBe(true);
-      expect(disabled?.filter, name).toBe(true);
+      const disabled =
+        admin && "disabled" in admin ? admin.disabled : undefined;
+
+      if (!isObjectValue(disabled)) {
+        throw new Error(`Missing disabled options for ${name}`);
+      }
+
+      expect(disabled.column, name).toBe(true);
+      expect(disabled.filter, name).toBe(true);
     }
   });
 });
@@ -204,24 +216,35 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     );
 
     expect(locks).toBeDefined();
-    const access = locks!.access as Record<string, unknown>;
+    assert.isDefined(locks);
+    const { access } = locks;
+    assert.isDefined(access.create);
+    const payload = new BasePayload();
+    payload.config = config;
 
-    const createAllowed = await (access.create as (args: unknown) => unknown)({
-      req: {
-        user: {
-          id: "00000000-0000-4000-8000-0000000000a1",
-          collection: "principal-links",
-        },
+    const req = await createPayloadRequest({
+      payload,
+      user: {
+        id: "00000000-0000-4000-8000-0000000000a1",
+        collection: "principal-links",
       },
     });
 
+    const createAllowed = await access.create({ req, slug: locks.slug });
+
     expect(createAllowed).toBe(false);
 
-    for (const operation of ["read", "update", "delete"]) {
+    const operations: ("read" | "update" | "delete")[] = [
+      "read",
+      "update",
+      "delete",
+    ];
+
+    for (const operation of operations) {
       expect(access[operation], operation).toBe(lockAccessInOrganization);
     }
 
-    expect(locks!.hooks?.beforeChange).toContain(lockHeldByCaller);
+    expect(locks.hooks?.beforeChange).toContain(lockHeldByCaller);
     expect(config.onInit).toBeUndefined();
   });
 
@@ -240,10 +263,9 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     for (const collection of config.collections) {
       const drafts = collection.versions && collection.versions.drafts;
 
-      const schedulePublish =
-        drafts && typeof drafts === "object"
-          ? drafts.schedulePublish
-          : undefined;
+      const schedulePublish = isObjectValue(drafts)
+        ? drafts.schedulePublish
+        : undefined;
 
       expect(Boolean(schedulePublish), collection.slug).toBe(false);
     }
@@ -254,12 +276,13 @@ describe("Postgres adapter settings", () => {
   it("never lets Payload create a missing database or schema", () => {
     // The adapter keeps its options on the instance that init returns; init
     // only records the Payload reference and opens no connection.
-    const adapter = config.db.init({
-      payload: { config, logger: console },
-    } as unknown as Parameters<typeof config.db.init>[0]) as {
-      disableCreateDatabase?: boolean;
-      schemaName?: string;
-    };
+    const payload = new BasePayload();
+    payload.config = config;
+    const adapter = config.db.init({ payload });
+
+    if (!("schemaName" in adapter && "disableCreateDatabase" in adapter)) {
+      throw new Error("Missing Postgres adapter settings");
+    }
 
     expect(adapter.schemaName).toBe("cms");
     expect(adapter.disableCreateDatabase).toBe(true);

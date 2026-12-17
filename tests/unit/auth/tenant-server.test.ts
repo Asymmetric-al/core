@@ -8,26 +8,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const requestHeaders = vi.hoisted(() => new Map<string, string>());
 
-const redirect = vi.hoisted(() =>
-  vi.fn((target: string) => {
-    throw new Error(`NEXT_REDIRECT ${target}`);
-  }),
-);
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The exported tenant helpers read the proxy's prefix and session cookies from Next's request store. Supply even malformed prefixes verbatim to test refusal and redirect destinations.
 vi.mock("next/headers", () => ({
   headers: async () => ({
     get: (name: string) => requestHeaders.get(name) ?? null,
   }),
   cookies: async () => ({ getAll: () => [] }),
 }));
-
-const permanentRedirect = vi.hoisted(() =>
-  vi.fn((target: string) => {
-    throw new Error(`NEXT_PERMANENT_REDIRECT ${target}`);
-  }),
-);
-
-vi.mock("next/navigation", () => ({ redirect, permanentRedirect }));
 
 const { permanentRedirectInTenant, readDocumentScope, redirectInTenant } =
   await import("../../../packages/auth/tenant-server");
@@ -60,7 +47,6 @@ const auth = {
 
 beforeEach(() => {
   requestHeaders.clear();
-  redirect.mockClear();
 });
 
 describe("readDocumentScope", () => {
@@ -116,25 +102,31 @@ describe("redirectInTenant", () => {
   it("keeps the document's prefix on a server redirect", async () => {
     requestHeaders.set("x-asym-address-prefix", `/${TA}`);
 
-    await expect(redirectInTenant("/contributions?gift=1")).rejects.toThrow(
-      `NEXT_REDIRECT /${TA}/contributions?gift=1`,
-    );
-    await expect(redirectInTenant("/login")).rejects.toThrow(
-      "NEXT_REDIRECT /login",
-    );
+    await expect(
+      redirectInTenant("/contributions?gift=1"),
+    ).rejects.toMatchObject({
+      message: "NEXT_REDIRECT",
+      digest: `NEXT_REDIRECT;replace;/${TA}/contributions?gift=1;307;`,
+    });
+    await expect(redirectInTenant("/login")).rejects.toMatchObject({
+      message: "NEXT_REDIRECT",
+      digest: "NEXT_REDIRECT;replace;/login;307;",
+    });
   });
 
   it("keeps the prefix on a permanent redirect too", async () => {
     requestHeaders.set("x-asym-address-prefix", `/${TA}`);
 
-    await expect(permanentRedirectInTenant("/feed")).rejects.toThrow(
-      `NEXT_PERMANENT_REDIRECT /${TA}/feed`,
-    );
+    await expect(permanentRedirectInTenant("/feed")).rejects.toMatchObject({
+      message: "NEXT_REDIRECT",
+      digest: `NEXT_REDIRECT;replace;/${TA}/feed;308;`,
+    });
   });
 
   it("redirects unchanged on a request without a tenant address", async () => {
-    await expect(redirectInTenant("/contributions")).rejects.toThrow(
-      "NEXT_REDIRECT /contributions",
-    );
+    await expect(redirectInTenant("/contributions")).rejects.toMatchObject({
+      message: "NEXT_REDIRECT",
+      digest: "NEXT_REDIRECT;replace;/contributions;307;",
+    });
   });
 });

@@ -1,9 +1,10 @@
+import { SupabaseQuery } from "../../../../packages/api/tests/fixtures/supabase-query";
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import { administrator, callerFetch } from "./admin/organization-funds-fixture";
 
-import type * as AuthModule from "@asym/auth/context";
 import type { Json } from "@asym/database/types";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
@@ -16,9 +17,13 @@ const TASK_ID = "77777777-7777-4777-8777-777777777777";
 const REQUEST_ID = "88888888-8888-4888-8888-888888888888";
 const PARTY_ID = "99999999-9999-4999-8999-999999999999";
 
-const AUTH_HEADERS = { authorization: "Bearer test-token" };
+const AUTH_HEADERS = {
+  "x-asym-role-class": "",
+  authorization: "Bearer test-token",
+};
 
 const JSON_AUTH_HEADERS = {
+  "x-asym-role-class": "",
   authorization: "Bearer test-token",
   "content-type": "application/json",
 };
@@ -30,7 +35,6 @@ const mocks = vi.hoisted(() => ({
   createAdminClient: vi.fn(() => {
     throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
   }),
-  getAuthContext: vi.fn(),
   createRequestSessionClient: vi.fn(),
   sessionFrom: vi.fn(),
   sessionRpc: vi.fn(),
@@ -42,15 +46,12 @@ vi.mock("@asym/database/supabase/admin", () => ({
   publicAdminClientFailure: () => "Admin unavailable",
 }));
 
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: mocks.getAuthContext,
-}));
-
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (orig) => ({
-    ...(await orig<Record<string, unknown>>()),
+    ...(await orig<
+      typeof import("../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: mocks.createRequestSessionClient,
   }),
 );
@@ -59,53 +60,76 @@ vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
 }));
 
-function makeAuth(role: "missionary" | "donor" | "staff") {
-  const memberships = membershipsForRole(role, TENANT_ID);
+const transportFailures: unknown[] = [];
 
-  return {
-    isAuthenticated: true,
-    userId: USER_ID,
-    profileId: USER_ID,
-    tenantId: TENANT_ID,
-    email: `${role}@w2a.test`,
-    role: role === "staff" ? "admin" : role,
-    memberships,
-    assignment: {
-      assignmentId: ASSIGNMENT_ID,
-      userId: USER_ID,
-      tenantId: TENANT_ID,
-      membershipRole: role,
-      staffRole: role === "staff" ? "development" : null,
-      isTenantAdmin: false,
-      revision: "rev-1",
-    },
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
   };
 }
 
+function installCaller(role: "missionary" | "donor" | "staff") {
+  AUTH_HEADERS["x-asym-role-class"] = role;
+  JSON_AUTH_HEADERS["x-asym-role-class"] = role;
+
+  vi.stubGlobal(
+    "fetch",
+    checkedFetch(
+      callerFetch(
+        {
+          ...administrator,
+          userId: USER_ID,
+          tenantId: TENANT_ID,
+          assignmentId: ASSIGNMENT_ID,
+          role,
+          profileId: USER_ID,
+          isTenantAdmin: false,
+          staffRole: role === "staff" ? "development" : null,
+          revision: "rev-1",
+          email: `${role}@w2a.test`,
+        },
+        async (url) => {
+          throw new Error(`Unexpected caller request ${url.pathname}`);
+        },
+        "test-token",
+      ),
+    ),
+  );
+}
+
 function makeChain(result: { data: unknown; error: unknown }) {
-  const singleData = Array.isArray(result.data)
+  const singleData: unknown = Array.isArray(result.data)
     ? (result.data[0] ?? null)
     : result.data;
 
-  const chain: Record<string, unknown> = {
-    select: () => chain,
-    eq: () => chain,
-    neq: () => chain,
-    gt: () => chain,
-    in: () => chain,
-    is: () => chain,
-    gte: () => chain,
-    order: () => chain,
-    range: () => chain,
-    limit: () => chain,
-    upsert: () => chain,
-    single: async () => ({ data: singleData, error: result.error }),
-    maybeSingle: async () => ({ data: singleData, error: result.error }),
-    then: (resolve: (v: unknown) => unknown) =>
-      Promise.resolve(result).then(resolve),
-  };
+  class Query extends SupabaseQuery<typeof result> {
+    select = () => this;
+    eq = () => this;
+    neq = () => this;
+    gt = () => this;
+    in = () => this;
+    is = () => this;
+    gte = () => this;
+    order = () => this;
+    range = () => this;
+    limit = () => this;
+    upsert = () => this;
 
-  return chain;
+    single = async () => ({ data: singleData, error: result.error });
+
+    maybeSingle = async () => ({ data: singleData, error: result.error });
+
+    protected result() {
+      return Promise.resolve(result);
+    }
+  }
+
+  return new Query();
 }
 
 beforeEach(() => {
@@ -122,6 +146,15 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
+
 describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardening", () => {
   const donation = {
     id: "gift-1",
@@ -134,7 +167,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
   };
 
   async function readDonationPage(data: Json) {
-    mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
+    installCaller("donor");
     mocks.sessionFrom.mockReturnValue(makeChain({ data: [], error: null }));
     mocks.sessionRpc.mockResolvedValue({ data, error: null });
 
@@ -362,7 +395,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
       return makeChain({ data: [], error: null });
     });
 
-    mocks.getAuthContext.mockResolvedValue(makeAuth("missionary"));
+    installCaller("missionary");
 
     const followerIndex =
       await import("../../../../packages/api/src/follower-requests/index");
@@ -530,7 +563,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
       ).status,
     ).toBe(200);
 
-    mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
+    installCaller("donor");
 
     const donorPortalIndex =
       await import("../../../../packages/api/src/donor-portal/index");
@@ -598,7 +631,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
   });
 
   it("closes #2733 metrics fallback: permission error refuses with 403 instead of returning 200 { limited: true }", async () => {
-    mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
+    installCaller("staff");
     mocks.sessionFrom.mockImplementation((table: string) => {
       if (table === "missionaries") {
         return makeChain({
@@ -632,7 +665,11 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
     );
 
     expect(response.status).toBe(403);
-    const body = (await response.json()) as Record<string, unknown>;
+
+    const body = z
+      .object({ limited: z.unknown().optional() })
+      .parse(await response.json());
+
     expect(body.limited).toBeUndefined();
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
   });
@@ -641,7 +678,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
     const { GET } =
       await import("../../../../packages/api/src/feed-preferences/index");
 
-    mocks.getAuthContext.mockResolvedValue(makeAuth("missionary"));
+    installCaller("missionary");
 
     const nonDonorRes = await GET(
       new Request("http://localhost/api/donor/feed-preferences", {
@@ -651,7 +688,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
     expect(nonDonorRes.status).toBe(403);
 
-    mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
+    installCaller("donor");
     mocks.sessionRpc.mockResolvedValue({
       data: null,
       error: { code: "42501", message: "active donor assignment required" },
@@ -667,7 +704,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
   });
 
   it("propagates permission errors in reaction routes as 403 rather than masking them as 404", async () => {
-    mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
+    installCaller("donor");
     mocks.sessionRpc.mockResolvedValue({
       data: null,
       error: {

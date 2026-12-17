@@ -1,8 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import type * as WorkItemModule from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
-
-type Assignment = { owner: string; profileDigest: string };
+import { createAssignment } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
 type ClaimRound = {
   runId: string;
@@ -12,16 +18,15 @@ type ClaimRound = {
   now: () => string;
   ledger: { write: (...args: unknown[]) => void };
   archon: {
-    get: (name: string) => Promise<{ value: { assignment: Assignment } }>;
+    get: (name: string) => Promise<{ revision: number; value: object }>;
   };
 };
 
 const state = vi.hoisted(() => ({
   round: null as ClaimRound | null,
-  inherit: vi.fn(),
-  write: vi.fn(),
-  emit: vi.fn(),
-  planClaim: vi.fn(),
+  inherit: vi.fn<(...args: unknown[]) => Promise<void>>(),
+  write: vi.fn<(...args: unknown[]) => Promise<never>>(),
+  emit: vi.fn<(...args: unknown[]) => void>(),
 }));
 
 vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
@@ -33,21 +38,23 @@ vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
   ensureInstall: vi.fn(),
 }));
 
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/workitem.mjs",
-  async (original) => ({
-    ...(await original<typeof WorkItemModule>()),
-    planClaim: (...args: unknown[]) => state.planClaim(...args),
-    factoryPermitsRound: () => ({ ok: true }),
-  }),
-);
-
 const stopped = new Error("claim fixture stopped");
 
-const assignment: Assignment = {
+const item = createAssignment({
+  issue: 12,
+  assignmentId: "assignment-12",
   owner: "conrad",
   profileDigest: "a".repeat(64),
-};
+  policyRevision: "c".repeat(64),
+  scopeRevision: "b".repeat(64),
+  endState: "PR_READY",
+  by: "selector",
+  lane: 1,
+  reason: "claim fixture",
+  now: "2026-11-12T00:00:00.000Z",
+});
+
+const { assignment } = item;
 
 let round: ClaimRound;
 
@@ -61,10 +68,21 @@ beforeEach(() => {
     paths: {},
     now: () => "2026-11-12T00:00:00.000Z",
     ledger: { write: vi.fn<(...args: unknown[]) => void>() },
-    archon: { get: vi.fn(async () => ({ value: { assignment } })) },
+    archon: {
+      get: vi.fn(async (name: string) => {
+        if (name === "core/factory") {
+          return { revision: 1, value: { v: 1, mode: "run" } };
+        }
+
+        if (name === "core/issues/12") {
+          return { revision: 1, value: item };
+        }
+
+        throw new Error(`Unexpected document ${name}`);
+      }),
+    },
   };
   state.round = round;
-  state.planClaim.mockReturnValue({ value: { assignment }, lease: "take" });
   state.write.mockRejectedValue(stopped);
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw stopped;
@@ -86,12 +104,12 @@ describe("delivery claim identity barrier", () => {
     ).rejects.toThrow(stopped);
     expect(state.inherit).toHaveBeenCalledWith(state.round, assignment);
     expect(state.write).not.toHaveBeenCalled();
-    expect(state.emit).toHaveBeenCalledWith(
+    expect(state.emit.mock.calls).toContainEqual([
       expect.objectContaining({
         proceed: "no",
-        reason: expect.stringContaining("identity-run-binding-drift"),
+        reason: "Identity refused: identity-run-binding-drift",
       }),
-    );
+    ]);
     expect(round.ledger.write).toHaveBeenCalledWith(
       "claim",
       expect.objectContaining({
@@ -102,27 +120,23 @@ describe("delivery claim identity barrier", () => {
   });
 
   it("awaits verified assignment inheritance before the first lease write", async () => {
-    let release: () => void = () => {};
+    const inheritance = Promise.withResolvers<undefined>();
 
-    state.inherit.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          release = resolve;
-        }),
-    );
+    state.inherit.mockReturnValue(inheritance.promise);
 
-    const claimed =
-      import("../../../scripts/archon-factory/pack/deliver/scripts/claim.ts").catch(
-        (error) => error,
-      );
+    const claimed = Promise.allSettled([
+      import("../../../scripts/archon-factory/pack/deliver/scripts/claim.ts"),
+    ]);
 
     await vi.waitFor(() =>
       expect(state.inherit).toHaveBeenCalledWith(state.round, assignment),
     );
     expect(round.archon.get).toHaveBeenCalledWith("core/issues/12");
     expect(state.write).not.toHaveBeenCalled();
-    release();
-    await expect(claimed).resolves.toBe(stopped);
+    inheritance.resolve(undefined);
+    const [result] = await claimed;
+    assert(result.status === "rejected");
+    expect(result.reason).toBe(stopped);
     expect(state.write).toHaveBeenCalledOnce();
   });
 });

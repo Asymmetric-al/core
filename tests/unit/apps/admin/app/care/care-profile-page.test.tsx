@@ -1,5 +1,6 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { PathParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -11,11 +12,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import CareProfilePage from "../../../../../../apps/admin/app/(app)/care/directory/[id]/page-client";
 
-import type { CarePersonnel } from "../../../../../../apps/admin/features/mission-control/care/types";
+import type {
+  MemberCareDetailResponse,
+  MemberCarePersonnel,
+} from "../../../../../../packages/database/hooks/member-care";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const { detailQuery } = vi.hoisted(() => ({ detailQuery: vi.fn() }));
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
 
-const PERSON: CarePersonnel = {
+const PERSON: MemberCarePersonnel = {
+  nameMissing: false,
   id: "p-1",
   name: "Grace Mwangi",
   initials: "GM",
@@ -29,48 +39,75 @@ const PERSON: CarePersonnel = {
   careGaps: ["Monthly call overdue"],
 };
 
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ id: "p-1" }),
-  useRouter: () => ({ push: vi.fn() }),
-}));
+const detail: MemberCareDetailResponse = {
+  personnel: PERSON,
+  activities: [],
+  privateNotes: [],
+  goals: [],
+  requirements: [],
+};
 
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({ role: "staff", capabilities: ["care.access"] }),
-}));
+async function renderProfile(
+  answer: MemberCareDetailResponse | Error = detail,
+) {
+  const user = { id: "user-1", email: "staff@example.test" };
 
-vi.mock("@asym/database/hooks", () => {
-  const mutation = () => ({ isPending: false, mutateAsync: vi.fn() });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
 
-  return {
-    useMemberCareDetailQuery: detailQuery,
-    useCareProfile: () => ({ data: PERSON, isLoading: false }),
-    useCareActivity: () => ({ data: [], isLoading: false }),
-    useCarePrivateNotes: () => ({ data: [], isLoading: false }),
-    useCareDashboard: vi.fn(),
-    useCarePersonnel: vi.fn(),
-    useCreateCareThreadPost: mutation,
-    useCreateCarePrivateNote: mutation,
-    useCreatePrivateNote: mutation,
-    useCreateOrUpdateCareGoal: mutation,
-    useLogCareActivity: mutation,
-    useUpsertCareRequirement: mutation,
-    useSetManualAttentionFlag: mutation,
-    useLogActivity: mutation,
-  };
-});
+  const read = vi.fn(async () => {
+    if (answer instanceof Error) {
+      throw answer;
+    }
+
+    return answer.personnel === null
+      ? new Response(null, { status: 404 })
+      : Response.json(answer);
+  });
+
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url === "/api/auth/session") {
+      return Response.json({ user });
+    }
+
+    if (url === "/api/admin/member-care/directory/p-1") {
+      return await read();
+    }
+
+    throw new Error(`Unexpected request ${url}`);
+  });
+
+  const initialState = createMCBootstrapState({
+    userId: user.id,
+    email: user.email,
+    tenantId: "tenant-1",
+    role: "staff",
+    capabilities: ["care.access"],
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <PathParamsContext value={{ id: PERSON.id }}>
+        <MCProvider initialState={initialState}>
+          <CareProfilePage />
+        </MCProvider>
+      </PathParamsContext>
+    </QueryClientProvider>,
+  );
+
+  if (answer instanceof Error) {
+    await screen.findByText("Couldn't load this care profile");
+  } else if (answer.personnel === null) {
+    await screen.findByText("This care profile does not exist");
+  } else {
+    await screen.findByRole("region", { name: "Details" });
+  }
+
+  return read;
+}
 
 beforeEach(() => {
-  detailQuery.mockReturnValue({
-    data: {
-      personnel: PERSON,
-      activities: [],
-      privateNotes: [],
-      goals: [],
-      requirements: [],
-    },
-    isPending: false,
-    isError: false,
-  });
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
     matches: false,
@@ -96,33 +133,38 @@ const precedes = (a: Node, b: Node) =>
   Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 describe("Care profile page", () => {
-  it("shows the manual flag, saved cadence and open goals in the care summary", () => {
-    detailQuery.mockReturnValue({
-      data: {
-        personnel: {
-          ...PERSON,
-          manualAttention: true,
-          birthDate: "1990-04-12",
-        },
-        activities: [],
-        privateNotes: [],
-        goals: [
-          { id: "g1", status: "active" },
-          { id: "g2", status: "completed" },
-        ],
-        requirements: [
-          {
-            id: "r1",
-            personnelId: PERSON.id,
-            activityType: "Video Call",
-            intervalDays: 7,
-          },
-        ],
+  it("shows the manual flag, saved cadence and open goals in the care summary", async () => {
+    await renderProfile({
+      personnel: {
+        ...PERSON,
+        manualAttention: true,
+        birthDate: "1990-04-12",
       },
-      isPending: false,
-      isError: false,
+      activities: [],
+      privateNotes: [],
+      goals: [
+        {
+          id: "g1",
+          personnelId: PERSON.id,
+          title: "Follow-up",
+          status: "active",
+        },
+        {
+          id: "g2",
+          personnelId: PERSON.id,
+          title: "Check-in",
+          status: "completed",
+        },
+      ],
+      requirements: [
+        {
+          id: "r1",
+          personnelId: PERSON.id,
+          activityType: "Video Call",
+          intervalDays: 7,
+        },
+      ],
     });
-    render(<CareProfilePage />);
     const details = screen.getByRole("region", { name: "Details" });
     expect(within(details).getByText("Flagged")).toBeTruthy();
     expect(within(details).getByText("Apr 12, 1990")).toBeTruthy();
@@ -132,24 +174,19 @@ describe("Care profile page", () => {
     ).toBe("1");
   });
 
-  it("keeps a missing name in the muted description instead of presenting it as a member name", () => {
-    detailQuery.mockReturnValue({
-      data: {
-        personnel: {
-          ...PERSON,
-          name: "Name not set",
-          nameMissing: true,
-          initials: "",
-        },
-        activities: [],
-        privateNotes: [],
-        goals: [],
-        requirements: [],
+  it("keeps a missing name in the muted description instead of presenting it as a member name", async () => {
+    await renderProfile({
+      personnel: {
+        ...PERSON,
+        name: "Name not set",
+        nameMissing: true,
+        initials: "",
       },
-      isPending: false,
-      isError: false,
+      activities: [],
+      privateNotes: [],
+      goals: [],
+      requirements: [],
     });
-    render(<CareProfilePage />);
     expect(
       screen.getByRole("heading", { level: 1, name: "Member profile" }),
     ).toBeTruthy();
@@ -158,39 +195,29 @@ describe("Care profile page", () => {
     ).toBeTruthy();
   });
 
-  it("shows a retryable load error instead of not found on a failed detail read", () => {
-    const refetch = vi.fn();
-    detailQuery.mockReturnValue({
-      isError: true,
-      isPending: false,
-      error: new Error("Access denied"),
-      refetch,
-    });
-    render(<CareProfilePage />);
+  it("shows a retryable load error instead of not found on a failed detail read", async () => {
+    const refetch = await renderProfile(new Error("Access denied"));
+    expect(refetch).toHaveBeenCalledOnce();
+    refetch.mockClear();
     expect(screen.getByText("Couldn't load this care profile")).toBeTruthy();
     expect(screen.queryByText("This care profile does not exist")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(refetch).toHaveBeenCalledOnce();
   });
 
-  it("keeps true missing profiles distinct from errors", () => {
-    detailQuery.mockReturnValue({
-      data: {
-        personnel: null,
-        activities: [],
-        privateNotes: [],
-        goals: [],
-        requirements: [],
-      },
-      isPending: false,
-      isError: false,
+  it("keeps true missing profiles distinct from errors", async () => {
+    await renderProfile({
+      personnel: null,
+      activities: [],
+      privateNotes: [],
+      goals: [],
+      requirements: [],
     });
-    render(<CareProfilePage />);
     expect(screen.getByText("This care profile does not exist")).toBeTruthy();
   });
 
-  it("puts status, last check-in and local time before the health signals, so phones see them first", () => {
-    render(<CareProfilePage />);
+  it("puts status, last check-in and local time before the health signals, so phones see them first", async () => {
+    await renderProfile();
 
     const details = screen.getByRole("region", { name: "Details" });
     expect(details.textContent).toContain("Status");
@@ -211,8 +238,8 @@ describe("Care profile page", () => {
     ).toBe(true);
   });
 
-  it("keeps role, location and region out of the phone triage card and after the care needs", () => {
-    render(<CareProfilePage />);
+  it("keeps role, location and region out of the phone triage card and after the care needs", async () => {
+    await renderProfile();
 
     const details = screen.getByRole("region", { name: "Details" });
 
@@ -223,6 +250,10 @@ describe("Care profile page", () => {
     // One card for phones (after the care needs) and one for wide screens
     // (under Details); CSS displays exactly one of them.
     const [wide, phone] = screen.getAllByRole("region", { name: "Assignment" });
+
+    if (!wide || !phone) {
+      throw new Error("Expected both assignment regions");
+    }
 
     for (const assignment of [wide, phone]) {
       expect(within(assignment).getByText("Role")).toBeTruthy();
@@ -250,8 +281,8 @@ describe("Care profile page", () => {
     );
   });
 
-  it("keeps the details card in the right-hand column on wide screens", () => {
-    render(<CareProfilePage />);
+  it("keeps the details card in the right-hand column on wide screens", async () => {
+    await renderProfile();
 
     const details = screen.getByRole("region", { name: "Details" });
     const column = details.closest("[class*='xl:col-start-3']");

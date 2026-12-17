@@ -8,12 +8,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import path from "node:path";
 
 import { z } from "zod";
 
 export const root = import.meta.url.startsWith("file:")
-  ? resolve(import.meta.dirname, "../../..")
+  ? path.resolve(import.meta.dirname, "../../..")
   : process.cwd();
 
 export const policyFiles = [
@@ -33,14 +33,14 @@ export const policyFiles = [
   "tests/fixtures/base-ui-compliance/tsconfig.json",
 ];
 
-export const launcher = join(root, "tooling/quality/lint.mts");
+export const launcher = path.join(root, "tooling/quality/lint.mts");
 export const timeout = 120_000;
 
 export const bin = (name: string) =>
   `${name}${process.platform === "win32" ? ".exe" : ""}`;
 
 export function removeFixture(parent: string, directory: string) {
-  if (dirname(resolve(directory)) !== resolve(parent)) {
+  if (path.dirname(path.resolve(directory)) !== path.resolve(parent)) {
     throw new Error(`Unexpected fixture: ${directory}`);
   }
 
@@ -94,10 +94,10 @@ export function invoke(
 }
 
 export function policyFixture() {
-  const directory = mkdtempSync(join(tmpdir(), "quality-policy-"));
+  const directory = mkdtempSync(path.join(tmpdir(), "quality-policy-"));
   symlinkSync(
-    join(root, "node_modules"),
-    join(directory, "node_modules"),
+    path.join(root, "node_modules"),
+    path.join(directory, "node_modules"),
     "junction",
   );
 
@@ -106,8 +106,8 @@ export function policyFixture() {
     "tooling/quality/lint.mts",
     "tooling/quality/pending.json",
   ]) {
-    mkdirSync(dirname(join(directory, file)), { recursive: true });
-    copyFileSync(join(root, file), join(directory, file));
+    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+    copyFileSync(path.join(root, file), path.join(directory, file));
   }
 
   return directory;
@@ -131,14 +131,14 @@ export function lintSamples(
   status: 0 | 1,
 ) {
   for (const [file, content] of files) {
-    mkdirSync(dirname(join(directory, file)), { recursive: true });
-    writeFileSync(join(directory, file), content);
+    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+    writeFileSync(path.join(directory, file), content);
   }
 
   const result = invoke(
     ["--format", "json", ...files.keys()],
     directory,
-    join(directory, "tooling/quality/lint.mts"),
+    path.join(directory, "tooling/quality/lint.mts"),
   );
 
   if (result.status !== status) {

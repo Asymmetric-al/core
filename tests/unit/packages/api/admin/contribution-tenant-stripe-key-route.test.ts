@@ -2,34 +2,18 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
+import { z } from "zod";
+import { callerFetch, callerHeaders } from "./organization-funds-fixture";
 
 const state = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
   getAdminClient: vi.fn(),
   tenantError: null as { message: string } | null,
 }));
 
-vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  getAuthContext: state.getAuthContext,
-}));
-
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: state.getAdminClient,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: async () => failingSessionClient(),
-    requestCarriesSupabaseSession: () => true,
-  }),
-);
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: vi.fn(),
 }));
 
 vi.mock(
@@ -77,61 +61,29 @@ vi.mock(
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/operations",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/admin/contribution-operations/operations")
+    >()),
     loadCorrectionApprovalPolicy: vi.fn(async () => ({})),
   }),
 );
-
-import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
 const root = fileURLToPath(new URL("../../../../../", import.meta.url));
 const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const PROFILE = "00000000-0000-4000-8000-0000000000aa";
 const CONTRIBUTION = "00000000-0000-4000-8000-0000000000cc";
 
-function tenantAdminAuthContext() {
-  return {
-    isAuthenticated: true,
-    userId: "user-admin",
-    email: "admin@example.test",
-    tenantId: TENANT,
-    role: "admin" as const,
-    profileId: PROFILE,
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: "staff" as const,
-        staffRole: "finance" as const,
-        isActive: true,
-        isTenantAdmin: true,
-      },
-    ],
-    assignment: {
-      assignmentId: "00000000-0000-4000-8000-0000000000b1",
-      userId: "user-admin",
-      tenantId: TENANT,
-      revision: "r1",
-      membershipRole: "staff" as const,
-      staffRole: "finance" as const,
-      isTenantAdmin: true,
-    },
-    assignmentDenial: null,
-  };
-}
-
-function failingSessionClient() {
-  const failed = async () => ({ data: null, error: state.tenantError });
-  const query: Record<string, unknown> = {};
-
-  for (const method of ["select", "eq", "in", "is", "order", "limit"]) {
-    query[method] = () => query;
-  }
-
-  query.maybeSingle = failed;
-  query.single = failed;
-
-  return { from: () => query, rpc: failed };
-}
+const caller = {
+  userId: "00000000-0000-4000-8000-0000000000dd",
+  email: "admin@example.test",
+  tenantId: TENANT,
+  profileId: PROFILE,
+  role: "staff",
+  staffRole: "finance",
+  isTenantAdmin: true,
+  assignmentId: "00000000-0000-4000-8000-0000000000b1",
+  revision: "r1",
+} satisfies import("./organization-funds-fixture").Caller;
 
 function makeSupabaseAdmin() {
   return {
@@ -156,13 +108,21 @@ function makeSupabaseAdmin() {
 
 beforeEach(() => {
   state.tenantError = null;
-  state.getAuthContext.mockReset();
-  state.getAuthContext.mockResolvedValue(tenantAdminAuthContext());
+  vi.stubGlobal(
+    "fetch",
+    callerFetch(caller, async () =>
+      Response.json(state.tenantError, { status: 400 }),
+    ),
+  );
   state.getAdminClient.mockReset();
   state.getAdminClient.mockReturnValue({
     client: makeSupabaseAdmin(),
     error: null,
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("AL-2681 #2857 item 77: contribution operations route returns 500 Internal error regardless of tenant Stripe lookup error text", () => {
@@ -193,12 +153,12 @@ describe("AL-2681 #2857 item 77: contribution operations route returns 500 Inter
         const response = await GET(
           new NextRequest(
             `https://admin.example.test/api/admin/contribution-operations/${CONTRIBUTION}`,
-            { method: "GET" },
+            { method: "GET", headers: callerHeaders(caller) },
           ),
           { params: Promise.resolve({ contributionId: CONTRIBUTION }) },
         );
 
-        const body = (await response.json()) as Record<string, unknown>;
+        const body = z.looseObject({}).parse(await response.json());
 
         expect(response.status).toBe(500);
         expect(body.error).toBe("Internal error");

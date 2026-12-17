@@ -2,9 +2,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
-const ROOT = path.resolve(__dirname, "../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../..");
 
 const sources = execFileSync(
   "git",
@@ -87,7 +87,7 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
       const root = specifier.startsWith("@/") ? aliasRoot(from) : null;
 
       if (specifier.startsWith("@/") && !root) {
-        return undefined;
+        return null;
       }
 
       const base = root
@@ -107,7 +107,8 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
     const queue = [...reached];
 
     while (queue.length > 0) {
-      const file = queue.pop()!;
+      const file = queue.pop();
+      assert.isDefined(file);
 
       const code = read(file).replaceAll(
         /(?:import|export)\s+type\s[^;]*;/g,
@@ -115,7 +116,9 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
       );
 
       for (const match of code.matchAll(relative)) {
-        const target = resolve(file, match[1]!);
+        const [, specifier] = match;
+        assert.isDefined(specifier);
+        const target = resolve(file, specifier);
 
         if (target && !reached.has(target)) {
           reached.add(target);

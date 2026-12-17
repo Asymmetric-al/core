@@ -1,41 +1,57 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DonorPortalSnapshot } from "../../../../packages/database/hooks/donor-portal";
 
-const answers = vi.hoisted(() => ({
-  body: {} as unknown,
+interface PortalAnswers {
+  body: unknown;
+  getStatus: number;
+  getBody: unknown;
+  getCalls: number;
+  getHandler: ((init?: RequestInit) => Promise<Response> | Response) | null;
+}
+
+const answers: PortalAnswers = {
+  body: {},
   getStatus: 200,
-  getBody: {} as unknown,
+  getBody: {},
   getCalls: 0,
-  getHandler: null as
-    | ((init?: RequestInit) => Promise<Response> | Response)
-    | null,
-}));
+  getHandler: null,
+};
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: async (_input: unknown, init?: RequestInit) => {
-    if ((init?.method ?? "GET") === "GET") {
-      answers.getCalls += 1;
+function jsonReply(body: unknown, status: number) {
+  return Response.json(body, {
+    status,
+    headers: { "content-type": "text/plain;charset=UTF-8" },
+  });
+}
 
-      if (answers.getHandler) {
-        return await answers.getHandler(init);
-      }
+const respond: typeof fetch = async (path, init) => {
+  if (path !== "/api/donor/portal") {
+    throw new Error("Unexpected donor route");
+  }
 
-      return new Response(JSON.stringify(answers.getBody), {
-        status: answers.getStatus,
-      });
+  if ((init?.method ?? "GET") === "GET") {
+    answers.getCalls += 1;
+
+    if (answers.getHandler) {
+      return await answers.getHandler(init);
     }
 
-    return new Response(JSON.stringify(answers.body), { status: 200 });
-  },
-}));
+    return jsonReply(answers.getBody, answers.getStatus);
+  }
+
+  if (init?.method !== "PATCH") {
+    throw new Error("Unexpected portal request");
+  }
+
+  return jsonReply(answers.body, 200);
+};
 
 const { useDonorPortalSnapshot, useUpdateDonorPortal } =
   await import("../../../../packages/database/hooks/donor-portal");
-
-import type { DonorPortalSnapshot } from "../../../../packages/database/hooks/donor-portal";
 
 const { getQueryClient } =
   await import("../../../../packages/database/providers/query-client");
@@ -108,6 +124,8 @@ function Wrapper({ children }: { children: React.ReactNode }) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", respond);
+  answers.body = {};
   answers.getStatus = 200;
   answers.getBody = {};
   answers.getCalls = 0;
@@ -123,11 +141,7 @@ beforeEach(() => {
 });
 
 function deferredResponse() {
-  let resolve!: (response: Response) => void;
-
-  const promise = new Promise<Response>((settle) => {
-    resolve = settle;
-  });
+  const { promise, resolve } = Promise.withResolvers<Response>();
 
   return { promise, resolve };
 }
@@ -135,6 +149,7 @@ function deferredResponse() {
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
+  vi.unstubAllGlobals();
 });
 
 describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 Piece 7b)", () => {
@@ -365,9 +380,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
 
     answers.getHandler = (init) => {
       if (answers.getCalls === 1) {
-        return new Response(JSON.stringify({ portal: initial }), {
-          status: 200,
-        });
+        return jsonReply({ portal: initial }, 200);
       }
 
       save1Signal = init?.signal;
@@ -408,11 +421,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     });
 
     await act(async () => {
-      save1Refetch.resolve(
-        new Response(JSON.stringify({ portal: staleAfterSave1 }), {
-          status: 200,
-        }),
-      );
+      save1Refetch.resolve(jsonReply({ portal: staleAfterSave1 }, 200));
       await Promise.resolve();
     });
 
@@ -445,9 +454,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
 
     answers.getHandler = (init) => {
       if (answers.getCalls === 1) {
-        return new Response(JSON.stringify({ portal: initial }), {
-          status: 200,
-        });
+        return jsonReply({ portal: initial }, 200);
       }
 
       if (answers.getCalls === 2) {
@@ -491,11 +498,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     expect(save1Signal?.aborted).toBe(true);
 
     await act(async () => {
-      save1Refetch.resolve(
-        new Response(JSON.stringify({ portal: staleAfterSave1 }), {
-          status: 200,
-        }),
-      );
+      save1Refetch.resolve(jsonReply({ portal: staleAfterSave1 }, 200));
       await Promise.resolve();
     });
 
@@ -513,11 +516,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     };
 
     await act(async () => {
-      save2Refetch.resolve(
-        new Response(JSON.stringify({ portal: freshAfterSave2 }), {
-          status: 200,
-        }),
-      );
+      save2Refetch.resolve(jsonReply({ portal: freshAfterSave2 }, 200));
       await Promise.resolve();
     });
 

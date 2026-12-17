@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import {
   normalizeStoredPostContent,
@@ -70,25 +71,31 @@ describe("WP7 2a: an update names custody images only, and readers are given not
     };
 
     for (const reader of ["author", "someone else"]) {
-      const shown = forReader(row, reader) as typeof row;
+      const shown = forReader(row, reader);
       expect(shown.media, reader).toEqual([custody]);
       expect(shown.image_url, reader).toBeNull();
 
-      const images = (
-        JSON.parse(shown.content) as {
-          content: { type: string; attrs?: { src: string } }[];
-        }
-      ).content.filter((node) => node.type === "image");
+      const document = z
+        .object({
+          content: z.array(
+            z.object({ type: z.string(), attrs: z.unknown().optional() }),
+          ),
+        })
+        .parse(JSON.parse(z.string().parse(shown.content)));
+
+      const images = document.content.filter((node) => node.type === "image");
 
       expect(
-        images.map((node) => node.attrs!.src),
+        images.map(
+          (node) => z.object({ src: z.string() }).parse(node.attrs).src,
+        ),
         reader,
       ).toEqual([`/api/media/${ID}`]);
     }
   });
 });
 
-it.each([
+test.each([
   ["<p>&nbsp;<br></p>", false],
   ["<picture><source></picture>", false],
   ["<video>Video fallback</video><audio>Audio fallback</audio>", false],
@@ -101,7 +108,7 @@ it.each([
 ])(
   "uses the surviving visible text to validate a legacy update: %s",
   (input, expected) => {
-    expect(postContentHasSubstance(String(input))).toBe(expected);
+    expect(postContentHasSubstance(input)).toBe(expected);
     expect(postWriteSchema.safeParse({ content: input }).success).toBe(
       expected,
     );

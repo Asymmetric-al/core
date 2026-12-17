@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { oracleWorkspaces } from "../../../scripts/oracles/lib/oracle-source.mjs";
 import { validateSuppressions } from "../../../tooling/eslint-config/lint.mjs";
@@ -95,8 +96,9 @@ describe("the oracle lint preset", () => {
   );
 
   it("finds no oracle-rule violation in any committed oracle file", async () => {
-    const files = oracleWorkspaces(root).flatMap((workspace) =>
-      workspace.oracleFiles.map((file) => path.join(workspace.dir, file)),
+    const files = oracleWorkspaces(root).flatMap(
+      (workspace: { dir: string; oracleFiles: string[] }) =>
+        workspace.oracleFiles.map((file) => path.join(workspace.dir, file)),
     );
 
     expect(files.length).toBeGreaterThan(0);
@@ -130,12 +132,16 @@ describe("the bulk-suppression file", () => {
   });
 
   it("holds none today", () => {
-    const suppressions = JSON.parse(
-      readFileSync(
-        path.join(root, "tooling/eslint-config/suppressions.json"),
-        "utf-8",
-      ),
-    ) as Record<string, Record<string, unknown>>;
+    const suppressions = z
+      .record(z.string(), z.record(z.string(), z.unknown()))
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(root, "tooling/eslint-config/suppressions.json"),
+            "utf-8",
+          ),
+        ),
+      );
 
     const oracleEntries = Object.values(suppressions).flatMap((rules) =>
       Object.keys(rules).filter((rule) => rule.startsWith("oracle/")),

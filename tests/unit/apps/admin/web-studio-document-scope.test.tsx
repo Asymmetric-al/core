@@ -4,7 +4,7 @@ import {
   useDocumentScope,
 } from "@asym/database/document-scope";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
  * Each Web Studio document carries the tenant it was rendered for (plan 5.2;
@@ -30,12 +30,7 @@ const sent: { url: string; method: string; headers: Headers }[] = [];
 
 const underlyingFetch = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
+    const url = input instanceof Request ? input.url : input.toString();
 
     const fromRequest = input instanceof Request ? input.headers : undefined;
     sent.push({
@@ -56,7 +51,7 @@ let useWebStudioOrganization: typeof import("../../../../apps/admin/src/cms-ui/w
 beforeAll(async () => {
   // A Web Studio page: its scope is valid inside `/web-studio` only.
   window.history.replaceState(null, "", "/web-studio/collections/pages");
-  window.fetch = underlyingFetch as typeof fetch;
+  window.fetch = underlyingFetch;
   ({ WebStudioDocument, useWebStudioOrganization } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document"));
 });
@@ -125,7 +120,9 @@ describe("a Web Studio document", () => {
       );
     }
 
-    expect(sent[0]!.headers.get("content-type")).toBe("application/json");
+    const sent1 = sent[0];
+    assert.isDefined(sent1);
+    expect(sent1.headers.get("content-type")).toBe("application/json");
   });
 
   it("leaves other addresses alone: Mission Control's API, pages and other origins", async () => {
@@ -152,7 +149,9 @@ describe("a Web Studio document", () => {
       expect(getDocumentScope()).toBeNull();
       sent.length = 0;
       await window.fetch("/web-studio/api/pages/7", { method: "PATCH" });
-      expect(sent[0]!.headers.get("x-asym-tenant")).toBeNull();
+      const call = sent[0];
+      assert.isDefined(call);
+      expect(call.headers.get("x-asym-tenant")).toBeNull();
     } finally {
       window.history.replaceState(null, "", "/web-studio/collections/pages");
     }
@@ -174,11 +173,17 @@ describe("a Web Studio document", () => {
     });
 
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.headers.get("x-asym-web-studio-tenant")).toBe(TB);
-    expect(sent[0]!.headers.get("x-asym-web-studio-assignment")).toBe(
+    const sent2 = sent[0];
+    assert.isDefined(sent2);
+    expect(sent2.headers.get("x-asym-web-studio-tenant")).toBe(TB);
+    const sent3 = sent[0];
+    assert.isDefined(sent3);
+    expect(sent3.headers.get("x-asym-web-studio-assignment")).toBe(
       SCOPE.assignmentId,
     );
-    expect(sent[0]!.headers.get("next-action")).toBe("0123abcd");
+    const sent4 = sent[0];
+    assert.isDefined(sent4);
+    expect(sent4.headers.get("next-action")).toBe("0123abcd");
   });
 
   it("sends no claim on the chooser's own action, a plain post or a read of a page", async () => {

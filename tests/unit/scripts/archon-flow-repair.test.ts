@@ -202,9 +202,8 @@ describe("repair hand-off between rounds (I2)", () => {
         .implementation,
     ).toEqual(many.slice(0, 64));
     expect(
-      normalizeRepair({ acceptance: ["x".repeat(3000)], implementation: [] })
-        ?.acceptance[0],
-    ).toHaveLength(2000);
+      normalizeRepair({ acceptance: ["x".repeat(3000)], implementation: [] }),
+    ).toHaveProperty(["acceptance", 0], "x".repeat(2000));
   });
 
   it("fingerprints a repair by its items", () => {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { addPartnerHarness } from "./add-partner.harness";
 import {
@@ -12,9 +12,12 @@ import {
   fixtureIds,
   fixtureSql,
   waitsOrSettles,
+  readPgFailure,
 } from "./harness";
+import { readColumn, readText } from "../../../fixtures/pg-results";
+import { readWorkspaceCounts } from "./fixture-counts";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -23,7 +26,7 @@ const NOT_SET_UP = { code: "42501", hint: "worker_record_not_set_up" };
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest part C: Add Partner and the ministry-update commands place a caller by the workspace's five conditions",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const h = addPartnerHarness(db);
     beforeAll(() => db.connect());
 
@@ -36,14 +39,16 @@ describe.skipIf(!ADMIN_URL)(
       `select public.withdraw_own_ministry_update('${tenant}', '${post}') r`;
 
     const rows = async (tenant: string) =>
-      (
-        await db.query(
-          `select (select count(*) from public.donors where tenant_id = $1)::int donors,
+      readWorkspaceCounts(
+        (
+          await db.query(
+            `select (select count(*) from public.donors where tenant_id = $1)::int donors,
                   (select count(*) from public.posts where tenant_id = $1)::int posts,
                   (select count(*) from public.crm_command_logs where tenant_id = $1)::int logs`,
-          [tenant],
-        )
-      ).rows[0];
+            [tenant],
+          )
+        ).rows[0],
+      );
 
     it("state 5: a caller whose link names another worker's Party adds no partner and submits no update into that worker's book; each refusal carries worker_record_not_set_up and nothing is written (red: both write under UM's key)", async () => {
       await h.tx(async (id) => {
@@ -51,23 +56,23 @@ describe.skipIf(!ADMIN_URL)(
           "update public.account_links set party_id = $1 where tenant_id = $2 and user_id = $3",
           [id.pMA, id.TA, id.UM2],
         );
-        const before = await rows(id.TA!);
+        const before = await rows(id.TA);
         const who = h.caller(id, "UM2", "mM2", "TA");
-        const added = await h.attempt(id, who, h.partner(id.TA!, randomUUID()));
+        const added = await h.attempt(id, who, h.partner(id.TA, randomUUID()));
         expect({ code: added.code, hint: added.hint }).toEqual(NOT_SET_UP);
-        const update = await h.attempt(id, who, submit(id.TA!));
+        const update = await h.attempt(id, who, submit(id.TA));
         expect({ code: update.code, hint: update.hint }).toEqual(NOT_SET_UP);
 
         const withdrawn = await h.attempt(
           id,
           who,
-          withdraw(id.TA!, randomUUID()),
+          withdraw(id.TA, randomUUID()),
         );
 
         expect({ code: withdrawn.code, hint: withdrawn.hint }).toEqual(
           NOT_SET_UP,
         );
-        await expect(rows(id.TA!)).resolves.toEqual(before);
+        await expect(rows(id.TA)).resolves.toEqual(before);
       });
     });
 
@@ -85,13 +90,15 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
             [id.TA, id.UM, second],
           )
-          .then(
-            () => ({ code: "inserted", constraint: null }),
-            (error: { code?: string; constraint?: string }) => ({
-              code: error.code ?? "?",
-              constraint: error.constraint ?? null,
-            }),
-          );
+          .then(() => ({ code: "inserted", constraint: null }))
+          .catch((error: unknown) => {
+            const failure = readPgFailure(error);
+
+            return {
+              code: failure.code ?? "?",
+              constraint: failure.constraint ?? null,
+            };
+          });
 
         await db.query("rollback to savepoint second_link");
         expect(link).toEqual({
@@ -105,13 +112,15 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1)",
             [id.TA, id.pMA],
           )
-          .then(
-            () => ({ code: "inserted", constraint: null }),
-            (error: { code?: string; constraint?: string }) => ({
-              code: error.code ?? "?",
-              constraint: error.constraint ?? null,
-            }),
-          );
+          .then(() => ({ code: "inserted", constraint: null }))
+          .catch((error: unknown) => {
+            const failure = readPgFailure(error);
+
+            return {
+              code: failure.code ?? "?",
+              constraint: failure.constraint ?? null,
+            };
+          });
 
         await db.query("rollback to savepoint second_worker");
         expect(worker).toEqual({
@@ -123,16 +132,16 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, second, id.UM],
         );
         const who = h.caller(id, "UM", "mM", "TA");
-        const added = await h.attempt(id, who, h.partner(id.TA!, randomUUID()));
+        const added = await h.attempt(id, who, h.partner(id.TA, randomUUID()));
         expect(added.code).toBeNull();
 
         const donor = await db.query(
           "select ministry_assignment_id as key from public.donors where id = $1",
-          [added.r!.donorId],
+          [readColumn(added.r, "donorId")],
         );
 
-        expect(donor.rows[0].key).toBe(id.mA);
-        const update = await h.attempt(id, who, submit(id.TA!));
+        expect(readColumn(donor.rows[0], "key")).toBe(id.mA);
+        const update = await h.attempt(id, who, submit(id.TA));
         expect(update.code).toBeNull();
 
         const post = await db.query(
@@ -140,7 +149,7 @@ describe.skipIf(!ADMIN_URL)(
           [update.r],
         );
 
-        expect(post.rows[0].key).toBe(id.mA);
+        expect(readColumn(post.rows[0], "key")).toBe(id.mA);
       });
     });
 
@@ -151,20 +160,16 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.UM2],
         );
         const who = h.caller(id, "UM2", "mM2", "TA");
-        const added = await h.attempt(id, who, h.partner(id.TA!, randomUUID()));
+        const added = await h.attempt(id, who, h.partner(id.TA, randomUUID()));
         expect({ code: added.code, hint: added.hint }).toEqual(NOT_SET_UP);
-        const update = await h.attempt(id, who, submit(id.TA!));
+        const update = await h.attempt(id, who, submit(id.TA));
         expect({ code: update.code, hint: update.hint }).toEqual(NOT_SET_UP);
         await db.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
           [id.TA, id.UM2, id.pD2],
         );
 
-        const linked = await h.attempt(
-          id,
-          who,
-          h.partner(id.TA!, randomUUID()),
-        );
+        const linked = await h.attempt(id, who, h.partner(id.TA, randomUUID()));
 
         expect({ code: linked.code, hint: linked.hint }).toEqual(NOT_SET_UP);
       });
@@ -173,16 +178,16 @@ describe.skipIf(!ADMIN_URL)(
     it("a placed caller still adds a partner, which carries their worker's key, and submits an update under it (guard)", async () => {
       await h.tx(async (id) => {
         const who = h.caller(id, "UM", "mM", "TA");
-        const added = await h.attempt(id, who, h.partner(id.TA!, randomUUID()));
+        const added = await h.attempt(id, who, h.partner(id.TA, randomUUID()));
         expect(added.code).toBeNull();
 
         const donor = await db.query(
           "select ministry_assignment_id as key from public.donors where id = $1",
-          [added.r!.donorId],
+          [readColumn(added.r, "donorId")],
         );
 
-        expect(donor.rows[0].key).toBe(id.mA);
-        const update = await h.attempt(id, who, submit(id.TA!));
+        expect(readColumn(donor.rows[0], "key")).toBe(id.mA);
+        const update = await h.attempt(id, who, submit(id.TA));
         expect(update.code).toBeNull();
 
         const post = await db.query(
@@ -190,13 +195,13 @@ describe.skipIf(!ADMIN_URL)(
           [update.r],
         );
 
-        expect(post.rows[0].key).toBe(id.mA);
+        expect(readColumn(post.rows[0], "key")).toBe(id.mA);
       });
     });
 
-    type Relink = (c: pg.Client, id: Record<string, string>) => Promise<void>;
+    type Relink = (c: Client, id: Record<string, string>) => Promise<void>;
 
-    const RELINKS: Record<string, Relink> = {
+    const RELINKS = {
       "staff unlink the caller's worker": async (c, id) => {
         await c.query(
           "delete from public.account_links where tenant_id = $1 and user_id = $2",
@@ -227,11 +232,12 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.UM, id.US],
         );
       },
-    };
+    } satisfies Record<string, Relink>;
 
     const COMMANDS = {
       "Add Partner": {
-        sql: (id: Record<string, string>) => h.partner(id.TA!, randomUUID()),
+        sql: (id: Record<string, string>) =>
+          h.partner(readText(id.TA), randomUUID()),
         written:
           "select count(*)::int n from public.donors where tenant_id = $1 and name = 'Partner Pat'",
       },
@@ -243,11 +249,23 @@ describe.skipIf(!ADMIN_URL)(
       },
     } as const;
 
-    const CASES = Object.keys(COMMANDS).flatMap((command) =>
-      Object.keys(RELINKS).map(
-        (relink) => [command, relink] as [keyof typeof COMMANDS, string],
-      ),
-    );
+    function isCommand(label: string): label is keyof typeof COMMANDS {
+      return Object.hasOwn(COMMANDS, label);
+    }
+
+    function isRelink(label: string): label is keyof typeof RELINKS {
+      return Object.hasOwn(RELINKS, label);
+    }
+
+    const CASES = Object.keys(COMMANDS).flatMap((command) => {
+      if (!isCommand(command)) {
+        throw new Error(`Unknown command ${command}`);
+      }
+
+      return Object.keys(RELINKS).map(
+        (relink): [keyof typeof COMMANDS, string] => [command, relink],
+      );
+    });
 
     async function removeFixture(id: Record<string, string>) {
       for (const sql of [
@@ -279,10 +297,12 @@ describe.skipIf(!ADMIN_URL)(
     it.each(CASES)(
       "two sessions: %s while %s under the ministry_assignment_key lock and commits is refused 42501 worker_record_not_set_up, and nothing is written (C1; D-18, AL-2678 worker-keys expand: derivation triggers ended per docs/security/tenant-guard.md so the test holder takes ministry_assignment_key explicitly to prove the commands still wait on that lock before reading placement)",
       async (command, relink) => {
-        const id: Record<string, string> = fixtureIds();
-        const holder = new pg.Client({ connectionString: ADMIN_URL });
-        const callerClient = new pg.Client({ connectionString: ADMIN_URL });
-        await db.query(fixtureSql(id as never));
+        const id: ReturnType<typeof fixtureIds> & Record<string, string> =
+          fixtureIds();
+
+        const holder = new Client({ connectionString: ADMIN_URL });
+        const callerClient = new Client({ connectionString: ADMIN_URL });
+        await db.query(fixtureSql(id));
 
         let outcome: Promise<{ code: string; hint: string | null }> | null =
           null;
@@ -297,7 +317,14 @@ describe.skipIf(!ADMIN_URL)(
             "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('ministry_assignment_key'), pg_catalog.hashtext($1::text || ':' || $2::text))",
             [id.TA, id.UM],
           );
-          await RELINKS[relink]!(holder, id);
+
+          if (!isRelink(relink)) {
+            throw new Error("Unknown relink case");
+          }
+
+          const changeLink = RELINKS[relink];
+
+          await changeLink(holder, id);
           await callerClient.query("begin");
           await callerClient.query("set local role authenticated");
           await callerClient.query(
@@ -311,13 +338,21 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
           await callerClient.query("savepoint raced");
-          outcome = callerClient.query(COMMANDS[command].sql(id)).then(
-            () => ({ code: "answered", hint: null }),
-            (error: { code?: string; hint?: string }) => ({
-              code: error.code ?? "?",
-              hint: error.hint ?? null,
-            }),
-          );
+
+          const raceAnswer = async () => {
+            try {
+              await callerClient.query(COMMANDS[command].sql(id));
+
+              return { code: "answered", hint: null };
+            } catch (error) {
+              const failure = readPgFailure(error);
+
+              return { code: failure.code ?? "?", hint: failure.hint ?? null };
+            }
+          };
+
+          outcome = raceAnswer();
+
           await waitsOrSettles(db, outcome, callerPid, holderPid);
           await holder.query("commit");
           const got = await outcome;
@@ -332,7 +367,10 @@ describe.skipIf(!ADMIN_URL)(
             id.TA,
           ]);
 
-          expect({ outcome: got, written: written.rows[0].n }).toEqual({
+          expect({
+            outcome: got,
+            written: readColumn(written.rows[0], "n"),
+          }).toEqual({
             outcome: NOT_SET_UP,
             written: 0,
           });

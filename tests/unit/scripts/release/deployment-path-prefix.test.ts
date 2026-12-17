@@ -33,10 +33,9 @@ describe("deploymentPathPrefix: the path prefix of an app's deployment, read as 
     "throws as the build does for the switch value %j, for every app",
     (value) => {
       for (const app of APPS) {
-        expect(
-          () => deploymentPathPrefix(app, { CORE_SERVE_UNDER_PATHS: value }),
-          app,
-        ).toThrow(
+        expect(() => {
+          deploymentPathPrefix(app, { CORE_SERVE_UNDER_PATHS: value });
+        }, app).toThrow(
           `Invalid CORE_SERVE_UNDER_PATHS value ${JSON.stringify(value)}: expected unset, "0", or "1".`,
         );
       }
@@ -89,9 +88,9 @@ describe("deploymentPathPrefix: the path prefix of an app's deployment, read as 
     "__proto__",
   ])("throws for the unknown app %j, whatever the switch", (app) => {
     for (const value of [undefined, "0", "1"]) {
-      expect(() =>
-        deploymentPathPrefix(app, { CORE_SERVE_UNDER_PATHS: value }),
-      ).toThrow(`Unknown app for serveUnderPathsBuildEnv: ${app}`);
+      expect(() => {
+        deploymentPathPrefix(app, { CORE_SERVE_UNDER_PATHS: value });
+      }).toThrow(`Unknown app for serveUnderPathsBuildEnv: ${app}`);
     }
   });
 

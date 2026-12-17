@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   createAuditSnapshot,
@@ -191,15 +192,20 @@ describe("React Doctor disposable source snapshots", () => {
       linkDependencies: false,
       raw: true,
     });
-    expect(
-      JSON.parse(
-        readFileSync(path.join(snapshot, "doctor.config.json"), "utf-8"),
-      ).rules["react-doctor/react-in-jsx-scope"],
-    ).toBe("warn");
-    expect(
-      JSON.parse(readFileSync(path.join(root, "doctor.config.json"), "utf-8"))
-        .rules["react-doctor/react-in-jsx-scope"],
-    ).toBe("off");
+
+    const config = z.looseObject({
+      rules: z.looseObject({ "react-doctor/react-in-jsx-scope": z.string() }),
+    });
+
+    const readRule = (directory: string) =>
+      config.parse(
+        JSON.parse(
+          readFileSync(path.join(directory, "doctor.config.json"), "utf-8"),
+        ),
+      ).rules["react-doctor/react-in-jsx-scope"];
+
+    expect(readRule(snapshot)).toBe("warn");
+    expect(readRule(root)).toBe("off");
   });
 
   it.skipIf(process.platform === "win32")(
@@ -210,22 +216,22 @@ describe("React Doctor disposable source snapshots", () => {
         path.join(root, ".env.local"),
         path.join(root, "apps/admin/alias.tsx"),
       );
-      expect(() =>
+      expect(() => {
         createAuditSnapshot({
           root,
           snapshot,
           sourcePaths: [...sourcePaths, "apps/admin/alias.tsx"],
           linkDependencies: false,
-        }),
-      ).toThrow(/symlink/i);
-      expect(() =>
+        });
+      }).toThrow(/symlink/i);
+      expect(() => {
         createAuditSnapshot({
           root,
           snapshot: path.join(root, "output2"),
           sourcePaths: ["../outside.tsx"],
           linkDependencies: false,
-        }),
-      ).toThrow(/path/i);
+        });
+      }).toThrow(/path/i);
     },
   );
 });

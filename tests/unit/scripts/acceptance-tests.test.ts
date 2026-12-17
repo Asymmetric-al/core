@@ -2,7 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import {
   ACCEPTANCE_DIR,
@@ -79,8 +87,8 @@ function run(
     return { signal: null, ...result };
   });
 
-  const log = vi.fn();
-  const logError = vi.fn();
+  const log = vi.fn<(line: string) => void>();
+  const logError = vi.fn<(line: string) => void>();
   const status = runAcceptanceTests({ spawn, cli, root, log, logError });
   const out = [...log.mock.calls, ...logError.mock.calls].flat().join("\n");
 
@@ -113,7 +121,9 @@ describe("acceptance-tests runner invocation", () => {
     );
 
     expect(spawn).toHaveBeenCalledOnce();
-    const [command, args, options] = spawn.mock.calls[0]!;
+    const firstCall = spawn.mock.calls[0];
+    assert.isDefined(firstCall);
+    const [command, args, options] = firstCall;
     expect(command).toBe(process.execPath);
     expect(args[0]).toBe(cli);
     expect(options).toMatchObject({ cwd: root, shell: false });

@@ -416,8 +416,10 @@ describe("giving summary launch gates", () => {
     "keeps the giving summary dark when %s is unmet or missing",
     async (gate) => {
       const unmet = { ...allGivingGatesMet(), [gate]: false };
-      const missing = allGivingGatesMet();
-      delete missing[gate];
+
+      const missing = Object.fromEntries(
+        Object.entries(allGivingGatesMet()).filter(([key]) => key !== gate),
+      );
 
       for (const gateStatus of [unmet, missing]) {
         const result = await resolvePurposeAvailability(
@@ -447,16 +449,15 @@ describe("the public admission adapter", () => {
       { qualificationPort: createFailClosedQualificationPort() },
     );
 
-    expect(result.admitted).toBe(true);
-
-    if (result.admitted) {
-      expect(result.purpose_id).toBe("tribute.notification@1");
-      expect(result.lane).toBe("governed_business");
-      expect(result.catalog_digest).toBe(getDocumentPurposeCatalogDigest());
-      // No artifact/document/reference identity exists at this seam.
-      expect(result).not.toHaveProperty("artifact_id");
-      expect(result).not.toHaveProperty("document_id");
-    }
+    expect(result).toMatchObject({
+      admitted: true,
+      purpose_id: "tribute.notification@1",
+      lane: "governed_business",
+      catalog_digest: getDocumentPurposeCatalogDigest(),
+    });
+    // No artifact/document/reference identity exists at this seam.
+    expect(result).not.toHaveProperty("artifact_id");
+    expect(result).not.toHaveProperty("document_id");
   });
 
   it("keeps a known dark purpose dark through admission", async () => {
@@ -468,12 +469,11 @@ describe("the public admission adapter", () => {
       { qualificationPort: createFailClosedQualificationPort() },
     );
 
-    expect(result.admitted).toBe(false);
-
-    if (!result.admitted) {
-      expect(result.state).toBe("dark");
-      expect(result.causes.length).toBeGreaterThan(0);
-    }
+    expect(result).toMatchObject({ admitted: false, state: "dark" });
+    expect(result).toHaveProperty(
+      "causes",
+      expect.arrayContaining([expect.anything()]),
+    );
   });
 
   it("rejects unknown and proof-missing purposes before any artifact seam is invoked", async () => {
@@ -492,11 +492,7 @@ describe("the public admission adapter", () => {
       { qualificationPort: port },
     );
 
-    expect(unknown.admitted).toBe(false);
-
-    if (!unknown.admitted) {
-      expect(unknown.state).toBe("absent");
-    }
+    expect(unknown).toMatchObject({ admitted: false, state: "absent" });
 
     // Unknown purposes never even reach the qualification port.
     expect(qualificationSpy).not.toHaveBeenCalled();
@@ -512,13 +508,13 @@ describe("the public admission adapter", () => {
       { qualificationPort: port },
     );
 
-    expect(proofMissing.admitted).toBe(false);
-
-    if (!proofMissing.admitted) {
-      expect(proofMissing.causes.map((item) => item.code)).toContain(
-        "issuer_proof_missing",
-      );
-    }
+    expect(proofMissing).toMatchObject({ admitted: false });
+    expect(proofMissing).toHaveProperty(
+      "causes",
+      expect.arrayContaining([
+        expect.objectContaining({ code: "issuer_proof_missing" }),
+      ]),
+    );
 
     // Structural context failures short-circuit before qualification.
     expect(qualificationSpy).not.toHaveBeenCalled();
@@ -577,16 +573,16 @@ describe("official launch gates bind even when qualification passes", () => {
       "ca.official_receipt.individual_cash@1": "qualified",
     });
 
-    const context = domainReadyContext();
-    context.gate_status = {
-      ...context.gate_status,
+    const coverageMissing = domainReadyContext();
+    coverageMissing.gate_status = {
+      ...coverageMissing.gate_status,
       ca_issuer_coverage_case_proof: false,
     };
 
     const result = await resolvePurposeAvailability(
       {
         purpose_id: "ca.official_receipt.individual_cash@1",
-        context,
+        context: coverageMissing,
       },
       port,
     );
@@ -601,14 +597,14 @@ describe("official launch gates bind even when qualification passes", () => {
 describe("qualification evidence freshness and unknown outcomes", () => {
   const NOW = new Date("2026-07-22T12:00:00.000Z");
 
-  function portWithExpiry(expiresAt: string | undefined) {
+  function portWithExpiry(expiresAt: string) {
     const port: DocumentQualificationAvailabilityPort = {
       async checkPurposeQualification({ purpose_id }) {
         return {
           outcome: "qualified",
           purpose_id,
           checked_at: "2026-07-01T00:00:00.000Z",
-          ...(expiresAt === undefined ? {} : { expires_at: expiresAt }),
+          expires_at: expiresAt,
         };
       },
     };

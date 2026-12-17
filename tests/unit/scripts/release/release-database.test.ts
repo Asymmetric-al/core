@@ -11,7 +11,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import { z } from "zod";
 
 import { resolveCmsMigrationDatabaseUrl } from "../../../../scripts/cms/lib/migration-connection.mjs";
 import { assertCmsMigrationTarget } from "../../../../scripts/cms/lib/migration-target.mjs";
@@ -64,7 +65,45 @@ const SEED_COUNTS: Record<string, number> = Object.fromEntries(
 
 const ref = "abcdefghijklmnopqrst";
 const databaseUrl = `postgresql://postgres.${ref}:pw@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full`;
-const source = listSourceMigrations({ root: process.cwd() });
+
+function isMigrationName(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+const listed = listSourceMigrations({ root: process.cwd() });
+
+assert(
+  listed.supabase.every(isMigrationName) &&
+    listed.payload.every(isMigrationName),
+  "the source migrations",
+);
+
+const source = { supabase: listed.supabase, payload: listed.payload };
+
+function isSweptSite(
+  value: unknown,
+): value is { id: string; tenantId: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    "tenantId" in value &&
+    typeof value.tenantId === "string"
+  );
+}
+
+function isJsonObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
+}
+
+function migrationAt(list: string[], index: number) {
+  const name = list.at(index);
+  assert.isDefined(name, `migration ${index} of ${list.length}`);
+
+  return name;
+}
+
 const CA = "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----";
 
 /** Review M3: real certificates, for the steps that parse the CA. */
@@ -113,7 +152,9 @@ describe("release settings", () => {
   });
 
   it("derives the cms_owner login on the same pooler host from the job's connection", () => {
-    const url = new URL(settings().cmsOwnerDatabaseUrl!);
+    const ownerUrl = settings().cmsOwnerDatabaseUrl;
+    assert.isDefined(ownerUrl, "the cms_owner connection");
+    const url = new URL(ownerUrl);
     expect(url.username).toBe(`cms_owner.${ref}`);
     expect(url.password).toBe("owner-password-fixture");
     expect(url.host).toBe("aws-0-us-east-1.pooler.supabase.com:5432");
@@ -168,7 +209,7 @@ function fakeDatabase(state: {
   rescreenFails?: string;
 }) {
   const db = {
-    rescreenWithdrawn: 0 as unknown,
+    rescreenWithdrawn: 0,
     rescreenFails: undefined as string | undefined,
     presentationsTable: true,
     presentations: [] as { id: string; tenant: string }[],
@@ -194,11 +235,10 @@ function fakeDatabase(state: {
     defaultsOpen: false,
     cmsRefusal: undefined as string | undefined,
     heads: {
-      supabase: state.environment === null ? null : source.supabase.at(-1)!,
-      payload: state.environment === null ? null : source.payload.at(-1)!,
-    } as {
-      supabase: string | null;
-      payload: string | null;
+      supabase:
+        state.environment === null ? null : migrationAt(source.supabase, -1),
+      payload:
+        state.environment === null ? null : migrationAt(source.payload, -1),
     },
     ...state,
   };
@@ -206,9 +246,16 @@ function fakeDatabase(state: {
   const events: string[] = [];
 
   const query = vi.fn(
-    ({ sql, databaseUrl }: { sql: string; databaseUrl: string }) => {
+    ({
+      sql,
+      databaseUrl: connectionUrl,
+    }: {
+      sql: string;
+      databaseUrl: string;
+      variables?: Record<string, string>;
+    }) => {
       if (sql.startsWith("SELECT count(*) FROM")) {
-        return SEED_COUNTS[sql.slice("SELECT count(*) FROM ".length, -1)]!;
+        return SEED_COUNTS[sql.slice("SELECT count(*) FROM ".length, -1)];
       }
 
       if (sql.includes("to_regprocedure")) {
@@ -272,9 +319,9 @@ function fakeDatabase(state: {
       }
 
       if (sql.includes("current_user")) {
-        const user = decodeURIComponent(new URL(databaseUrl).username).split(
-          ".",
-        )[0]!;
+        const user = decodeURIComponent(
+          new URL(connectionUrl).username,
+        ).replace(/\..*$/su, "");
 
         if (
           user.startsWith("cms_") &&
@@ -357,18 +404,16 @@ function fakeDatabase(state: {
       }
 
       if ("RELEASE_HEAD" in variables) {
-        db.heads = {
-          ...db.heads,
-          [variables.RELEASE_LEDGER as "supabase" | "payload"]:
-            variables.RELEASE_HEAD,
-        };
+        const ledger = variables.RELEASE_LEDGER;
+        assert(ledger === "supabase" || ledger === "payload", ledger);
+        db.heads = { ...db.heads, [ledger]: variables.RELEASE_HEAD };
       }
 
       if ("RELEASE_MARKER" in variables) {
         db.environment = variables.RELEASE_MARKER;
       }
 
-      const hostVariables = Object.keys(variables).filter((key) =>
+      const hostVariables = Object.entries(variables).filter(([key]) =>
         key.startsWith("RELEASE_CORE_HOST_"),
       );
 
@@ -382,14 +427,14 @@ function fakeDatabase(state: {
         }
 
         if (!db.hostWriteLost) {
-          for (const key of hostVariables) {
+          for (const [key, host] of hostVariables) {
             const surface = key
               .slice("RELEASE_CORE_HOST_".length)
               .toLowerCase();
 
             db.coreSurfaceHosts = [
               ...db.coreSurfaceHosts.filter((row) => row.surface !== surface),
-              { surface, host: variables[key]! },
+              { surface, host },
             ];
           }
         }
@@ -436,7 +481,9 @@ describe("release database steps", () => {
       });
     };
 
-    expect(() => readSupabaseLedger({ databaseUrl, query })).toThrow(
+    expect(() => {
+      readSupabaseLedger({ databaseUrl, query });
+    }).toThrow(
       new Error(
         "Could not check for the Supabase ledger. The database refused the read.",
       ),
@@ -492,9 +539,13 @@ describe("release database steps", () => {
       const local = "postgresql://localhost/test";
 
       const query = (options: Parameters<typeof queryJson>[0]) =>
-        queryJson({ ...options, run: () => ({ status, stderr }) });
+        z
+          .json()
+          .parse(queryJson({ ...options, run: () => ({ status, stderr }) }));
 
-      expect(() => readSupabaseLedger({ databaseUrl: local, query })).toThrow(
+      expect(() => {
+        readSupabaseLedger({ databaseUrl: local, query });
+      }).toThrow(
         new Error(`Could not check for the Supabase ledger. ${phrase}`),
       );
     },
@@ -537,7 +588,7 @@ describe("release database steps", () => {
   });
 
   it("stops before migrating, and so before deploying, when a release carries an out-of-order migration", () => {
-    const head = source.supabase.at(-1)!;
+    const head = source.supabase.at(-1);
 
     const { query } = fakeDatabase({
       // The database already holds a newer migration than one source still lacks.
@@ -556,9 +607,12 @@ describe("release database steps", () => {
   });
 
   it("stops before migrating, and so before deploying, when a release carries a Payload migration behind the Payload ledger's head (836 c, B4-P1-2b)", () => {
-    const behind = source.payload[2]!;
+    const behind = migrationAt(source.payload, 2);
     expect(
-      Buffer.compare(Buffer.from(source.payload.at(-1)), Buffer.from(behind)),
+      Buffer.compare(
+        Buffer.from(migrationAt(source.payload, -1)),
+        Buffer.from(behind),
+      ),
     ).toBeGreaterThan(0);
 
     const { query } = fakeDatabase({
@@ -715,7 +769,9 @@ describe("release database steps", () => {
             replayFingerprintFile,
             query,
             catalogGates: () => catalog,
-            log: (line: string) => lines.push(line),
+            log: (line: string) => {
+              lines.push(line);
+            },
           }),
         () =>
           recordHeads({
@@ -727,7 +783,7 @@ describe("release database steps", () => {
         deploy,
       ];
 
-      let stopped: unknown = null;
+      let stopped: unknown;
 
       for (const step of jobInWorkflowOrder) {
         try {
@@ -740,8 +796,8 @@ describe("release database steps", () => {
 
       expect(fake.run).not.toHaveBeenCalled();
       expect(deploy).not.toHaveBeenCalled();
-      expect(stopped).toBeInstanceOf(ReleaseStopError);
-      expect((stopped as Error).message).toMatch(
+      assert.instanceOf(stopped, ReleaseStopError);
+      expect(stopped.message).toMatch(
         /the expected heads were not recorded and nothing was deployed/,
       );
       expect(lines.join("\n")).toContain(named);
@@ -940,8 +996,10 @@ describe("release database steps", () => {
       );
 
       expect(applied).toHaveLength(1);
-      expect(applied[0]![0]).toMatchObject({ databaseUrl });
-      const sql = applied[0]![0].sql ?? "";
+      const applied1 = applied[0];
+      assert.isDefined(applied1);
+      expect(applied1[0]).toMatchObject({ databaseUrl });
+      const sql = applied1[0].sql ?? "";
       expect(sql.match(/\bCOMMIT\s*;/gi)).toHaveLength(1);
       expect(sql.match(/^(?:BEGIN|ROLLBACK|COMMIT);$/gm)).toEqual([
         "BEGIN;",
@@ -1035,21 +1093,27 @@ describe("release database steps", () => {
       run: fake.run,
       runCommand: withPinnedCli(() => ({ status: 0 })),
       requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
-      log: (line: string) => logs.push(line),
+      log: (line: string) => {
+        logs.push(line);
+      },
     });
 
-    const call = fake.query.mock.calls.find(([options]) =>
+    const update = fake.query.mock.calls.find(([options]) =>
       options.sql.includes("UPDATE auth.users"),
-    )![0] as { sql: string; variables: Record<string, string> };
+    );
+
+    assert.isDefined(update);
+    const [call] = update;
+    assert.isDefined(call.variables);
+    const publishedPasswords = call.variables.RELEASE_PUBLISHED_PASSWORDS;
+    assert.isDefined(publishedPasswords);
 
     expect(call.variables.RELEASE_LOGIN_VERIFIER).toMatch(
       /^\$argon2id\$v=19\$m=\d+,t=\d+,p=\d+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$/,
     );
     // The seed's published password is matched on the server; the new one
     // appears nowhere but inside its verifier.
-    expect(JSON.parse(call.variables.RELEASE_PUBLISHED_PASSWORDS!)).toEqual([
-      "demo-password",
-    ]);
+    expect(JSON.parse(publishedPasswords)).toEqual(["demo-password"]);
     const secret = passwords.RELEASE_SEED_LOGIN_PASSWORD;
     expect(call.sql).not.toContain(secret);
     expect(JSON.stringify(call.variables)).not.toContain(secret);
@@ -1402,25 +1466,31 @@ describe("release database steps", () => {
         const fake = fakeDatabase(state);
         const runCommand = withPinnedCli(() => ({ status: resetStatus }));
 
-        const failure = rebuild({
-          settings: settings("preview"),
-          mode: "disposable",
-          confirmation: `rebuild ${ref}`,
-          env: passwords,
-          query: fake.query,
-          run: fake.run,
-          runCommand,
-          requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
-          log: silent,
-        });
+        let failure: unknown;
 
-        await expect(failure).rejects.toThrow(
+        try {
+          await rebuild({
+            settings: settings("preview"),
+            mode: "disposable",
+            confirmation: `rebuild ${ref}`,
+            env: passwords,
+            query: fake.query,
+            run: fake.run,
+            runCommand,
+            requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+            log: silent,
+          });
+        } catch (error) {
+          failure = error;
+        }
+
+        assert.instanceOf(failure, Error);
+        expect(failure.message).toMatch(
           /may still carry the password published in the repository.*do not use the database.*replace-seeded-login-passwords/s,
         );
-
-        if (resetStatus) {
-          await expect(failure).rejects.toThrow(/The reset failed/);
-        }
+        expect(failure.message.includes("The reset failed")).toBe(
+          resetStatus !== 0,
+        );
 
         expect(
           fake.run.mock.calls.map(([call]) => call.sql?.includes(DEFAULTS_SQL)),
@@ -1455,14 +1525,14 @@ describe("release database steps", () => {
     ).toThrow(/carry a password published in the repository/);
 
     for (const seed of [undefined, "demo-password"]) {
-      expect(() =>
+      expect(() => {
         repairSeededLoginPasswords({
           settings: settings(),
           env: { RELEASE_SEED_LOGIN_PASSWORD: seed },
           query: fake.query,
           log: silent,
-        }),
-      ).toThrow(/RELEASE_SEED_LOGIN_PASSWORD must be 32 to 72/);
+        });
+      }).toThrow(/RELEASE_SEED_LOGIN_PASSWORD must be 32 to 72/);
     }
 
     expect(fake.events).toEqual([]);
@@ -1509,6 +1579,8 @@ describe("release database steps", () => {
 
   it("first rebuild: resets an unmarked database with the pinned CLI directly, the one exception to the wrapper's reset rule", async () => {
     const fake = fakeDatabase({ environment: null });
+    const resets: string[][] = [];
+    const otherCommands: string[][] = [];
     const order: string[] = [];
 
     const runCommand = vi.fn((command: string, args: string[]) => {
@@ -1521,13 +1593,12 @@ describe("release database steps", () => {
       }
 
       if (command === "supabase") {
-        expect(args.slice(0, 2)).toEqual(["db", "reset"]);
-        expect(args).toContain("--yes");
+        resets.push([...args]);
         // The migrations write the marker on the emptied database.
         fake.db.environment = "disposable";
         order.push("direct reset");
       } else {
-        expect(args).not.toContain("scripts/supabase-cli.mjs");
+        otherCommands.push([...args]);
         order.push(command === "bun" ? "payload" : command);
       }
 
@@ -1551,6 +1622,9 @@ describe("release database steps", () => {
       }),
       log: silent,
     });
+    expect(resets.map((args) => args.slice(0, 2))).toEqual([["db", "reset"]]);
+    expect(resets[0]).toContain("--yes");
+    expect(otherCommands.flat()).not.toContain("scripts/supabase-cli.mjs");
     expect(order).toEqual(["direct reset", "payload"]);
     expect(pinnedSupabaseCliVersion()).toMatch(/^\d+\.\d+\.\d+$/);
   });
@@ -1693,6 +1767,8 @@ describe("release database steps", () => {
       });
 
       const profiles = '"public"."profiles"';
+      const profileCount = SEED_COUNTS[profiles];
+      assert.isDefined(profileCount);
       await expect(
         rebuild({
           settings: settings("preview"),
@@ -1703,7 +1779,7 @@ describe("release database steps", () => {
           run: fake.run,
           query: (input: Parameters<typeof fake.query>[0]) =>
             input.sql === `SELECT count(*) FROM ${profiles};`
-              ? SEED_COUNTS[profiles]! + 1
+              ? profileCount + 1
               : fake.query(input),
           runCommand,
           requireDisposable: () => ({ ok: true }),
@@ -1761,6 +1837,8 @@ describe("release database steps", () => {
     const withRealCa = { ...settings(), databaseCa: REAL_CA };
     const calls: string[][] = [];
 
+    const migrations: { env: Record<string, string>; source: string }[] = [];
+
     const runCommand = vi.fn(
       (
         command: string,
@@ -1774,28 +1852,15 @@ describe("release database steps", () => {
         events.push(command === "bun" ? "payload" : "supabase");
 
         if (command === "bun") {
-          expect(options.env.CMS_HOSTED_MIGRATION_ROLE).toBe("cms_owner");
-          // WP1.2's runner migrates a hosted CMS schema only through
-          // PAYLOAD_MIGRATION_DATABASE_URI, and never through the run-time
-          // variable, which holds no cms_owner login here.
-          expect(
-            new URL(options.env.PAYLOAD_MIGRATION_DATABASE_URI!).username,
-          ).toBe(`cms_owner.${ref}`);
-          expect(options.env.PAYLOAD_DATABASE_URI ?? "").not.toContain(
-            "cms_owner",
-          );
-          expect(options.env.SUPABASE_DB_URL).toBe("");
           // The runner's own preflight accepts what the release job passes.
           const chosen = resolveCmsMigrationDatabaseUrl(options.env);
-          expect(chosen.source).toBe("PAYLOAD_MIGRATION_DATABASE_URI");
-          expect(() =>
-            assertCmsMigrationTarget({
-              databaseUrl: chosen.databaseUrl,
-              supabaseUrl: options.env.NEXT_PUBLIC_SUPABASE_URL,
-              approvedProjectRef: options.env.CMS_HOSTED_MIGRATION_REF,
-              environment: options.env,
-            }),
-          ).not.toThrow();
+          assertCmsMigrationTarget({
+            databaseUrl: chosen.databaseUrl,
+            supabaseUrl: options.env.NEXT_PUBLIC_SUPABASE_URL,
+            approvedProjectRef: options.env.CMS_HOSTED_MIGRATION_REF,
+            environment: options.env,
+          });
+          migrations.push({ env: options.env, source: chosen.source });
         }
 
         return { status: 0 };
@@ -1827,6 +1892,20 @@ describe("release database steps", () => {
       "--yes",
     ]);
     expect(calls[1]).toEqual(["bun", "run", "cms:migrate"]);
+
+    expect(migrations).toHaveLength(1);
+    const [payload] = migrations;
+    assert.isDefined(payload);
+    expect(payload.env.CMS_HOSTED_MIGRATION_ROLE).toBe("cms_owner");
+    // WP1.2's runner migrates a hosted CMS schema only through
+    // PAYLOAD_MIGRATION_DATABASE_URI, and never through the run-time
+    // variable, which holds no cms_owner login here.
+    const migrationUri = payload.env.PAYLOAD_MIGRATION_DATABASE_URI;
+    assert.isDefined(migrationUri, "PAYLOAD_MIGRATION_DATABASE_URI");
+    expect(new URL(migrationUri).username).toBe(`cms_owner.${ref}`);
+    expect(payload.env.PAYLOAD_DATABASE_URI ?? "").not.toContain("cms_owner");
+    expect(payload.env.SUPABASE_DB_URL).toBe("");
+    expect(payload.source).toBe("PAYLOAD_MIGRATION_DATABASE_URI");
   });
 
   function committedCheckSteps(version: string) {
@@ -1842,8 +1921,8 @@ describe("release database steps", () => {
     const fake = fakeDatabase({
       supabase: source.supabase.slice(0, -5),
       heads: {
-        supabase: source.supabase.at(-6)!,
-        payload: source.payload.at(-1)!,
+        supabase: migrationAt(source.supabase, -6),
+        payload: migrationAt(source.payload, -1),
       },
     });
 
@@ -1857,7 +1936,7 @@ describe("release database steps", () => {
       return { status: 0 };
     });
 
-    let stopped: unknown = null;
+    let stopped: unknown;
 
     try {
       migrate({
@@ -1874,8 +1953,8 @@ describe("release database steps", () => {
 
     expect(runCommand).toHaveBeenCalledOnce();
     expect(fake.run).not.toHaveBeenCalled();
-    expect(stopped).toBeInstanceOf(ReleaseStopError);
-    const message = (stopped as Error).message;
+    assert.instanceOf(stopped, ReleaseStopError);
+    const message = stopped.message;
     expect(message).toContain(
       `Supabase migrations failed (exit 1). The Supabase ledger holds 2 of the 5 Supabase migrations this release carries, and its head is ${batch[1]}: the first of them it does not hold is ${batch[2]}, and it does not hold 2 more after it. The 2 it holds stay applied: db push does not roll back a migration the ledger records.`,
     );
@@ -1885,7 +1964,9 @@ describe("release database steps", () => {
     expect(message).toMatch(
       /Nothing after the push ran: not the Core surface hosts, the CMS role passwords, Payload's migrations, the gates, the heads or the deployment, so nothing was deployed\./,
     );
-    expect(message.endsWith(committedCheckSteps(batch[2]!))).toBe(true);
+    expect(message.endsWith(committedCheckSteps(migrationAt(batch, 2)))).toBe(
+      true,
+    );
     expect(message).not.toMatch(
       /postgres(ql)?:\/\/|pw@|owner-password-fixture/,
     );
@@ -1897,8 +1978,8 @@ describe("release database steps", () => {
     const fake = fakeDatabase({
       supabase: source.supabase.slice(0, -4),
       heads: {
-        supabase: source.supabase.at(-5)!,
-        payload: source.payload.at(-1)!,
+        supabase: migrationAt(source.supabase, -5),
+        payload: migrationAt(source.payload, -1),
       },
     });
 
@@ -1916,12 +1997,12 @@ describe("release database steps", () => {
 
     const runCommand = vi.fn((_command: string, _args: string[]) => {
       pushed = true;
-      fake.db.supabase = [...fake.db.supabase, batch[0]!];
+      fake.db.supabase = [...fake.db.supabase, migrationAt(batch, 0)];
 
       return { status: 1 };
     });
 
-    let stopped: unknown = null;
+    let stopped: unknown;
 
     try {
       migrate({
@@ -1936,12 +2017,14 @@ describe("release database steps", () => {
       stopped = error;
     }
 
-    expect(stopped).toBeInstanceOf(ReleaseStopError);
-    const message = (stopped as Error).message;
+    assert.instanceOf(stopped, ReleaseStopError);
+    const message = stopped.message;
     expect(message).toContain(
       `Supabase migrations failed (exit 1). The Supabase ledger holds 1 of the 4 Supabase migrations this release carries, and its head is ${batch[0]}: the first of them it does not hold is ${batch[1]}, and it does not hold 2 more after it.`,
     );
-    expect(message.endsWith(committedCheckSteps(batch[1]!))).toBe(true);
+    expect(message.endsWith(committedCheckSteps(migrationAt(batch, 1)))).toBe(
+      true,
+    );
   });
 
   it("says the ledger holds none of the release's migrations, its head and the first it does not hold, when none were applied (ruling 2)", () => {
@@ -1950,8 +2033,8 @@ describe("release database steps", () => {
     const fake = fakeDatabase({
       supabase: source.supabase.slice(0, -3),
       heads: {
-        supabase: source.supabase.at(-4)!,
-        payload: source.payload.at(-1)!,
+        supabase: migrationAt(source.supabase, -4),
+        payload: migrationAt(source.payload, -1),
       },
     });
 
@@ -1959,7 +2042,7 @@ describe("release database steps", () => {
       status: 1,
     }));
 
-    let stopped: unknown = null;
+    let stopped: unknown;
 
     try {
       migrate({
@@ -1974,12 +2057,14 @@ describe("release database steps", () => {
       stopped = error;
     }
 
-    expect(stopped).toBeInstanceOf(ReleaseStopError);
-    const message = (stopped as Error).message;
+    assert.instanceOf(stopped, ReleaseStopError);
+    const message = stopped.message;
     expect(message).toContain(
       `Supabase migrations failed (exit 1). The Supabase ledger holds none of the 3 Supabase migrations this release carries, and its head is ${source.supabase.at(-4)}: the first of them it does not hold is ${batch[0]}.`,
     );
-    expect(message.endsWith(committedCheckSteps(batch[0]!))).toBe(true);
+    expect(message.endsWith(committedCheckSteps(migrationAt(batch, 0)))).toBe(
+      true,
+    );
     expect(message.split(" Nothing after the push ran")[0]).not.toMatch(
       /stopped at|did not apply|did not run|the one that failed/,
     );
@@ -1990,8 +2075,8 @@ describe("release database steps", () => {
     const fake = fakeDatabase({
       supabase: source.supabase.slice(0, -2),
       heads: {
-        supabase: source.supabase.at(-3)!,
-        payload: source.payload.at(-1)!,
+        supabase: migrationAt(source.supabase, -3),
+        payload: migrationAt(source.payload, -1),
       },
     });
 
@@ -2020,8 +2105,8 @@ describe("release database steps", () => {
     const fake = fakeDatabase({
       supabase: [...source.supabase],
       heads: {
-        supabase: source.supabase.at(-1)!,
-        payload: source.payload.at(-1)!,
+        supabase: migrationAt(source.supabase, -1),
+        payload: migrationAt(source.payload, -1),
       },
     });
 
@@ -2029,7 +2114,7 @@ describe("release database steps", () => {
       status: 1,
     }));
 
-    let stopped: unknown = null;
+    let stopped: unknown;
 
     try {
       migrate({
@@ -2044,8 +2129,8 @@ describe("release database steps", () => {
       stopped = error;
     }
 
-    expect(stopped).toBeInstanceOf(ReleaseStopError);
-    const message = (stopped as Error).message;
+    assert.instanceOf(stopped, ReleaseStopError);
+    const message = stopped.message;
     expect(message).toContain(
       `Supabase migrations failed (exit 1). The Supabase ledger already held every Supabase migration of this release before the push, and its head is ${source.supabase.at(-1)}.`,
     );
@@ -2080,7 +2165,7 @@ describe("release database steps", () => {
       return { status: 1 };
     });
 
-    let stopped: unknown = null;
+    let stopped: unknown;
 
     try {
       migrate({
@@ -2095,8 +2180,8 @@ describe("release database steps", () => {
       stopped = error;
     }
 
-    expect(stopped).toBeInstanceOf(ReleaseStopError);
-    const message = (stopped as Error).message;
+    assert.instanceOf(stopped, ReleaseStopError);
+    const message = stopped.message;
     expect(message).toContain(
       "Supabase migrations failed (exit 1). The Supabase ledger could not be read after the push (Could not read the Supabase ledger. The connection failed.), so this run cannot say which migration of this release it does not hold: read supabase_migrations.schema_migrations first.",
     );
@@ -2159,10 +2244,13 @@ describe("release database steps", () => {
           query: fake.query,
           run: fake.run,
           runCommand,
-          log: (line: string) => lines.push(line),
+          log: (line: string) => {
+            lines.push(line);
+          },
         });
       } catch (error) {
-        stopped = error as Error;
+        assert.instanceOf(error, Error);
+        stopped = error;
       }
 
       const tallies = fake.query.mock.calls.filter(([call]) =>
@@ -2258,11 +2346,12 @@ describe("release database steps", () => {
         log: silent,
       });
       const [cli, payload] = children;
-      expect(cli!.args).toContain(
+      assert.isDefined(cli, "the Supabase CLI child");
+      expect(cli.args).toContain(
         `postgresql://postgres.${ref}@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full`,
       );
-      expect(cli!.args.join(" ")).not.toContain(":pw@");
-      expect(cli!.env.PGPASSWORD).toBe("pw");
+      expect(cli.args.join(" ")).not.toContain(":pw@");
+      expect(cli.env.PGPASSWORD).toBe("pw");
 
       for (const child of children) {
         expect(
@@ -2278,14 +2367,17 @@ describe("release database steps", () => {
 
       // Payload verifies the pooler against the project's CA, and the
       // runner's psql check reads the same CA from a file that is gone after.
-      expect(
-        new URL(payload!.env.PAYLOAD_MIGRATION_DATABASE_URI!).searchParams.get(
-          "sslmode",
-        ),
-      ).toBe("verify-full");
-      expect(payload!.env.PAYLOAD_DATABASE_SSL_CA).toBe(CA);
-      expect(payload!.ca).toBe(CA);
-      expect(existsSync(payload!.env.PGSSLROOTCERT!)).toBe(false);
+      assert.isDefined(payload, "the Payload child");
+      const migrationUri = payload.env.PAYLOAD_MIGRATION_DATABASE_URI;
+      assert.isDefined(migrationUri, "PAYLOAD_MIGRATION_DATABASE_URI");
+      expect(new URL(migrationUri).searchParams.get("sslmode")).toBe(
+        "verify-full",
+      );
+      expect(payload.env.PAYLOAD_DATABASE_SSL_CA).toBe(CA);
+      expect(payload.ca).toBe(CA);
+      const rootCert = payload.env.PGSSLROOTCERT;
+      assert.isDefined(rootCert, "PGSSLROOTCERT");
+      expect(existsSync(rootCert)).toBe(false);
     } finally {
       vi.unstubAllEnvs();
     }
@@ -2420,7 +2512,13 @@ describe("CMS role passwords through a hosted pooler", () => {
     const sleeps: number[] = [];
 
     const query = vi.fn(
-      ({ sql, databaseUrl }: { sql: string; databaseUrl: string }) => {
+      ({
+        sql,
+        databaseUrl: connectionUrl,
+      }: {
+        sql: string;
+        databaseUrl: string;
+      }) => {
         if (sql.includes("FROM pg_roles")) {
           return ["cms_owner", "cms_runtime"];
         }
@@ -2429,11 +2527,11 @@ describe("CMS role passwords through a hosted pooler", () => {
           throw new Error(`unexpected query: ${sql.slice(0, 60)}`);
         }
 
-        const role = decodeURIComponent(new URL(databaseUrl).username).split(
-          ".",
-        )[0]!;
-
-        const next = script[role]!.shift();
+        const username = decodeURIComponent(new URL(connectionUrl).username);
+        const role = username.split(".", 1).join("");
+        const logins = script[role];
+        assert.isDefined(logins, role);
+        const next = logins.shift();
 
         if (next === undefined) {
           throw new Error(`no more logins for ${role}`);
@@ -2460,7 +2558,9 @@ describe("CMS role passwords through a hosted pooler", () => {
         clock.now += ms;
       },
       now: () => clock.now,
-      log: (line: string) => lines.push(line),
+      log: (line: string) => {
+        lines.push(line);
+      },
     };
   }
 
@@ -2503,11 +2603,16 @@ describe("CMS role passwords through a hosted pooler", () => {
       call(h);
       expect(h.run).toHaveBeenCalledOnce();
 
-      const set = h.run.mock.calls[0]![0] as {
-        label: string;
-        sql: string;
-        variables: Record<string, string>;
-      };
+      const firstCall = h.run.mock.calls[0];
+      assert.isDefined(firstCall);
+
+      const set = z
+        .object({
+          label: z.string(),
+          sql: z.string(),
+          variables: z.looseObject({ RELEASE_ROLE_VERIFIER: z.string() }),
+        })
+        .parse(firstCall[0]);
 
       expect(set.label).toBe("set cms_owner password");
       expect(set.variables.RELEASE_ROLE_VERIFIER).toMatch(/^SCRAM-SHA-256\$/);
@@ -2533,8 +2638,8 @@ describe("CMS role passwords through a hosted pooler", () => {
     try {
       call(h);
     } catch (error) {
-      expect(error).toBeInstanceOf(ReleaseStopError);
-      message = (error as Error).message;
+      assert.instanceOf(error, ReleaseStopError);
+      message = error.message;
     }
 
     expect(message).toContain("cms_owner");
@@ -2651,17 +2756,29 @@ describe("the CA file of a hosted release", () => {
       });
 
       const ca = withDatabaseCaFile(base, { tempRoot: root });
-      const [before, added] = ca.settings.databaseUrl.split("&sslrootcert=");
+
+      const { databaseUrl: securedUrl, cmsOwnerDatabaseUrl } = z
+        .looseObject({
+          databaseUrl: z.string(),
+          cmsOwnerDatabaseUrl: z.string().optional(),
+        })
+        .parse(ca.settings);
+
+      const [before, added] = securedUrl.split("&sslrootcert=");
+      assert.isDefined(added);
       expect(before).toBe(withQuery);
-      const file = decodeURIComponent(added!);
+      const file = decodeURIComponent(added);
       expect(path.dirname(path.dirname(file))).toBe(root);
-      expect(readFileSync(file, "utf-8")).toBe(REAL_CA);
+      expect({
+        pem: readFileSync(file, "utf-8"),
+        mode: statSync(file).mode & 0o777,
+      }).toMatchObject(
+        process.platform === "win32"
+          ? { pem: REAL_CA }
+          : { pem: REAL_CA, mode: 0o600 },
+      );
 
-      if (process.platform !== "win32") {
-        expect(statSync(file).mode & 0o777).toBe(0o600);
-      }
-
-      expect(ca.settings.cmsOwnerDatabaseUrl).toBe(base.cmsOwnerDatabaseUrl);
+      expect(cmsOwnerDatabaseUrl).toBe(base.cmsOwnerDatabaseUrl);
       ca.remove();
       expect(readdirSync(root)).toEqual([]);
     } finally {
@@ -2764,8 +2881,15 @@ describe("the project's CA, as the job reads it", () => {
       RELEASE_DATABASE_SSL_CA: pem,
     });
 
-  const body = (pem: string) =>
-    pem.split("\n").find((line) => line.length > 40 && !line.startsWith("-"))!;
+  const body = (pem: string) => {
+    const found = pem
+      .split("\n")
+      .find((line) => line.length > 40 && !line.startsWith("-"));
+
+    assert.isDefined(found, "a base64 body line");
+
+    return found;
+  };
 
   it.each([
     [
@@ -2816,7 +2940,8 @@ describe("the project's CA, as the job reads it", () => {
         try {
           withDatabaseCaFile(settingsWith(pem()), { tempRoot: root, now });
         } catch (error) {
-          message = (error as Error).message;
+          assert.instanceOf(error, Error);
+          message = error.message;
         }
 
         expect(message).toMatch(words);
@@ -2843,6 +2968,7 @@ describe("the project's CA, as the job reads it", () => {
       );
 
       ca.remove();
+      expect(readdirSync(root)).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -2945,7 +3071,8 @@ describe("an expired or rotated CA", () => {
           { tempRoot: root, now: new Date("2200-01-01T00:00:00Z") },
         );
       } catch (error) {
-        message = (error as Error).message;
+        assert.instanceOf(error, Error);
+        message = error.message;
       }
 
       expect(message).toContain(`"${STEP}"`);
@@ -3045,7 +3172,11 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
 
         if (command === "bun" && args[0] === SWEEP) {
           fake.events.push("sweep");
-          const sites = JSON.parse(options.input ?? "null");
+          const sites: unknown = JSON.parse(options.input ?? "null");
+          assert(
+            Array.isArray(sites) && sites.every(isSweptSite),
+            "the sweep's input",
+          );
           children.push({
             args,
             env: options.env,
@@ -3113,8 +3244,8 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       refusal = error;
     }
 
-    expect(refusal).toBeInstanceOf(ReleaseStopError);
-    const message = (refusal as Error).message;
+    assert.instanceOf(refusal, ReleaseStopError);
+    const message = refusal.message;
     expect(message).toContain(LOOSE);
     expect(message).toMatch(new RegExp(`${S2}[^;]*${T1}[^;]*${T2}`));
     expect(message).not.toContain(S1);
@@ -3185,13 +3316,16 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
     ]);
     expect(children).toHaveLength(1);
     const [child] = children;
-    expect(child!.args).toEqual([SWEEP]);
-    expect(child!.sites).toEqual([
+    assert.isDefined(child, "the sweep child");
+    expect(child.args).toEqual([SWEEP]);
+    expect(child.sites).toEqual([
       { id: S2, tenantId: T2 },
       { id: S3, tenantId: T2 },
     ]);
-    expect(child!.stdio).toEqual(["pipe", "pipe", "pipe"]);
-    const runtime = new URL(child!.env.PAYLOAD_DATABASE_URI!);
+    expect(child.stdio).toEqual(["pipe", "pipe", "pipe"]);
+    const runtimeUri = child.env.PAYLOAD_DATABASE_URI;
+    assert.isDefined(runtimeUri, "PAYLOAD_DATABASE_URI");
+    const runtime = new URL(runtimeUri);
     expect(decodeURIComponent(runtime.username)).toBe(`cms_runtime.${ref}`);
     expect(decodeURIComponent(runtime.password)).toBe(
       passwords.RELEASE_CMS_RUNTIME_PASSWORD,
@@ -3199,25 +3333,25 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
     expect(runtime.host).toBe("aws-0-us-east-1.pooler.supabase.com:5432");
     expect(runtime.searchParams.getAll("sslmode")).toEqual(["verify-full"]);
     expect(runtime.searchParams.has("sslrootcert")).toBe(false);
-    expect(child!.env.PAYLOAD_DATABASE_SSL_CA).toBe(CA);
-    expect(child!.env.PAYLOAD_SECRET).toMatch(/^[0-9a-f]{64}$/);
-    expect(Object.values(passwords)).not.toContain(child!.env.PAYLOAD_SECRET);
-    expect(child!.env.PAYLOAD_MIGRATION_DATABASE_URI ?? "").toBe("");
-    expect(child!.env.CMS_SWEEP_PROJECT_REF).toBe(ref);
-    expect(child!.env.CMS_SWEEP_ENVIRONMENT).toBe("production");
-    expect(child!.env.CMS_SWEEP_ALLOW_LOOPBACK ?? "").toBe("");
+    expect(child.env.PAYLOAD_DATABASE_SSL_CA).toBe(CA);
+    expect(child.env.PAYLOAD_SECRET).toMatch(/^[0-9a-f]{64}$/);
+    expect(Object.values(passwords)).not.toContain(child.env.PAYLOAD_SECRET);
+    expect(child.env.PAYLOAD_MIGRATION_DATABASE_URI ?? "").toBe("");
+    expect(child.env.CMS_SWEEP_PROJECT_REF).toBe(ref);
+    expect(child.env.CMS_SWEEP_ENVIRONMENT).toBe("production");
+    expect(child.env.CMS_SWEEP_ALLOW_LOOPBACK ?? "").toBe("");
     expect(
-      Object.keys(child!.env).filter(
+      Object.keys(child.env).filter(
         (key) => key.startsWith("RELEASE_") || key.startsWith("PG"),
       ),
     ).toEqual([]);
-    expect(JSON.stringify(child!.env)).not.toContain(":pw@");
+    expect(JSON.stringify(child.env)).not.toContain(":pw@");
     const again = fakeDatabase({ sites: [{ id: S1, tenantId: T1 }] });
     const second = sweeping(again);
     migrateWith(again, second.runCommand);
-    expect(second.children[0]!.env.PAYLOAD_SECRET).not.toBe(
-      child!.env.PAYLOAD_SECRET,
-    );
+    const children1 = second.children[0];
+    assert.isDefined(children1);
+    expect(children1.env.PAYLOAD_SECRET).not.toBe(child.env.PAYLOAD_SECRET);
   });
 
   it("starts no sweep when every Site has its presentation", () => {
@@ -3250,7 +3384,8 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
     try {
       migrateWith(fake, failing.runCommand);
     } catch (error) {
-      failureMessage = (error as Error).message;
+      assert.instanceOf(error, Error);
+      failureMessage = error.message;
     }
 
     expect(failureMessage).toMatch(
@@ -3276,10 +3411,15 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
 
   it("refuses a target the job's target check refuses, before it reads anything or starts Payload", () => {
     const base = settings();
-    const runtime = base.cmsRuntimeDatabaseUrl!;
+    const runtime = base.cmsRuntimeDatabaseUrl;
+    assert.isDefined(runtime, "the cms_runtime connection");
+
+    const policy = z
+      .looseObject({ forbiddenRefs: z.array(z.string()) })
+      .parse(base.policy);
 
     for (const changed of [
-      { ...base, policy: { ...base.policy, forbiddenRefs: [ref] } },
+      { ...base, policy: { ...policy, forbiddenRefs: [ref] } },
       {
         ...base,
         cmsRuntimeDatabaseUrl: runtime.replace(
@@ -3448,7 +3588,9 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
         options: { env: Record<string, string> },
       ) => {
         if (command === "bun" && args[0] === SWEEP) {
-          secret = options.env.PAYLOAD_SECRET!;
+          const sent = options.env.PAYLOAD_SECRET;
+          assert.isDefined(sent, "PAYLOAD_SECRET");
+          secret = sent;
 
           return {
             status: 1,
@@ -3467,9 +3609,12 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
     let message = "";
 
     try {
-      migrateWith(fake, runCommand, (line) => lines.push(line));
+      migrateWith(fake, runCommand, (line) => {
+        lines.push(line);
+      });
     } catch (error) {
-      message = (error as Error).message;
+      assert.instanceOf(error, Error);
+      message = error.message;
     }
 
     const printed = [...lines, message].join("\n");
@@ -3505,7 +3650,9 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
         options: { env: Record<string, string> },
       ) => {
         if (command === "bun" && args[0] === SWEEP) {
-          raw = new URL(options.env.PAYLOAD_DATABASE_URI!).password;
+          const runtimeUri = options.env.PAYLOAD_DATABASE_URI;
+          assert.isDefined(runtimeUri, "PAYLOAD_DATABASE_URI");
+          raw = new URL(runtimeUri).password;
 
           return {
             status: 1,
@@ -3537,10 +3684,13 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
         query: fake.query,
         run: fake.run,
         runCommand,
-        log: (line: string) => lines.push(line),
+        log: (line: string) => {
+          lines.push(line);
+        },
       });
     } catch (error) {
-      message = (error as Error).message;
+      assert.instanceOf(error, Error);
+      message = error.message;
     }
 
     const printed = [...lines, message].join("\n");
@@ -3568,7 +3718,9 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
         settings: settings(),
         query: fake.query,
         runCommand,
-        log: (line: string) => lines.push(line),
+        log: (line: string) => {
+          lines.push(line);
+        },
       }),
     ).toEqual({ handed: 2 });
     const text = lines.join("\n");
@@ -3577,7 +3729,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
   });
 
   it("stops, naming it, when a Payload migration is still pending after Payload exits successfully, and starts no sweep (guard)", () => {
-    const pending = source.payload.at(-1)!;
+    const pending = migrationAt(source.payload, -1);
 
     const fake = fakeDatabase({
       payload: source.payload.slice(0, -1),
@@ -3595,7 +3747,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
   it.each(["first", "disposable"] as const)(
     "%s rebuild: stops, naming it, when a Payload migration is still pending after Payload exits successfully, and starts no sweep",
     async (mode) => {
-      const pending = source.payload.at(-1)!;
+      const pending = migrationAt(source.payload, -1);
 
       const fake = fakeDatabase({
         environment: mode === "first" ? null : "disposable",
@@ -3633,7 +3785,9 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     },
   };
 
-  const PAIRS = [
+  type HostPair = { surface: string; host: string };
+
+  const PAIRS: [HostPair, HostPair, HostPair] = [
     { surface: "donor_account", host: "donor.asymmetric.al" },
     { surface: "missionary", host: "missionary.asymmetric.al" },
     { surface: "staff", host: "admin.asymmetric.al" },
@@ -3684,20 +3838,26 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     let stopped: Error | null = null;
 
     try {
-      migrate({
+      const input = {
         settings: settings(options.environment ?? "production"),
         env: passwords,
         root: options.root,
         query: fake.query,
         run: fake.run,
         runCommand,
-        log: (line: string) => lines.push(line),
-        ...("surfaceHosts" in options
-          ? { surfaceHosts: options.surfaceHosts }
-          : {}),
-      });
+        log: (line: string) => {
+          lines.push(line);
+        },
+      };
+
+      migrate(
+        "surfaceHosts" in options
+          ? { ...input, surfaceHosts: options.surfaceHosts }
+          : input,
+      );
     } catch (error) {
-      stopped = error as Error;
+      assert.instanceOf(error, Error);
+      stopped = error;
     }
 
     const rows = [...fake.db.coreSurfaceHosts].sort((a, b) =>
@@ -3722,6 +3882,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
   }
 
   it("refuses before the push a missing environment entry or an invalid production entry", () => {
+    expect.assertions(24);
     expectRefusedBeforePush(
       migrateHosts({ surfaceHosts: {} }),
       /no Core surface hosts for the production release/,
@@ -3806,6 +3967,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       /operations/,
     ],
   ])("refuses before the push %s", (_label, entry, pattern) => {
+    expect.assertions(6);
     expectRefusedBeforePush(
       migrateHosts({ surfaceHosts: { production: entry } }),
       pattern,
@@ -3834,6 +3996,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
   ])(
     "refuses before the push a wrong staff host (%j), naming the surface",
     (host) => {
+      expect.assertions(6);
       expectRefusedBeforePush(
         migrateHosts({
           surfaceHosts: { production: { ...HOSTS.production, staff: host } },
@@ -3857,7 +4020,9 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     );
 
     expect(writes).toHaveLength(1);
-    const [write] = writes[0]!;
+    const write1 = writes[0];
+    assert.isDefined(write1);
+    const [write] = write1;
     expect(write.variables).toEqual({
       RELEASE_CORE_HOST_DONOR_ACCOUNT: "donor.asymmetric.al",
       RELEASE_CORE_HOST_MISSIONARY: "missionary.asymmetric.al",
@@ -3877,13 +4042,19 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     const writtenAt =
       result.fake.run.mock.invocationCallOrder[
         result.fake.run.mock.calls.findIndex(([call]) => isHostWrite(call))
-      ]!;
+      ];
 
-    const readsAfter = result.fake.query.mock.calls.filter(
-      ([call], index) =>
+    assert.isDefined(writtenAt);
+
+    const readsAfter = result.fake.query.mock.calls.filter(([call], index) => {
+      const readAt = result.fake.query.mock.invocationCallOrder[index];
+
+      return (
         call.sql.includes("FROM private.core_surface_hosts") &&
-        result.fake.query.mock.invocationCallOrder[index]! > writtenAt,
-    );
+        readAt !== undefined &&
+        readAt > writtenAt
+      );
+    });
 
     expect(readsAfter.length).toBeGreaterThan(0);
     expect(
@@ -3995,10 +4166,16 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
   const WRITE = "<the host write ran>";
   const CLAIMS_A_MOVE = /moved from|stops working|stopped working/;
 
+  type MoveFake = ReturnType<typeof fakeDatabase>;
+
   function moveStaff(
     options: {
-      run?: (call: { variables?: Record<string, string> }) => unknown;
-      query?: (call: { sql: string }) => unknown;
+      run?: (
+        call: Parameters<MoveFake["run"]>[0],
+      ) => ReturnType<MoveFake["run"]> | undefined;
+      query?: (
+        call: Parameters<MoveFake["query"]>[0],
+      ) => ReturnType<MoveFake["query"]> | undefined;
     } = {},
   ) {
     const fake = fakeDatabase({ coreSurfaceHosts: [...OLD_STAFF] });
@@ -4030,12 +4207,15 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       writeCoreSurfaceHosts({
         settings: settings(),
         hosts: PAIRS,
-        query: query as unknown as typeof fake.query,
-        run: run as unknown as typeof fake.run,
-        log: (line: string) => lines.push(line),
+        query,
+        run,
+        log: (line: string) => {
+          lines.push(line);
+        },
       });
     } catch (error) {
-      stopped = error as Error;
+      assert.instanceOf(error, Error);
+      stopped = error;
     }
 
     return { fake, lines, stopped, writeAt: lines.indexOf(WRITE) };
@@ -4064,7 +4244,9 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
         /staff moved from old-admin\.asymmetric\.al to admin\.asymmetric\.al: every link, landing and pending invitation issued on old-admin\.asymmetric\.al stops working/,
       ),
     ]);
-    expect(after.indexOf(notes[0]!)).toBeGreaterThan(verifiedAt);
+    const [move] = notes;
+    assert.isDefined(move);
+    expect(after.indexOf(move)).toBeGreaterThan(verifiedAt);
     expect(verifiedAt).toBeGreaterThan(-1);
 
     const unchanged = migrateHosts({
@@ -4086,8 +4268,6 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
             "write the Core surface hosts: psql exited 3. ERROR:  canceling statement due to lock timeout",
           );
         }
-
-        return undefined;
       },
     });
 
@@ -4116,8 +4296,6 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
             'check whether private.core_surface_hosts exists: psql exited 2. psql: error: connection to server at "aws-0-us-east-1.pooler.supabase.com" failed: Connection refused',
           );
         }
-
-        return undefined;
       },
     });
 
@@ -4138,12 +4316,12 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
 
   it.each([
     ["a missing surface", PAIRS.slice(0, 2)],
-    ["a repeated surface", [PAIRS[0]!, PAIRS[1]!, PAIRS[1]!]],
+    ["a repeated surface", [PAIRS[0], PAIRS[1], PAIRS[1]]],
     [
       "a surface the table does not hold",
       [
-        PAIRS[0]!,
-        PAIRS[1]!,
+        PAIRS[0],
+        PAIRS[1],
         { surface: "staff', 'x'); --", host: "admin.asymmetric.al" },
       ],
     ],
@@ -4152,15 +4330,15 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     "the write refuses hosts with %s before it reads or writes the database",
     (_label, hosts) => {
       const fake = fakeDatabase({});
-      expect(() =>
+      expect(() => {
         writeCoreSurfaceHosts({
           settings: settings(),
           hosts,
           query: fake.query,
           run: fake.run,
           log: silent,
-        }),
-      ).toThrow(/must name each of donor_account, missionary, staff once/);
+        });
+      }).toThrow(/must name each of donor_account, missionary, staff once/);
       expect(fake.query).not.toHaveBeenCalled();
       expect(fake.run).not.toHaveBeenCalled();
     },
@@ -4207,6 +4385,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
   ] as const)(
     "refuses a %s host file at the release root",
     (_label, content, pattern) => {
+      expect.assertions(6);
       const root = temporaryRoot();
 
       if (content !== null) {
@@ -4221,10 +4400,11 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
   );
 
   it("the repository's file maps each surface to the production domain the release promotes for its app", () => {
-    const file = JSON.parse(
+    const file: unknown = JSON.parse(
       readFileSync("scripts/release/core-surface-hosts.json", "utf-8"),
-    ) as Record<string, Record<string, string>>;
+    );
 
+    assert(isJsonObject(file) && "production" in file, "a production host map");
     expect(file.production).toEqual({
       donor_account: PRODUCTION_HOSTS.donor,
       missionary: PRODUCTION_HOSTS.missionary,

@@ -1,7 +1,16 @@
+import type { MockInstance } from "vitest";
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import * as adminRoute from "../../../../../apps/admin/app/api/monitoring/route";
 import * as donorRoute from "../../../../../apps/donor/app/api/monitoring/route";
@@ -16,12 +25,22 @@ import {
   resetFrontConfigLogForTests,
   signFrontStamp,
 } from "../../../../../packages/auth/front";
+import { stubSupabasePublicEnv } from "../../../helpers/supabase-public-env";
 
 const KEY = "0123456789abcdef0123456789abcdef";
 const DSN = `https://${KEY}@o4500000000000000.ingest.us.sentry.io/4500000000000001`;
 const ENDPOINT = `https://o4500000000000000.ingest.us.sentry.io/api/4500000000000001/envelope/?sentry_version=7&sentry_key=${KEY}`;
 const SITE = "https://give.example.org";
-const METHODS = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"];
+
+const METHODS = [
+  "DELETE",
+  "GET",
+  "HEAD",
+  "OPTIONS",
+  "PATCH",
+  "POST",
+  "PUT",
+] satisfies (keyof ReturnType<typeof createErrorTunnel>)[];
 
 const upstream = vi.hoisted(() => ({
   calls: [] as { url: string; init: RequestInit }[],
@@ -37,14 +56,7 @@ const names = vi.hoisted(() => ({
   asked: [] as { fn: string; host: string; path?: string | null }[],
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Tunnel tests must record name and public-path admission separately from the outbound envelope, whose exact destination and request count are asserted.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string; p_path?: string | null }) => ({
@@ -97,11 +109,13 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
-let log: ReturnType<typeof vi.spyOn>;
-let warn: ReturnType<typeof vi.spyOn>;
-let error: ReturnType<typeof vi.spyOn>;
+let log: MockInstance<typeof console.log>;
+let warn: MockInstance<typeof console.warn>;
+let error: MockInstance<typeof console.error>;
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   names.state = { "give.example.org": "admitted" };
   names.asked.length = 0;
   upstream.calls.length = 0;
@@ -121,23 +135,29 @@ beforeEach(() => {
   log = vi.spyOn(console, "log").mockReturnValue(undefined);
   warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
   error = vi.spyOn(console, "error").mockReturnValue(undefined);
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
-  expect(log).not.toHaveBeenCalled();
-  expect(warn).not.toHaveBeenCalled();
-  expect(error).not.toHaveBeenCalled();
+  assert.isEmpty(log.mock.calls);
+  assert.isEmpty(warn.mock.calls);
+  assert.isEmpty(error.mock.calls);
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
-function envelope(header: Record<string, unknown> = { dsn: DSN }): string {
+function envelope(header?: {
+  dsn?: unknown;
+  tunnel?: string;
+  event_id?: string;
+}): string {
   return [
     JSON.stringify({
       event_id: "9ec79c33ec9942ab8353589fcb2e04dc",
       sent_at: "2026-12-06T00:00:00.000Z",
-      ...header,
+      ...(header ?? { dsn: DSN }),
     }),
     JSON.stringify({ type: "event" }),
     JSON.stringify({ message: "content policy proof" }),
@@ -146,15 +166,15 @@ function envelope(header: Record<string, unknown> = { dsn: DSN }): string {
 
 function post(
   body: BodyInit | null,
-  headers: Record<string, string> = { origin: SITE },
+  headers?: Record<string, string>,
   url = `${SITE}/api/monitoring`,
   basePath = "",
 ) {
   return new NextRequest(url, {
     method: "POST",
-    headers,
+    headers: headers ?? { origin: SITE },
     body,
-    ...(basePath ? { nextConfig: { basePath } } : {}),
+    ...(basePath !== "" && { nextConfig: { basePath } }),
   });
 }
 
@@ -183,14 +203,17 @@ describe("the error tunnel forwards only to the configured project", () => {
 
     await expectEmpty(response, 200);
     expect(upstream.calls).toHaveLength(1);
-    const [{ url, init }] = upstream.calls;
+    const [call] = upstream.calls;
+    assert.isDefined(call);
+    const { url, init } = call;
     expect(url).toBe(ENDPOINT);
     expect(init.method).toBe("POST");
     expect(init.redirect).toBe("error");
     expect(init.headers).toEqual({
       "content-type": "application/x-sentry-envelope",
     });
-    expect(new TextDecoder().decode(init.body as Uint8Array)).toBe(body);
+    assert.instanceOf(init.body, Uint8Array);
+    expect(new TextDecoder().decode(init.body)).toBe(body);
   });
 
   it("takes no destination from the request: not its query, its host or its headers", async () => {
@@ -278,7 +301,7 @@ describe("the error tunnel bounds the body", () => {
       headers: { origin: SITE },
       body: stream,
       duplex: "half",
-    } as RequestInit & { duplex: "half" });
+    });
 
     await expectEmpty(await tunnel.POST(request), 413);
     expect(upstream.calls).toEqual([]);
@@ -296,7 +319,7 @@ describe("the error tunnel admits its one method with evidence of the page's own
   it.each(METHODS.filter((method) => method !== "POST"))(
     "answers %s with 405, Allow: POST and no body",
     async (method) => {
-      const handler = tunnel[method as keyof typeof tunnel];
+      const handler = tunnel[method];
 
       const response = await handler(
         new NextRequest(`${SITE}/api/monitoring`, {
@@ -376,6 +399,7 @@ describe("what the error tunnel answers from the project", () => {
   ])("answers %s with 502 and no body", async (_label, answer) => {
     upstream.answer = answer;
     await expectEmpty(await tunnel.POST(post(envelope())), 502);
+    expect(upstream.calls).toHaveLength(1);
   });
 });
 
@@ -566,13 +590,10 @@ describe("the error tunnel of a dashboard with routing on", () => {
     },
   );
 
-  function onOperationsName(
-    base: string,
-    headers: Record<string, string> = { origin: OPERATIONS },
-  ) {
+  function onOperationsName(base: string, headers?: Record<string, string>) {
     return post(
       envelope(),
-      { host: "ops.asymmetric.al", ...headers },
+      { host: "ops.asymmetric.al", ...(headers ?? { origin: OPERATIONS }) },
       `${OPERATIONS}${base}/api/monitoring`,
       base,
     );

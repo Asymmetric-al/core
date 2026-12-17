@@ -198,14 +198,16 @@ describe("the checkout's gift-key book names its locks and records exactly as be
     expect(edited.state).toBe("held");
 
     if (
-      first.state === "held" &&
-      same.state === "held" &&
-      edited.state === "held"
+      first.state !== "held" ||
+      same.state !== "held" ||
+      edited.state !== "held"
     ) {
-      expect(same.key).toBe(first.key);
-      expect(edited.key).not.toBe(first.key);
-      expect(edited.digest).not.toBe(first.digest);
+      throw new Error("expected held claims");
     }
+
+    expect(same.key).toBe(first.key);
+    expect(edited.key).not.toBe(first.key);
+    expect(edited.digest).not.toBe(first.digest);
   });
 
   it("AL-2681: does not reuse a known legacy email-only record after a legal name edit, while an unresolved legacy record still reconciles", async () => {
@@ -273,11 +275,13 @@ describe("the checkout's gift-key book names its locks and records exactly as be
 
     expect(freshAfterDecline.state).toBe("held");
 
-    if (freshAfterDecline.state === "held") {
-      expect(freshAfterDecline.reused).toBe(false);
-      expect(freshAfterDecline.key).not.toBe(declined.key);
-      expect(freshAfterDecline.digest).not.toBe(declined.digest);
+    if (freshAfterDecline.state !== "held") {
+      throw new Error("expected held claim");
     }
+
+    expect(freshAfterDecline.reused).toBe(false);
+    expect(freshAfterDecline.key).not.toBe(declined.key);
+    expect(freshAfterDecline.digest).not.toBe(declined.digest);
 
     const sharedUnresolved = memoryStorage();
     const tabUnresolved = memoryStorage();
@@ -313,10 +317,12 @@ describe("the checkout's gift-key book names its locks and records exactly as be
 
     expect(reconciled.state).toBe("held");
 
-    if (reconciled.state === "held") {
-      expect(reconciled.reused).toBe(true);
-      expect(reconciled.key).toBe(pending.key);
-      expect(reconciled.digest).toBe(pending.digest);
+    if (reconciled.state !== "held") {
+      throw new Error("expected held claim");
     }
+
+    expect(reconciled.reused).toBe(true);
+    expect(reconciled.key).toBe(pending.key);
+    expect(reconciled.digest).toBe(pending.digest);
   });
 });

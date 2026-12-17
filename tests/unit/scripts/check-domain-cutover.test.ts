@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { expect, it, vi } from "vitest";
+import { assert, expect, test, vi } from "vitest";
 import { inspectCutover } from "../../../packages/api/src/domains/website-health";
 import { runCheckDomainCutover } from "../../../scripts/ops/check-domain-cutover.mjs";
 
-it("checks a fully qualified --host against its canonical TXT record", async () => {
+test("checks a fully qualified --host against its canonical TXT record", async () => {
   const host = "www.missions.org";
   const digest = createHash("sha256").update("control-proof").digest("hex");
   const resolveTxt = vi.fn(async () => ["control-proof"]);
@@ -20,7 +20,7 @@ it("checks a fully qualified --host against its canonical TXT record", async () 
       digest,
     ],
     {
-      inspectCutover: (input) =>
+      inspectCutover: (input: Parameters<typeof inspectCutover>[0]) =>
         inspectCutover(input, {
           resolveTxt,
           resolveAddress: async () => ({ a: [], aaaa: [], cname: [] }),
@@ -42,7 +42,9 @@ it("checks a fully qualified --host against its canonical TXT record", async () 
   );
 
   expect(resolveTxt).toHaveBeenCalledExactlyOnceWith(`_asym-verify.${host}`);
-  expect(JSON.parse(log.mock.calls[0]![0])).toMatchObject({
+  const firstCall = log.mock.calls[0];
+  assert.isDefined(firstCall);
+  expect(JSON.parse(firstCall[0])).toMatchObject({
     host,
     dns: true,
     ok: true,

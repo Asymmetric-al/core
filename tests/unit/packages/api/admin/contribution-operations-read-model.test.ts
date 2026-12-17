@@ -455,6 +455,10 @@ describe("contribution operations detail read model", () => {
       })),
     ]);
 
+    const approveEntry = availabilityFor(detail, "approve_staged_gift");
+    expect(approveEntry.blockedReason).toMatch(/not awaiting finance review/i);
+    expect(approveEntry.nextStep).toMatch(/received or needs review/i);
+
     expect(detail.shared).toEqual({
       donationId: "donation_2",
       amountCents: 25_000,
@@ -532,14 +536,23 @@ describe("contribution operations detail read model", () => {
     // Donor context renders for read-only gifts.
     expect(detail.donor).toMatchObject({ id: "donor_1", name: "Legacy Donor" });
 
-    expect(availabilityFor(detail, "approve_staged_gift")).toMatchObject({
+    const approveEntry = availabilityFor(detail, "approve_staged_gift");
+    expect(approveEntry.available).toBe(false);
+    expect(approveEntry.blockedReason).toMatch(/no staged gift/i);
+    expect(approveEntry.nextStep).toMatch(/valid/i);
+
+    const receiptEntry = availabilityFor(detail, "resend_receipt");
+    expect(receiptEntry.available).toBe(false);
+    expect(receiptEntry.blockedReason).toMatch(/no staged gift/i);
+    expect(receiptEntry.nextStep).toMatch(/valid/i);
+    expect(approveEntry).toMatchObject({
       available: false,
       blockedReason:
         "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
       nextStep:
         "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
     });
-    expect(availabilityFor(detail, "resend_receipt")).toMatchObject({
+    expect(receiptEntry).toMatchObject({
       available: false,
       blockedReason:
         "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
@@ -1285,11 +1298,18 @@ describe("contribution operations detail read model", () => {
     expect(detail.payment.status).toBe("failed");
     expect(detail.shared.paymentStatus).toBe("failed");
     expect(detail.donorVisible.status).toBe("Failed");
-    expect(availabilityFor(detail, "resend_receipt")).toMatchObject({
+    const receiptEntry = availabilityFor(detail, "resend_receipt");
+    expect(receiptEntry.available).toBe(false);
+    expect(receiptEntry.blockedReason).toMatch(/not completed/i);
+
+    const refundEntry = availabilityFor(detail, "refund");
+    expect(refundEntry.available).toBe(false);
+    expect(refundEntry.blockedReason).toMatch(/only completed payments/i);
+    expect(receiptEntry).toMatchObject({
       available: false,
       blockedReason: "The payment is not completed yet.",
     });
-    expect(availabilityFor(detail, "refund")).toMatchObject({
+    expect(refundEntry).toMatchObject({
       available: false,
       blockedReason: "Only completed payments can be refunded.",
     });

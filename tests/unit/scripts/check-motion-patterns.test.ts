@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   listScanTargets,
@@ -17,6 +18,10 @@ import {
 } from "../../../scripts/check-motion-patterns.mjs";
 
 import { repositoryGitEnvironment } from "../../../scripts/git/environment.mjs";
+
+const motionViolations = z.array(
+  z.looseObject({ kind: z.string(), hint: z.string() }),
+);
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -89,9 +94,11 @@ describe("shared motion layout scan", () => {
   );
 
   it("flags an inline height tween", () => {
-    const violations = scanMotionSource(
-      "apps/example/inline.tsx",
-      `<motion.div initial={{ height: 0 }} animate={{ height: "auto" }} />\n`,
+    const violations = motionViolations.parse(
+      scanMotionSource(
+        "apps/example/inline.tsx",
+        `<motion.div initial={{ height: 0 }} animate={{ height: "auto" }} />\n`,
+      ),
     );
 
     expect(violations.map((item) => item.kind)).toContain(
@@ -103,9 +110,11 @@ describe("shared motion layout scan", () => {
   });
 
   it("flags a named motion target that animates height", () => {
-    const violations = scanMotionSource(
-      "apps/example/named.tsx",
-      `const collapse = { height: 0, opacity: 0 };\n<motion.div initial={collapse} animate={{ opacity: 1 }} />\n`,
+    const violations = motionViolations.parse(
+      scanMotionSource(
+        "apps/example/named.tsx",
+        `const collapse = { height: 0, opacity: 0 };\n<motion.div initial={collapse} animate={{ opacity: 1 }} />\n`,
+      ),
     );
 
     expect(
@@ -114,9 +123,11 @@ describe("shared motion layout scan", () => {
   });
 
   it("flags a ternary motion target that animates height", () => {
-    const violations = scanMotionSource(
-      "apps/example/ternary.tsx",
-      `<motion.div initial={open ? { height: "auto" } : { height: 0 }} />\n`,
+    const violations = motionViolations.parse(
+      scanMotionSource(
+        "apps/example/ternary.tsx",
+        `<motion.div initial={open ? { height: "auto" } : { height: 0 }} />\n`,
+      ),
     );
 
     expect(
@@ -125,9 +136,11 @@ describe("shared motion layout scan", () => {
   });
 
   it("flags whileDrag layout tweens", () => {
-    const violations = scanMotionSource(
-      "apps/example/drag.tsx",
-      `<motion.div whileDrag={{ width: 320 }} />\n`,
+    const violations = motionViolations.parse(
+      scanMotionSource(
+        "apps/example/drag.tsx",
+        `<motion.div whileDrag={{ width: 320 }} />\n`,
+      ),
     );
 
     expect(
@@ -136,9 +149,11 @@ describe("shared motion layout scan", () => {
   });
 
   it("does not flag transform-only motion", () => {
-    const violations = scanMotionSource(
-      "apps/example/safe.tsx",
-      `<motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} />\n`,
+    const violations = motionViolations.parse(
+      scanMotionSource(
+        "apps/example/safe.tsx",
+        `<motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} />\n`,
+      ),
     );
 
     expect(violations).toEqual([]);

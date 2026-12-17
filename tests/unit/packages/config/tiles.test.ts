@@ -1,9 +1,12 @@
 import { insideForRole, quickActionsForRole, tiles } from "@asym/config/tiles";
-import type { Tile } from "@asym/config/tiles";
 import { mapRoleToMCRole } from "@asym/lib/mission-control/bootstrap";
 import { describe, expect, it } from "vitest";
 
-const adminTile = tiles.find((tile) => tile.id === "admin") as Tile;
+const adminTile = tiles.find((tile) => tile.id === "admin");
+
+if (!adminTile) {
+  throw new Error("Missing administration tile");
+}
 
 const features = (line: string) => line.split(" · ");
 

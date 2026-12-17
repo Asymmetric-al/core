@@ -42,7 +42,7 @@ describe("commit metadata is not a development gate", () => {
     const releaseSource = read(".github/workflows/release-source.yml");
     expect(releaseSource).toContain("pull_request_target:");
     expect(releaseSource).toContain("contents: read");
-    expect(releaseSource).toContain("compare/${CORE_PR_HEAD_SHA}...develop");
+    expect(releaseSource).toContain(`compare/\${CORE_PR_HEAD_SHA}...develop`);
     expect(releaseSource).not.toContain("actions/checkout");
   });
 
@@ -51,7 +51,7 @@ describe("commit metadata is not a development gate", () => {
       ".github/workflows/ci.yml",
       ".github/workflows/ci-integration.yml",
     ]) {
-      expect(read(workflow)).toMatch(/  pull_request:\n  push:/u);
+      expect(read(workflow)).toMatch(/ {2}pull_request:\n {2}push:/u);
     }
 
     // The reusable reporter inherits the always-on CI event and runs its own scan.

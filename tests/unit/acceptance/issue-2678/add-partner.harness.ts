@@ -1,15 +1,23 @@
 import { fixtureSessionId } from "../shared/provider-session";
-import { fixtureIds, fixtureSql } from "./harness";
+import { fixtureIds, fixtureSql, readPgFailure } from "./harness";
 
 import type pg from "pg";
+import { readPartnerCounts } from "./fixture-counts";
+import { readText } from "../../../fixtures/pg-results";
 
 export function addPartnerHarness(db: pg.Client) {
-  async function tx<T>(fn: (id: Record<string, string>) => Promise<T>) {
-    const id: Record<string, string> = fixtureIds();
+  async function tx<T>(
+    fn: (
+      id: ReturnType<typeof fixtureIds> & Record<string, string>,
+    ) => Promise<T>,
+  ) {
+    const id: ReturnType<typeof fixtureIds> & Record<string, string> =
+      fixtureIds();
+
     await db.query("begin");
 
     try {
-      await db.query(fixtureSql(id as never));
+      await db.query(fixtureSql(id));
 
       return await fn(id);
     } finally {
@@ -62,7 +70,7 @@ export function addPartnerHarness(db: pg.Client) {
           JSON.stringify(who.headers),
         ],
       );
-      const r = await db.query(sql);
+      const r = await db.query<{ r: unknown }>(sql);
       await db.query("reset role");
       await db.query(
         "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
@@ -72,11 +80,11 @@ export function addPartnerHarness(db: pg.Client) {
       return {
         code: null,
         hint: null,
-        r: r.rows[0]?.r as Record<string, unknown>,
+        r: r.rows[0]?.r,
       };
     } catch (error) {
       await db.query("rollback to savepoint attempt");
-      const err = error as { code?: string; hint?: string };
+      const err = readPgFailure(error);
 
       return { code: err.code ?? "?", hint: err.hint ?? null, r: null };
     }
@@ -84,36 +92,41 @@ export function addPartnerHarness(db: pg.Client) {
 
   const donorRows = async (ids: string[]) =>
     (
-      await db.query(
+      await db.query<{ row: unknown }>(
         "select to_jsonb(d) - 'updated_at' row from public.donors d where d.id = any($1::uuid[]) order by d.id",
         [ids],
       )
     ).rows;
 
   const counts = async (tenant: string) =>
-    (
-      await db.query(
-        `select (select count(*) from public.parties where tenant_id = $1)::int parties,
+    readPartnerCounts(
+      (
+        await db.query(
+          `select (select count(*) from public.parties where tenant_id = $1)::int parties,
                 (select count(*) from public.donors where tenant_id = $1)::int donors,
                 (select count(*) from public.crm_command_logs where tenant_id = $1)::int logs,
                 (select count(*) from public.account_links where tenant_id = $1)::int links,
                 (select count(*) from authz.memberships where tenant_id = $1)::int memberships`,
-        [tenant],
-      )
-    ).rows[0];
+          [tenant],
+        )
+      ).rows[0],
+    );
 
   const caller = (
     id: Record<string, string>,
     user: string,
     membership: string | null,
     tenant: string,
-  ) => ({
-    sub: user,
-    headers: {
-      "x-asym-tenant": id[tenant]!,
-      ...(membership ? { "x-asym-assignment": id[membership]! } : {}),
-    },
-  });
+  ) => {
+    const headers: Record<string, string> = {};
+    headers["x-asym-tenant"] = readText(id[tenant]);
+
+    if (membership) {
+      headers["x-asym-assignment"] = readText(id[membership]);
+    }
+
+    return { sub: user, headers };
+  };
 
   return { tx, partner, attempt, donorRows, counts, caller };
 }

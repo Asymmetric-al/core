@@ -1,9 +1,8 @@
 import { act } from "@testing-library/react";
-import { vi } from "vitest";
+import { assert, vi } from "vitest";
 
 export function installDomInfrastructure() {
   const nativeMutationObserver = window.MutationObserver;
-  const nativeRect = HTMLElement.prototype.getBoundingClientRect;
 
   const animationDescriptor = Object.getOwnPropertyDescriptor(
     Element.prototype,
@@ -14,7 +13,15 @@ export function installDomInfrastructure() {
   const frames = new Map<number, FrameRequestCallback>();
   const executedFrames: number[] = [];
   const resizeObservers: ControlledResizeObserver[] = [];
-  const mutationObservers: TrackedMutationObserver[] = [];
+
+  type TrackedMutation = MutationObserver & {
+    targets: Map<Node, MutationObserverInit>;
+    delivered: MutationRecord[];
+    native: MutationObserver;
+    disconnectCount: number;
+  };
+
+  const mutationObservers: TrackedMutation[] = [];
   let nextFrame = 1;
 
   Object.defineProperty(Element.prototype, "getAnimations", {
@@ -43,12 +50,19 @@ export function installDomInfrastructure() {
       property,
     );
 
+    const nativeSize = (element: HTMLElement) => {
+      const size: unknown = original?.get?.call(element) ?? 0;
+      assert.isNumber(size);
+
+      return size;
+    };
+
     descriptors.set(property, original);
     Object.defineProperty(HTMLElement.prototype, property, {
       configurable: true,
       get(this: HTMLElement) {
         if (!this.isConnected) {
-          return original?.get?.call(this) ?? 0;
+          return nativeSize(this);
         }
 
         if (viewport(this)) {
@@ -59,15 +73,15 @@ export function installDomInfrastructure() {
           return property.endsWith("Height") ? 600 : 320;
         }
 
-        return original?.get?.call(this) ?? 0;
+        return nativeSize(this);
       },
     });
   }
 
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
+    function getBoundingClientRect(this: HTMLElement) {
       if (!this.isConnected) {
-        return nativeRect.call(this);
+        return Element.prototype.getBoundingClientRect.call(this);
       }
 
       if (this.dataset.testHeight) {
@@ -82,7 +96,7 @@ export function installDomInfrastructure() {
         return rectangle(600);
       }
 
-      return nativeRect.call(this);
+      return Element.prototype.getBoundingClientRect.call(this);
     },
   );
 
@@ -93,7 +107,10 @@ export function installDomInfrastructure() {
     disconnectCount = 0;
     deliveryCount = 0;
 
-    constructor(readonly callback: ResizeObserverCallback) {
+    readonly onResize: ResizeObserverCallback;
+
+    constructor(onResize: ResizeObserverCallback) {
+      this.onResize = onResize;
       resizeObservers.push(this);
     }
 
@@ -119,7 +136,7 @@ export function installDomInfrastructure() {
 
       const bounds = target.getBoundingClientRect();
       this.deliveryCount += 1;
-      this.callback(
+      this.onResize(
         [
           {
             target,
@@ -142,41 +159,46 @@ export function installDomInfrastructure() {
     }
   }
 
-  class TrackedMutationObserver implements MutationObserver {
-    readonly targets = new Map<Node, MutationObserverInit>();
-    readonly delivered: MutationRecord[] = [];
-    readonly native: MutationObserver;
-    disconnectCount = 0;
+  function TrackedMutationObserver(
+    onMutation: MutationCallback,
+  ): TrackedMutation {
+    const delivered: MutationRecord[] = [];
+    const targets = new Map<Node, MutationObserverInit>();
 
-    constructor(callback: MutationCallback) {
-      this.native = new nativeMutationObserver((records) => {
-        this.delivered.push(...records);
-        callback(records, this);
-      });
-      mutationObservers.push(this);
-    }
+    const native = new nativeMutationObserver((records) => {
+      delivered.push(...records);
+      onMutation(records, observer);
+    });
 
-    observe(target: Node, options: MutationObserverInit) {
-      this.native.observe(target, options);
-      this.targets.set(target, options);
-    }
+    const observer = {
+      targets,
+      delivered,
+      native,
+      disconnectCount: 0,
+      observe(target: Node, options: MutationObserverInit) {
+        native.observe(target, options);
+        targets.set(target, options);
+      },
+      disconnect() {
+        this.disconnectCount += 1;
+        targets.clear();
+        native.disconnect();
+      },
+      takeRecords() {
+        return native.takeRecords();
+      },
+    };
 
-    disconnect() {
-      this.disconnectCount += 1;
-      this.targets.clear();
-      this.native.disconnect();
-    }
+    mutationObservers.push(observer);
 
-    takeRecords() {
-      return this.native.takeRecords();
-    }
+    return observer;
   }
 
   vi.stubGlobal("ResizeObserver", ControlledResizeObserver);
   vi.stubGlobal("MutationObserver", TrackedMutationObserver);
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+  vi.stubGlobal("requestAnimationFrame", (onFrame: FrameRequestCallback) => {
     const frame = nextFrame++;
-    frames.set(frame, callback);
+    frames.set(frame, onFrame);
 
     return frame;
   });
@@ -203,13 +225,13 @@ export function installDomInfrastructure() {
 
       const batch = [...frames];
       await act(async () => {
-        for (const [frame, callback] of batch) {
+        for (const [frame, onFrame] of batch) {
           if (!frames.delete(frame)) {
             continue;
           }
 
           executedFrames.push(frame);
-          callback(frame * 16);
+          onFrame(frame * 16);
         }
       });
     }

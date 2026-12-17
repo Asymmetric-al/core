@@ -33,7 +33,9 @@ import {
   T,
   assignment,
   ctx,
-  load,
+  loadResolver,
+  loadBundles,
+  members,
   resolveFor,
   sorted,
 } from "./harness";
@@ -43,30 +45,31 @@ import type { AuthenticatedContext } from "@asym/auth/context";
 
 type Membership = AuthenticatedContext["memberships"][number];
 
-const m = (role: string, staffRole: string | null = null) =>
-  ({
-    tenantId: T,
-    role,
-    staffRole,
-    isActive: true,
-    isTenantAdmin: false,
-  }) as Membership;
+const m = (
+  role: Membership["role"],
+  staffRole: Membership["staffRole"] = null,
+): Membership => ({
+  tenantId: T,
+  role,
+  staffRole,
+  isActive: true,
+  isTenantAdmin: false,
+});
 
 const auth = (
   role: AuthenticatedContext["role"],
   ...memberships: Membership[]
-) =>
-  ({
-    userId: "u",
-    email: null,
-    tenantId: T,
-    profileId: "p",
-    role,
-    memberships,
-    isAuthenticated: true,
-  }) as AuthenticatedContext;
+): AuthenticatedContext => ({
+  userId: "u",
+  email: null,
+  tenantId: T,
+  profileId: "p",
+  role,
+  memberships,
+  isAuthenticated: true,
+});
 
-const INCUMBENT_TIER: Record<string, number> = {
+const INCUMBENT_TIER = {
   "staff:finance": 5,
   "staff:mobilizer": 3,
   "staff:development": 3,
@@ -84,8 +87,10 @@ const UNSPECIALIZED_STAFF = [
 ];
 
 /** Single-hat incumbent fixture -> [auth, matching registry subject] (criterion 4 table). */
-const FIXTURES: [string, AuthenticatedContext, string][] = [
-  ...SUBROLES.map((s): [string, AuthenticatedContext, string] => [
+type Fixture = [string, AuthenticatedContext, keyof typeof INCUMBENT_TIER];
+
+const FIXTURES: Fixture[] = [
+  ...SUBROLES.map((s): Fixture => [
     `staff/${s}`,
     auth("staff", m("staff", s)),
     `staff:${s}`,
@@ -116,12 +121,10 @@ describe("#492 criterion 4: contribution parity for single-hat fixtures", () => 
   );
 
   it("criterion 4 pin (Samson, 6388725367): staff with no subrole resolves to exactly donor_care, as today", async () => {
-    const { resolveEffectiveCapabilities: r } = await load(
-      "effective-capabilities",
-    );
+    const r = await loadResolver();
 
     const out = r(ctx(assignment("staff", null)));
-    expect(out).toEqual(sorted(BUNDLES.donor_care!));
+    expect(out).toEqual(sorted(members(BUNDLES, "donor_care")));
     expect(out).toEqual(UNSPECIALIZED_STAFF);
     const today = resolveContributionCapabilities(auth("staff", m("staff")));
     expect(sorted(today)).toEqual(UNSPECIALIZED_STAFF);
@@ -130,10 +133,10 @@ describe("#492 criterion 4: contribution parity for single-hat fixtures", () => 
 
 describe("#492 criterion 5: staff_base parity with the incumbent staff set", () => {
   it.each(SUBROLES)("criterion 5: staff:%s", async (s) => {
-    const { CAPABILITY_BUNDLES: B } = await load("bundles");
+    const { CAPABILITY_BUNDLES: B } = await loadBundles();
 
     const mine = (await resolveFor(`staff:${s}`)).filter((c) =>
-      B.staff_base.includes(c),
+      members(B, "staff_base").includes(c),
     );
 
     expect(new Set(mine)).toEqual(new Set(STAFF));

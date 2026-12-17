@@ -81,11 +81,13 @@ describe("UI route cleanup contracts", () => {
         /<PageClient(?: \w+=\{\w+\})* \/>/,
       );
 
-      if ("serverRendered" in route) {
-        expect(clientSource, route.name).not.toMatch(/^["']use client["'];/m);
-      } else {
-        expect(clientSource, route.name).toMatch(/^"use client";/);
-      }
+      const serverRendered = "serverRendered" in route;
+
+      const directive = serverRendered
+        ? /^["']use client["'];/m
+        : /^"use client";/;
+
+      expect(directive.test(clientSource), route.name).toBe(!serverRendered);
     }
   });
 
@@ -227,13 +229,22 @@ describe("admin table routes stream behind a Suspense boundary", () => {
       // contributions route delegates its in-page skeleton to a shared local
       // fallback inside PageShell; follow that import so delegation cannot
       // conceal a missing skeleton or a new client-only loading boundary.
-      let skeletonSource = loadingSource;
 
-      if (loadingSource.includes("<ContributionsBoneyardFallback />")) {
-        expect(loadingSource, route).toMatch(/from "\.\/boneyard-fallback"/);
-        skeletonSource = readRepoFile(`${route}/boneyard-fallback.tsx`);
-        expect(skeletonSource, route).not.toMatch(/^["']use client["'];/m);
-      }
+      const delegated = loadingSource.includes(
+        "<ContributionsBoneyardFallback />",
+      );
+
+      expect(loadingSource, route).toMatch(
+        delegated
+          ? /from "\.\/boneyard-fallback"/
+          : /TablePageFallback|Skeleton/,
+      );
+
+      const skeletonSource = delegated
+        ? readRepoFile(`${route}/boneyard-fallback.tsx`)
+        : loadingSource;
+
+      expect(skeletonSource, route).not.toMatch(/^["']use client["'];/m);
 
       expect(skeletonSource, route).toMatch(/TablePageFallback|Skeleton/);
     }

@@ -8,6 +8,33 @@ import type {
   RowScope,
 } from "../../../../../packages/api/src/projection/index";
 
+export function policies(
+  surface: string,
+  recordType: string,
+  rows: (Partial<FieldPolicyRow> & Pick<FieldPolicyRow, "fieldKey">)[] = [
+    { fieldKey: "display_name" },
+    { fieldKey: "amount" },
+  ],
+): FieldPolicySet {
+  const map = new Map(
+    rows.map((row) => [
+      row.fieldKey,
+      {
+        recordType,
+        surface,
+        tenantId: null,
+        visible: true,
+        editable: false,
+        exportable: true,
+        sensitivityCategory: "public",
+        ...row,
+      } satisfies FieldPolicyRow,
+    ]),
+  );
+
+  return { surface, recordType, get: (key) => map.get(key) };
+}
+
 /** Synthetic interface data. Neither a validated producer nor live RLS evidence. */
 export function fixture(
   surface = "missionary",
@@ -79,31 +106,4 @@ export function fixture(
       predicates: [],
     },
   };
-}
-
-export function policies(
-  surface: string,
-  recordType: string,
-  rows: Partial<FieldPolicyRow>[] = [
-    { fieldKey: "display_name" },
-    { fieldKey: "amount" },
-  ],
-): FieldPolicySet {
-  const map = new Map(
-    rows.map((row) => [
-      row.fieldKey,
-      {
-        recordType,
-        surface,
-        tenantId: null,
-        visible: true,
-        editable: false,
-        exportable: true,
-        sensitivityCategory: "public",
-        ...row,
-      } as FieldPolicyRow,
-    ]),
-  );
-
-  return { surface, recordType, get: (key) => map.get(key) };
 }

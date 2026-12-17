@@ -12,7 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { createGit } from "../../../scripts/archon-factory/pack/.shared/git.mjs";
 import { sha256 } from "../../../scripts/archon-factory/pack/.shared/round.mjs";
@@ -43,7 +44,11 @@ function acceptanceCallers({
 }: {
   root: string;
   repo: string;
-  value: Record<string, unknown>;
+  value: {
+    brief: { summary: string; repair: unknown };
+    run: { id: string; route: string };
+    acceptance: { revision: string };
+  };
   git: (...args: string[]) => string;
   write: (file: string, text: string) => void;
 }) {
@@ -85,9 +90,41 @@ function acceptanceCallers({
     });
   `,
   );
-  const state = () => JSON.parse(readFileSync(stateFile, "utf-8"));
 
-  const runStage = (stage: string, inputs: Record<string, unknown> = {}) => {
+  const stateFileData = z.looseObject({
+    document: z.looseObject({
+      value: z.looseObject({ brief: z.looseObject({ repair: z.unknown() }) }),
+    }),
+    ledger: z.looseObject({
+      "after-define": z
+        .looseObject({ blocked: z.unknown().optional() })
+        .optional(),
+      "after-scope": z
+        .looseObject({
+          acceptanceBaseline: z
+            .looseObject({ files: z.record(z.string(), z.unknown()) })
+            .optional(),
+        })
+        .optional(),
+    }),
+  });
+
+  const state = () =>
+    stateFileData.parse(JSON.parse(readFileSync(stateFile, "utf-8")));
+
+  const runStage = (
+    stage: string,
+    inputs: {
+      planned?: string;
+      define?: {
+        task_status: string;
+        criteria: { id: string; statement: string }[];
+        gaps: string[];
+        questions: string[];
+        checks_run: string[];
+      };
+    } = {},
+  ) => {
     writeFileSync(stateFile, JSON.stringify({ ...state(), inputs }));
     const source = path.join(PACK, "deliver/scripts", `${stage}.ts`);
 
@@ -95,7 +132,7 @@ function acceptanceCallers({
       readFileSync(source, "utf-8"),
     ).replaceAll(
       /(from\s+)(["'])(\.[^"']+)\2/g,
-      (_match, from, quote, specifier) => {
+      (_match, from: string, quote: string, specifier: string) => {
         const target =
           specifier === "../../.shared/round.mjs"
             ? shim
@@ -108,9 +145,16 @@ function acceptanceCallers({
     const entry = `${root}/${stage}.mjs`;
     writeFileSync(entry, script);
 
-    return JSON.parse(
-      execFileSync(process.execPath, [entry], { encoding: "utf-8" }),
-    );
+    return z
+      .looseObject({
+        ezra_assignment: z.string().optional(),
+        bezalel_assignment: z.string().optional(),
+      })
+      .parse(
+        JSON.parse(
+          execFileSync(process.execPath, [entry], { encoding: "utf-8" }),
+        ),
+      );
   };
 
   const define = () =>
@@ -202,7 +246,7 @@ async function oracleRound() {
       test_paths: ["tests/**"],
       shared_areas: [],
       out_of_scope: [],
-      repair: null as unknown,
+      repair: null,
     },
     acceptance: {
       revision: sha256({ criteria, tests }),
@@ -245,8 +289,12 @@ async function oracleRound() {
     },
   });
 
+  assert("stop" in frozen);
+
+  const freezeEntry: unknown = frozen.stop.entry;
+
   const decision = decideRound({
-    ledger: { freeze: frozen.stop.entry },
+    ledger: { freeze: freezeEntry },
     item: { run: { route: "initial" } },
   });
 
@@ -258,9 +306,15 @@ async function oracleRound() {
       implementation: [expect.stringContaining("Finish the implementation")],
     },
   });
-  value.brief.repair = decision.repair;
+  assert("repair" in decision);
 
-  return acceptanceCallers({ root, repo, value, git, write });
+  return acceptanceCallers({
+    root,
+    repo,
+    value: { ...value, brief: { ...value.brief, repair: decision.repair } },
+    git,
+    write,
+  });
 }
 
 describe("oracle continuation through the real acceptance callers", () => {
@@ -270,7 +324,7 @@ describe("oracle continuation through the real acceptance callers", () => {
     fixture.git("mv", "docs/note.md", "tests/note.md");
     const result = fixture.define();
     expect(result).toMatchObject({ build: "no", freeze: "no" });
-    expect(fixture.state().ledger["after-define"].blocked).toMatchObject({
+    expect(fixture.state().ledger["after-define"]?.blocked).toMatchObject({
       code: "acceptance-strays",
       detail: "docs/note.md",
     });
@@ -303,11 +357,14 @@ describe("oracle continuation through the real acceptance callers", () => {
       );
       expect(result.bezalel_assignment).toContain("value equals 3");
       const accepted = fixture.state();
-      expect(
-        Object.keys(
-          accepted.ledger["after-scope"].acceptanceBaseline.files,
-        ).sort(),
-      ).toEqual(["src/partial.js", "src/remove.js", "src/value.js"]);
+      const baseline = accepted.ledger["after-scope"]?.acceptanceBaseline;
+      assert.isDefined(baseline);
+      assert.isDefined(accepted.ledger["after-define"]);
+      expect(Object.keys(baseline.files).sort()).toEqual([
+        "src/partial.js",
+        "src/remove.js",
+        "src/value.js",
+      ]);
       expect(accepted.ledger["after-define"].blocked).toBeUndefined();
       expect(accepted.document.value.brief.repair).toMatchObject({
         acceptance: [],
@@ -347,8 +404,9 @@ describe("oracle continuation through the real acceptance callers", () => {
     {
       name: "restoring retained source deletions",
       file: "src/remove.js",
-      mutate: (fixture: Awaited<ReturnType<typeof oracleRound>>) =>
-        fixture.git("restore", "src/remove.js"),
+      mutate: (fixture: Awaited<ReturnType<typeof oracleRound>>) => {
+        fixture.git("restore", "src/remove.js");
+      },
     },
     {
       name: "creating new source outside the test paths",
@@ -368,7 +426,7 @@ describe("oracle continuation through the real acceptance callers", () => {
     mutate(fixture);
     const result = fixture.define();
     expect(result).toMatchObject({ build: "no", freeze: "no" });
-    expect(fixture.state().ledger["after-define"].blocked).toMatchObject({
+    expect(fixture.state().ledger["after-define"]?.blocked).toMatchObject({
       code: "acceptance-strays",
       detail: file,
     });
@@ -384,7 +442,7 @@ describe("oracle continuation through the real acceptance callers", () => {
     fixture.write("src/value.js", content);
     expect(fixture.git("status", "--porcelain=v1")).toBe(before);
     expect(fixture.define()).toMatchObject({ build: "no", freeze: "no" });
-    expect(fixture.state().ledger["after-define"].blocked).toMatchObject({
+    expect(fixture.state().ledger["after-define"]?.blocked).toMatchObject({
       code: "acceptance-strays",
       detail: "src/value.js",
     });
@@ -395,7 +453,7 @@ describe("oracle continuation through the real acceptance callers", () => {
     fixture.write("docs/note.md", "Unapproved note.\n");
     fixture.runStage("after-scope");
     expect(fixture.define()).toMatchObject({ build: "no", freeze: "no" });
-    expect(fixture.state().ledger["after-define"].blocked).toMatchObject({
+    expect(fixture.state().ledger["after-define"]?.blocked).toMatchObject({
       code: "acceptance-strays",
       detail: "docs/note.md",
     });
@@ -406,7 +464,7 @@ describe("oracle continuation through the real acceptance callers", () => {
     fixture.runStage("after-scope");
     fixture.git("commit", "--quiet", "-m", "unauthorized acceptance commit");
     expect(fixture.define()).toMatchObject({ build: "no", freeze: "no" });
-    expect(fixture.state().ledger["after-define"].blocked).toMatchObject({
+    expect(fixture.state().ledger["after-define"]?.blocked).toMatchObject({
       code: "acceptance-head",
     });
   });
@@ -414,7 +472,7 @@ describe("oracle continuation through the real acceptance callers", () => {
   it("requires a scoped pre-Ezra snapshot before accepting dirty source", async () => {
     const fixture = await oracleRound();
     expect(fixture.define()).toMatchObject({ build: "no", freeze: "no" });
-    expect(fixture.state().ledger["after-define"].blocked).toMatchObject({
+    expect(fixture.state().ledger["after-define"]?.blocked).toMatchObject({
       code: "acceptance-baseline",
     });
   });

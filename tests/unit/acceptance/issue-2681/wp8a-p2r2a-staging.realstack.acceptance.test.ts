@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -22,8 +22,9 @@ import {
   work,
 } from "./wp8a-p2r2a-harness";
 import type { Fixture, LineIntake } from "./wp8a-p2r2a-harness";
+import { readText, readInteger, readRow, readRowId } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -34,7 +35,7 @@ const STAGING_BALANCE =
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: the staging generation and the observations (index sections 3.3 and 3.4; real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -50,11 +51,9 @@ describe.skipIf(!ADMIN_URL)(
       sql: string,
       params: unknown[] = [],
     ) => {
-      if (who === "tenant_guard") {
-        await enterAs(db, "tenant_guard", fx.A.tenant);
-      } else {
-        await role(db, who === "postgres" ? null : who);
-      }
+      await (who === "tenant_guard"
+        ? enterAs(db, "tenant_guard", fx.A.tenant)
+        : role(db, who === "postgres" ? null : who));
 
       const r = await attempt(db, sql, params);
       await role(db, null);
@@ -62,7 +61,7 @@ describe.skipIf(!ADMIN_URL)(
       return r;
     };
 
-    const atCommit = async (...steps: (() => Promise<unknown>)[]) => {
+    const atCommit = async (...steps: (() => Promise<void>)[]) => {
       await db.query("SAVEPOINT r2a_commit");
 
       for (const [index, step] of steps.entries()) {
@@ -79,10 +78,10 @@ describe.skipIf(!ADMIN_URL)(
         } catch (error) {
           await db.query("ROLLBACK TO SAVEPOINT r2a_commit");
           await db.query(`SET CONSTRAINTS ${STAGING_BALANCE} DEFERRED`);
-          const e = error as { code?: string; message?: string };
+          const e = readRow(error);
           const at = steps.length > 1 ? `at step ${index + 1}: ` : "";
 
-          return `${at}${e.code} ${(e.message ?? "").replace(/^(\w+).*$/, "$1")}`;
+          return `${at}${String(e.code)} ${readText(e.message ?? "").replace(/^(\w+).*$/, "$1")}`;
         }
 
         await db.query(`SET CONSTRAINTS ${STAGING_BALANCE} DEFERRED`);
@@ -114,7 +113,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`stage refused: ${g.code} ${g.message}`);
       }
 
-      const giftId = g.rows[0]!.id as string;
+      const giftId = readRowId(g.rows[0]);
 
       for (const [i, line] of intake.lines.entries()) {
         const r = await as("tenant_guard", fx, ALLOCATION, [
@@ -146,19 +145,23 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await lineIntake(db, fx.A);
         await role(db, null);
 
-        const legacy = (
-          await db.query(
-            "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0].id as string;
+        const legacy = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
-        const legacyGift = (
-          await db.query(
-            "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id, intake_format",
-            [fx.A.tenant, legacy],
-          )
-        ).rows[0] as { id: string; intake_format: string };
+        const legacyGift = readRow(
+          (
+            await db.query(
+              "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id, intake_format",
+              [fx.A.tenant, legacy],
+            )
+          ).rows[0],
+        );
 
         await role(db, null);
         expect(legacyGift.intake_format).toBe("legacy_header");
@@ -267,7 +270,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const tryCommit = async (
           label: string,
-          make: (giftId: string) => Promise<unknown>,
+          make: (giftId: string) => Promise<void>,
           intakeLines = lines,
         ) => {
           let giftId = "";
@@ -419,15 +422,21 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const msg = (s: string) => s.replace(/^(\d{5}) .*$/, "$1");
-        expect(sealed.map(msg)).toEqual(Array(16).fill("23514"));
+        expect(sealed.map(msg)).toEqual(
+          Array.from({ length: 16 }, () => "23514"),
+        );
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.staged_gift_allocations WHERE staged_gift_id = $1",
-              [giftId],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.staged_gift_allocations WHERE staged_gift_id = $1",
+                  [giftId],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(3);
       }));
 
@@ -494,26 +503,32 @@ describe.skipIf(!ADMIN_URL)(
         const legacyGift = async (tenant: string, fund: string) => {
           await role(db, null);
 
-          const donation = (
-            await db.query(
-              "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
-              [tenant],
-            )
-          ).rows[0].id as string;
+          const donation = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
+                [tenant],
+              )
+            ).rows[0],
+          );
 
-          const gift = (
-            await db.query(
-              "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id",
-              [tenant, donation],
-            )
-          ).rows[0].id as string;
+          const gift = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id",
+                [tenant, donation],
+              )
+            ).rows[0],
+          );
 
-          const allocation = (
-            await db.query(
-              "INSERT INTO public.staged_gift_allocations (tenant_id, staged_gift_id, fund_id, amount) VALUES ($1, $2, $3, 200) RETURNING id",
-              [tenant, gift, fund],
-            )
-          ).rows[0].id as string;
+          const allocation = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.staged_gift_allocations (tenant_id, staged_gift_id, fund_id, amount) VALUES ($1, $2, $3, 200) RETURNING id",
+                [tenant, gift, fund],
+              )
+            ).rows[0],
+          );
 
           await role(db, null);
 
@@ -598,12 +613,14 @@ describe.skipIf(!ADMIN_URL)(
         const legacyIntake = async (tenant: string) => {
           await role(db, null);
 
-          const id = (
-            await db.query(
-              "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
-              [tenant],
-            )
-          ).rows[0].id as string;
+          const id = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
+                [tenant],
+              )
+            ).rows[0],
+          );
 
           await role(db, null);
 
@@ -615,12 +632,14 @@ describe.skipIf(!ADMIN_URL)(
         const theirs = await legacyIntake(fx.B.tenant);
         await role(db, null);
 
-        const gift = (
-          await db.query(
-            "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id",
-            [fx.A.tenant, first],
-          )
-        ).rows[0].id as string;
+        const gift = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id",
+              [fx.A.tenant, first],
+            )
+          ).rows[0],
+        );
 
         await role(db, null);
         const intake = await lineIntake(db, fx.A);
@@ -691,7 +710,7 @@ describe.skipIf(!ADMIN_URL)(
               "postgres",
               fx,
               "UPDATE public.staged_gifts SET id = gen_random_uuid() WHERE id = $1",
-              [g.rows[0]!.id],
+              [readRow(g.rows[0]).id],
             ),
           ),
         ).toBe("23514 staged_gift_line_sealed");
@@ -765,26 +784,32 @@ describe.skipIf(!ADMIN_URL)(
         const legacyGift = async (tenant: string, fund: string) => {
           await role(db, null);
 
-          const donation = (
-            await db.query(
-              "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
-              [tenant],
-            )
-          ).rows[0].id as string;
+          const donation = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
+                [tenant],
+              )
+            ).rows[0],
+          );
 
-          const gift = (
-            await db.query(
-              "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id",
-              [tenant, donation],
-            )
-          ).rows[0].id as string;
+          const gift = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id",
+                [tenant, donation],
+              )
+            ).rows[0],
+          );
 
-          const allocation = (
-            await db.query(
-              "INSERT INTO public.staged_gift_allocations (tenant_id, staged_gift_id, fund_id, amount) VALUES ($1, $2, $3, 500) RETURNING id",
-              [tenant, gift, fund],
-            )
-          ).rows[0].id as string;
+          const allocation = readRowId(
+            (
+              await db.query(
+                "INSERT INTO public.staged_gift_allocations (tenant_id, staged_gift_id, fund_id, amount) VALUES ($1, $2, $3, 500) RETURNING id",
+                [tenant, gift, fund],
+              )
+            ).rows[0],
+          );
 
           await role(db, null);
 
@@ -801,12 +826,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const unstaged = (
-          await db.query(
-            "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
-            [fx.B.tenant],
-          )
-        ).rows[0].id as string;
+        const unstaged = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
+              [fx.B.tenant],
+            )
+          ).rows[0],
+        );
 
         await role(db, null);
         expect([

@@ -1,5 +1,13 @@
-import fc from "fast-check";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sample } from "fast-check";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   LEAST,
@@ -24,7 +32,7 @@ import { moneyFixture } from "./money-rules-fixture";
 import { createdGift, storedDonation, storedLines } from "./money-rules-rows";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest2a-harness";
 
-it("reads a bigint amount in cents and rejects a missing or null line amount", () => {
+test("reads a bigint amount in cents and rejects a missing or null line amount", () => {
   const line = {
     line_number: 1,
     fund_id: "00000000-0000-4000-8000-000000000001",
@@ -38,11 +46,11 @@ it("reads a bigint amount in cents and rejects a missing or null line amount", (
   ]);
 
   for (const invalid of [line, { ...line, amount: null }]) {
-    expect(() => storedLines([invalid])).toThrow();
+    expect(() => storedLines([invalid])).toThrow(/amount/);
   }
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -97,13 +105,12 @@ describe.skipIf(!ADMIN_URL)(
 
         const after = await footprint();
 
+        const commitRefusal =
+          atCommit === null ? null : `at commit: ${atCommit}`;
+
         return {
           accepted: created !== null && atCommit === null,
-          refusal: a.ok
-            ? atCommit === null
-              ? null
-              : `at commit: ${atCommit}`
-            : refusalOf(a),
+          refusal: a.ok ? commitRefusal : refusalOf(a),
           charged: created?.amount ?? null,
           donation,
           lines,
@@ -119,11 +126,9 @@ describe.skipIf(!ADMIN_URL)(
       beforeAll(async () => {
         const cases = [
           ...constructedGifts(world),
-          ...fc
-            .sample(rawGift, { seed: SEED, numRuns: GIFT_RUNS })
-            .map((raw, i) =>
-              generatedGift(world, raw, `generated gift ${i + 1}`),
-            ),
+          ...sample(rawGift, { seed: SEED, numRuns: GIFT_RUNS }).map((raw, i) =>
+            generatedGift(world, raw, `generated gift ${i + 1}`),
+          ),
         ];
 
         gifts = [];
@@ -173,7 +178,9 @@ describe.skipIf(!ADMIN_URL)(
         ).toBeGreaterThan(10);
 
         for (const { c, seen } of accepted) {
-          const entity = world.entityId[c.lines[0]!.target.entity];
+          const [firstLine] = c.lines;
+          assert.isDefined(firstLine);
+          const entity = world.entityId[firstLine.target.entity];
           const gift = total(c.lines.map((l) => l.amount));
           const why = `${c.label}: ${show({ case: c, stored: seen.lines })}`;
           expect(seen.charged, why).toBe(gift + c.fee);
@@ -209,7 +216,7 @@ describe.skipIf(!ADMIN_URL)(
             c.fee > 0
               ? [
                   {
-                    fund_id: world.feeFund[c.lines[0]!.target.entity],
+                    fund_id: world.feeFund[firstLine.target.entity],
                     amount: c.fee,
                   },
                 ]
@@ -304,7 +311,8 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("retains generated fee cover even when it takes a charge across a limit", () => {
-        const [raw] = fc.sample(rawGift, { seed: SEED, numRuns: 1 });
+        const [raw] = sample(rawGift, { seed: SEED, numRuns: 1 });
+        assert.isDefined(raw);
 
         for (const [cents, arbitraryFee] of [
           [40, 10],
@@ -313,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
           const c = generatedGift(
             world,
             {
-              ...raw!,
+              ...raw,
               anchor: "gift",
               cents,
               feeKind: "arbitrary",
@@ -345,10 +353,10 @@ describe.skipIf(!ADMIN_URL)(
             seen.accepted,
             `${c.label}: charged ${total(c.lines.map((l) => l.amount)) + c.fee}; the database ${seen.accepted ? "accepted" : `refused (${seen.refusal})`}`,
           ).toBe(owed.accept);
+        }
 
-          if (!owed.accept) {
-            expect(seen.refusal, c.label).toBe("22023 amount_out_of_range");
-          }
+        for (const { c, seen } of judged.filter((gift) => !gift.owed.accept)) {
+          expect(seen.refusal, c.label).toBe("22023 amount_out_of_range");
         }
 
         for (const caller of ["guest", "signed_in"] as const) {

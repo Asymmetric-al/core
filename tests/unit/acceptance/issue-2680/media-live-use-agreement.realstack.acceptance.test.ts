@@ -1,7 +1,14 @@
+import type { UUID } from "node:crypto";
+import { z } from "zod";
+import {
+  readBoolean,
+  readColumn,
+  readText,
+} from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -19,7 +26,7 @@ import { claimSql } from "../issue-2676/site-fixture";
 import type { Ids, Who } from "./harness";
 import type { AdmissionIds } from "./public-admission-fixture";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -32,6 +39,20 @@ type PostState = {
   version: number;
   useVersion: number;
 };
+
+const POST_KEYS = [
+  "postPublic",
+  "postPartners",
+  "postPartnersOfSecondWorker",
+  "postSubmitted",
+  "postRejected",
+  "postWithdrawn",
+  "postHidden",
+  "postWithheld",
+  "postOlderVersion",
+] as const;
+
+type PostKey = (typeof POST_KEYS)[number];
 
 const POSTS = {
   postPublic: {
@@ -115,9 +136,7 @@ const POSTS = {
     version: 2,
     useVersion: 1,
   },
-} as const satisfies Record<string, PostState>;
-
-type PostKey = keyof typeof POSTS;
+} as const satisfies Record<PostKey, PostState>;
 
 const RELEASES = [
   "releaseLive",
@@ -133,7 +152,22 @@ const PROFILES = [
 
 type UseKey = PostKey | (typeof RELEASES)[number] | (typeof PROFILES)[number];
 
-const POST_KEYS = Object.keys(POSTS) as PostKey[];
+function isUuid(value: string): value is UUID {
+  return z.uuid().safeParse(value).success;
+}
+
+function readUuid(value: string | undefined) {
+  if (value === undefined || !isUuid(value)) {
+    throw new TypeError("Expected a publisher UUID");
+  }
+
+  return value;
+}
+
+function isPostKey(key: string): key is PostKey {
+  return Object.hasOwn(POSTS, key);
+}
+
 const ALL_KEYS: UseKey[] = [...RELEASES, ...POST_KEYS, ...PROFILES];
 
 const readable = (post: PostState) =>
@@ -143,7 +177,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 sections 6.6 and 6.7: the three live-use predicates and the two partners-only rules agree over one set of uses (real stack, each called as production calls it)",
   { timeout: 180_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const queryAs = asRole(db, id);
     const site = randomUUID();
@@ -151,11 +185,11 @@ describe.skipIf(!ADMIN_URL)(
 
     const asset = Object.fromEntries(
       ALL_KEYS.map((key) => [key, randomUUID()]),
-    ) as Record<UseKey, string>;
+    );
 
     const post = Object.fromEntries(
       POST_KEYS.map((key) => [key, randomUUID()]),
-    ) as Record<PostKey, string>;
+    );
 
     const webStudioEditor = who(id, "U_finance", "m_finance", "TA");
     const reviewer = who(id, "UST", "mST", "TA");
@@ -192,9 +226,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const publisher = {
-        user: id.UST,
-        assignment: id.mST,
-      } as Pick<AdmissionIds, "user" | "assignment">;
+        user: readUuid(id.UST),
+        assignment: readUuid(id.mST),
+      } satisfies Pick<AdmissionIds, "user" | "assignment">;
 
       for (const worker of [id.mA, id.m2]) {
         await insertRelease(db, publisher, {
@@ -328,25 +362,25 @@ describe.skipIf(!ADMIN_URL)(
 
     const flag = async (caller: Who | null, sql: string) => {
       const r = caller
-        ? await queryAs("authenticated", caller as never, sql)
+        ? await queryAs("authenticated", caller, sql)
         : await queryAs("anon", {}, sql);
 
       expect(r.code, `${sql}: ${r.message}`).toBeNull();
 
-      return r.rows[0]!.v as boolean;
+      return readBoolean(readColumn(r.rows[0], "v"));
     };
 
     const publiclyAdmitted = (key: UseKey) =>
       flag(
         null,
-        `select exists(select 1 from public.admit_public_media(${lit(host)}, ${lit(asset[key])}::uuid)) as v`,
+        `select exists(select 1 from public.admit_public_media(${lit(host)}, ${lit(readText(asset[key]))}::uuid)) as v`,
       );
 
     const deleteRefusedAsLive = async (key: UseKey) => {
       const r = await queryAs(
         "authenticated",
-        webStudioEditor as never,
-        `select public.delete_media_asset(${lit(id.TA)}, ${lit(asset[key])})`,
+        webStudioEditor,
+        `select public.delete_media_asset(${lit(id.TA)}, ${lit(readText(asset[key]))})`,
       );
 
       if (r.code === "55006") {
@@ -361,7 +395,7 @@ describe.skipIf(!ADMIN_URL)(
     const liveForSignedIn = (key: PostKey) =>
       flag(
         reviewer,
-        `select authz.media_use_is_live(${lit(id.TA)}, ${lit(post[key])}, ${POSTS[key].useVersion}) as v`,
+        `select authz.media_use_is_live(${lit(id.TA)}, ${lit(readText(post[key]))}, ${POSTS[key].useVersion}) as v`,
       );
 
     it("admits publicly only what deletion keeps as live, deletion and the signed-in read differ only on a withheld worker, and the public read matches deletion for every release and profile use on the Site", async () => {
@@ -386,9 +420,9 @@ describe.skipIf(!ADMIN_URL)(
           disagreements.push(`${key}: public read admits, deletion allows`);
         }
 
-        if (key in POSTS) {
-          const state = POSTS[key as PostKey];
-          const p3 = await liveForSignedIn(key as PostKey);
+        if (isPostKey(key)) {
+          const state = POSTS[key];
+          const p3 = await liveForSignedIn(key);
 
           if (p3) {
             signedIn.push(key);
@@ -434,7 +468,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("gives a signed-in caller the same partners-only answer from the posts policy, the image helper and the commenter-name helper (staff without updates.review are left out: the policy's staff read has no counterpart in the audience)", async () => {
-      const callers: Record<string, { as: Who; everyState: boolean }> = {
+      const callers = {
         follower: { as: who(id, "UDA", "mDA", "TA"), everyState: true },
         pendingFollower: { as: who(id, "UDC", "mDC", "TA"), everyState: true },
         nonFollower: { as: who(id, "UD2", "mD2", "TA"), everyState: true },
@@ -471,17 +505,17 @@ describe.skipIf(!ADMIN_URL)(
 
           const policy = await flag(
             caller.as,
-            `select exists(select 1 from public.posts where id = ${lit(post[key])}) as v`,
+            `select exists(select 1 from public.posts where id = ${lit(readText(post[key]))}) as v`,
           );
 
           const image = await flag(
             caller.as,
-            `select exists(select 1 from authz.media_asset_candidates(${lit(asset[key])}) where post_id = ${lit(post[key])}) as v`,
+            `select exists(select 1 from authz.media_asset_candidates(${lit(readText(asset[key]))}) where post_id = ${lit(readText(post[key]))}) as v`,
           );
 
           const names = await flag(
             caller.as,
-            `select exists(select 1 from authz.post_comment_author_names(${lit(post[key])})) as v`,
+            `select exists(select 1 from authz.post_comment_author_names(${lit(readText(post[key]))})) as v`,
           );
 
           if (policy) {

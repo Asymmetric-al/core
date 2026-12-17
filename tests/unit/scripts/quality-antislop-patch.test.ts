@@ -9,18 +9,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import manifest from "../../../package.json";
 
-const root = resolve(import.meta.dirname, "../../..");
+const root = path.resolve(import.meta.dirname, "../../..");
 const cohort = "ultracite@8.3.2";
 const patchPath = "tooling/quality/patches/ultracite@8.3.2.patch";
 const pluginPath = "config/oxlint/anti-slop/plugin.mjs";
-const installed = join(root, "node_modules/ultracite", pluginPath);
-const oxlint = join(root, "node_modules/oxlint/bin/oxlint");
+const installed = path.join(root, "node_modules/ultracite", pluginPath);
+const oxlint = path.join(root, "node_modules/oxlint/bin/oxlint");
 
 const pristineHash =
   "9bfb19ea9e86908fdf930103d3f1ee0825e0e0eabdf016ac54bc96ab871884c4";
@@ -59,11 +59,11 @@ function applyPatch(directory: string, reverse = false) {
       "core.autocrlf=false",
       "apply",
       ...(reverse ? ["--reverse"] : []),
-      join(root, patchPath),
+      path.join(root, patchPath),
     ],
     {
       cwd: directory,
-      env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(directory) },
+      env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(directory) },
       shell: false,
       timeout: 15_000,
     },
@@ -78,8 +78,8 @@ function lint(
 ) {
   const filename = `${fixture}.ts`;
   copyFileSync(
-    join(root, "tests/fixtures/quality/antislop", `${filename}.txt`),
-    join(directory, filename),
+    path.join(root, "tests/fixtures/quality/antislop", `${filename}.txt`),
+    path.join(directory, filename),
   );
 
   const config = {
@@ -88,7 +88,7 @@ function lint(
     rules: { [`anti-slop/${rule}`]: "error" },
   };
 
-  writeFileSync(join(directory, "config.json"), JSON.stringify(config));
+  writeFileSync(path.join(directory, "config.json"), JSON.stringify(config));
 
   const result = spawnSync(
     process.execPath,
@@ -123,14 +123,18 @@ function check(
   expect(result.status, result.stderr + result.stdout).toBe(1);
   expect(result.stderr).toBe("");
   const report: unknown = JSON.parse(result.stdout);
-  expect(report).toMatchObject({
-    diagnostics: lines.map((line) => ({
-      filename,
-      code: `anti-slop(${rule})`,
-      severity: "error",
-      labels: [{ span: { line } }],
-    })),
-  });
+
+  return {
+    report,
+    expected: {
+      diagnostics: lines.map((line) => ({
+        filename,
+        code: `anti-slop(${rule})`,
+        severity: "error",
+        labels: [{ span: { line } }],
+      })),
+    },
+  };
 }
 
 describe("Ultracite anti-slop alias scopes", () => {
@@ -139,13 +143,13 @@ describe("Ultracite anti-slop alias scopes", () => {
   let patched: string;
 
   beforeAll(() => {
-    directory = mkdtempSync(join(tmpdir(), "core-antislop-"));
-    const pristineRoot = join(directory, "upstream");
-    const patchedRoot = join(directory, "patched");
-    pristine = join(pristineRoot, pluginPath);
-    patched = join(patchedRoot, pluginPath);
-    mkdirSync(dirname(pristine), { recursive: true });
-    mkdirSync(dirname(patched), { recursive: true });
+    directory = mkdtempSync(path.join(tmpdir(), "core-antislop-"));
+    const pristineRoot = path.join(directory, "upstream");
+    const patchedRoot = path.join(directory, "patched");
+    pristine = path.join(pristineRoot, pluginPath);
+    patched = path.join(patchedRoot, pluginPath);
+    mkdirSync(path.dirname(pristine), { recursive: true });
+    mkdirSync(path.dirname(patched), { recursive: true });
     copyFileSync(installed, pristine);
 
     if (hash(pristine) !== pristineHash) {
@@ -169,8 +173,10 @@ describe("Ultracite anti-slop alias scopes", () => {
   it.each(scopeCases)(
     "$rule respects the declaration scope",
     ({ fixture, rule }) => {
-      check(directory, pristine, fixture, rule, [6, 8]);
-      check(directory, patched, fixture, rule, [8]);
+      const upstream = check(directory, pristine, fixture, rule, [6, 8]);
+      expect(upstream.report).toMatchObject(upstream.expected);
+      const corrected = check(directory, patched, fixture, rule, [8]);
+      expect(corrected.report).toMatchObject(corrected.expected);
     },
     testTimeoutMs,
   );
@@ -184,7 +190,8 @@ describe("Ultracite anti-slop alias scopes", () => {
       expect(result.stdout).toContain("Maximum call stack size exceeded");
       // The upstream crash hides the real finding: that is why it cannot be left in place.
       expect(result.stdout).not.toContain(`anti-slop(${rule})`);
-      check(directory, patched, fixture, rule, lines);
+      const corrected = check(directory, patched, fixture, rule, lines);
+      expect(corrected.report).toMatchObject(corrected.expected);
     },
     testTimeoutMs,
   );

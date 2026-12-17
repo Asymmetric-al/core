@@ -1,5 +1,14 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { mergeHistoryYearOptions } from "../../../../../apps/donor/app/(dashboard)/donor-dashboard/history/history-year-options";
 import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
@@ -10,33 +19,58 @@ import {
 } from "../../../../../packages/api/src/donor-portal/settings-patch";
 
 import type * as ServiceModule from "../../../../../packages/api/src/donor-portal/service";
+import type { Json } from "@asym/database/types";
+import { PATCH } from "../../../../../packages/api/src/donor-portal";
 
-const seams = vi.hoisted(() => ({
-  ctx: {} as Record<string, unknown>,
-  sessionRpc: vi.fn(),
-  profile: {
-    id: "profile-1",
-    first_name: "Mary Ann",
-    last_name: "Lee",
-    full_name: "Mary Ann Lee",
-    display_name: null as string | null,
-    email: "maryann@example.test",
-    phone: "+1-555-0100",
-    avatar_url: null as string | null,
-  },
-  donor: {
-    id: "donor-1",
-    tenant_id: "11111111-1111-4111-8111-111111111111",
-    name: "The Lee Household",
-    avatar_url: null as string | null,
-  },
-}));
+type DonorContext = {
+  userId: string;
+  tenantId: string;
+  profileId: string;
+  role: "donor";
+};
+
+const seams = vi.hoisted(() => {
+  const ctx: Partial<DonorContext> = {};
+
+  return {
+    ctx,
+    sessionRpc: vi.fn<
+      (
+        name: string,
+        args: { p_profile_patch?: object },
+      ) => Promise<{
+        data:
+          | boolean
+          | { tenant_id: string; donor_id: string; profile_id: string }
+          | null;
+        error: { code: string; hint: string; message: string } | null;
+      }>
+    >(),
+    profile: {
+      id: "profile-1",
+      first_name: "Mary Ann",
+      last_name: "Lee",
+      full_name: "Mary Ann Lee",
+      display_name: null,
+      email: "maryann@example.test",
+      phone: "+1-555-0100",
+      avatar_url: null,
+    },
+    donor: {
+      id: "donor-1",
+      tenant_id: "11111111-1111-4111-8111-111111111111",
+      name: "The Lee Household",
+      avatar_url: null,
+    },
+  };
+});
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: async () => seams.ctx,
-  requestScopeOf: (ctx: Record<string, unknown>) => ({
+  requestScopeOf: (ctx: DonorContext) => ({
     tenantId: ctx.tenantId,
     userId: ctx.userId,
+    assignmentId: "donor-assignment",
   }),
   requireAuth: () => undefined,
   requireCapability: () => undefined,
@@ -44,14 +78,6 @@ vi.mock("@asym/auth/context", () => ({
   requireRoleClass: () => undefined,
   hasContextRoleClass: () => true,
 }));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: async () => ({ rpc: seams.sessionRpc }),
-  }),
-);
 
 vi.mock(
   "../../../../../packages/api/src/donor-portal/service",
@@ -74,11 +100,55 @@ vi.mock(
   },
 );
 
-vi.mock("../../../../../packages/api/src/cms/public/site", () => ({
-  readOrganizationGivingHost: async () => null,
-}));
+const transport = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
 
-import { PATCH } from "../../../../../packages/api/src/donor-portal";
+  if (new URL(request.url).origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    throw new Error("Unexpected database destination");
+  }
+
+  const { pathname } = new URL(request.url);
+  const name = pathname.slice("/rest/v1/rpc/".length);
+
+  if (
+    request.method !== "POST" ||
+    !pathname.startsWith("/rest/v1/rpc/") ||
+    ![
+      "resolve_signed_in_media_access",
+      "admit_donor_avatar_finalize",
+      "update_donor_portal_profile",
+    ].includes(name) ||
+    request.headers.get("authorization") !== "Bearer test-token" ||
+    request.headers.get("x-asym-tenant") !== TENANT ||
+    request.headers.get("x-asym-assignment") !== "donor-assignment"
+  ) {
+    throw new Error(`Unexpected profile request ${pathname}`);
+  }
+
+  const args = z
+    .looseObject({ p_profile_patch: z.looseObject({}).optional() })
+    .parse(await request.json());
+
+  const { data, error } = await seams.sessionRpc(name, args);
+
+  return Response.json(error ?? data, { status: error === null ? 200 : 400 });
+});
+
+beforeEach(() => {
+  vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+  vi.stubGlobal("fetch", transport);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected profile request", { cause: result.value });
+    }
+  }
+});
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const ASSET = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -122,8 +192,19 @@ const baseDonor = {
   has_active_pledge: false,
 };
 
+function savedPortalSnapshot() {
+  return buildDonorPortalSnapshot({
+    profile: baseProfile,
+    donor: baseDonor,
+    donations: [],
+    pledges: [],
+    feedPreferences: null,
+  });
+}
+
 describe("Audit 3 H3 + M5: donor structured name separation and atomic settings save", () => {
   beforeEach(() => {
+    vi.mocked(getDonorPortalSnapshot).mockResolvedValue(savedPortalSnapshot());
     seams.ctx = {
       userId: "user-1",
       tenantId: TENANT,
@@ -153,7 +234,6 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
 
       return { data: null, error: null };
     });
-    vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
   });
 
   it("exposes structured personal firstName/lastName separately from tenant donor.name and prefills settings without splitting donor label", () => {
@@ -344,15 +424,17 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
       ([fn]) => fn === "update_donor_portal_profile",
     );
 
+    const expectedPatch: unknown = expect.objectContaining({
+      first_name: "Marianne",
+      phone: "+1-555-0777",
+    });
+
     expect(saves).toEqual([
       [
         "update_donor_portal_profile",
         {
           p_tenant_id: TENANT,
-          p_profile_patch: expect.objectContaining({
-            first_name: "Marianne",
-            phone: "+1-555-0777",
-          }),
+          p_profile_patch: expectedPatch,
           p_donor_patch: { phone: "+1-555-0777", avatar_asset_id: ASSET },
         },
       ],
@@ -373,6 +455,7 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
   };
 
   beforeEach(() => {
+    vi.mocked(getDonorPortalSnapshot).mockResolvedValue(savedPortalSnapshot());
     seams.ctx = {
       userId: "user-1",
       tenantId: TENANT,
@@ -384,7 +467,6 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
       data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
       error: null,
     });
-    vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
   });
 
   it("prefills the settings form from the personal full name, never from the donor label, and builds no patch until a field changes", () => {
@@ -471,6 +553,7 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
 
 describe("Audit C1 G3: a display label is never written to the personal full name", () => {
   beforeEach(() => {
+    vi.mocked(getDonorPortalSnapshot).mockResolvedValue(savedPortalSnapshot());
     seams.ctx = {
       userId: "user-1",
       tenantId: TENANT,
@@ -482,10 +565,9 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
       data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
       error: null,
     });
-    vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
   });
 
-  async function save(body: Record<string, unknown>) {
+  async function save(body: Record<string, Json>) {
     const res = await PATCH(
       new NextRequest("https://app.test/api/donor/portal", {
         method: "PATCH",
@@ -558,6 +640,7 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
 
 describe("Audit C1 G4: the route sends only the name parts the donor changed", () => {
   beforeEach(() => {
+    vi.mocked(getDonorPortalSnapshot).mockResolvedValue(savedPortalSnapshot());
     seams.ctx = {
       userId: "user-1",
       tenantId: TENANT,
@@ -569,7 +652,6 @@ describe("Audit C1 G4: the route sends only the name parts the donor changed", (
       data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
       error: null,
     });
-    vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
   });
 
   it.each([
@@ -612,10 +694,7 @@ describe("Audit C1 G4: the route sends only the name parts the donor changed", (
           sent.push(
             ...seams.sessionRpc.mock.calls
               .filter(([fn]) => fn === "update_donor_portal_profile")
-              .map(
-                ([, args]) =>
-                  (args as { p_profile_patch: unknown }).p_profile_patch,
-              ),
+              .map(([, args]) => args.p_profile_patch),
           );
         }
 
@@ -699,14 +778,20 @@ describe("Audit 3 M10 + L3: currency minor-unit exponent, per-currency YTD total
       feedPreferences: null,
     });
 
-    const jpyGift = snapshot.donations.find((d) => d.id === "gift-jpy")!;
-    const usdGift = snapshot.donations.find((d) => d.id === "gift-usd")!;
+    const jpyGift = snapshot.donations.find((d) => d.id === "gift-jpy");
+    assert.isDefined(jpyGift, "the yen gift is in the snapshot");
+    const usdGift = snapshot.donations.find((d) => d.id === "gift-usd");
+    assert.isDefined(usdGift, "the dollar gift is in the snapshot");
     expect(jpyGift.amountCents).toBe(1000);
     expect(jpyGift.amount).toBe(1000);
     expect(usdGift.amountCents).toBe(1050);
     expect(usdGift.amount).toBe(10.5);
-    expect(snapshot.recurringGifts[0]!.amountCents).toBe(5000);
-    expect(snapshot.recurringGifts[0]!.amount).toBe(5000);
+    const recurringGift = snapshot.recurringGifts[0];
+    assert.isDefined(recurringGift);
+    expect(recurringGift.amountCents).toBe(5000);
+    const recurringGift1 = snapshot.recurringGifts[0];
+    assert.isDefined(recurringGift1);
+    expect(recurringGift1.amount).toBe(5000);
 
     expect(snapshot.summary.yearToDateCents).toBeNull();
     expect(snapshot.summary.yearToDateByCurrency).toEqual([

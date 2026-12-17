@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   PayloadDatabaseConfigurationError,
@@ -11,30 +11,42 @@ import {
   readPayloadPoolVerdict,
 } from "../../../apps/admin/src/cms/payload-pool-verdict";
 
-const getPayloadClient = vi.fn();
+import type {
+  PayloadDatabaseSessionClient,
+  PayloadDatabaseSessionRoleRow,
+} from "../../../apps/admin/src/cms/payload-database-config";
+import type { PayloadSessionPool } from "../../../apps/admin/src/cms/payload-pool-verdict";
+
+const getPayloadClient =
+  vi.fn<() => Promise<{ db: { pool?: PayloadSessionPool } }>>();
 
 vi.mock("../../../apps/admin/src/cms/get-payload", () => ({
   getPayloadClient: () => getPayloadClient(),
 }));
 
-function session(answer: () => Promise<unknown>) {
+function session(answer: PayloadDatabaseSessionClient["query"]) {
   return {
-    query: vi.fn(answer) as never,
+    query: vi.fn(answer),
     release: vi.fn(),
   };
 }
 
-const answering = (row: Record<string, unknown>) => () =>
+const answering = (row: PayloadDatabaseSessionRoleRow) => () =>
   Promise.resolve({ rows: [row] });
 
 const RUNTIME = { current_user: "cms_runtime", session_user: "cms_runtime" };
 const OWNER = { current_user: "cms_owner", session_user: "cms_owner" };
 
 async function messageOf(run: Promise<unknown>) {
-  return await run.then(
-    () => "",
-    (error: unknown) => (error as Error).message,
-  );
+  try {
+    await run;
+
+    return "";
+  } catch (error) {
+    assert.instanceOf(error, Error);
+
+    return error.message;
+  }
 }
 
 describe("the verdict on Payload's database pool, from a live connection (832)", () => {
@@ -71,6 +83,7 @@ describe("the verdict on Payload's database pool, from a live connection (832)",
     ).catch((error: unknown) => error);
 
     expect(refusal).toBeInstanceOf(PayloadDatabaseConfigurationError);
+    assert.instanceOf(refusal, PayloadDatabaseConfigurationError);
     await expect(
       readPayloadPoolVerdict({
         connect: () => Promise.reject(refusal),

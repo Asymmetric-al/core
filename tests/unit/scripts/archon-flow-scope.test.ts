@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { isRecord } from "../../../scripts/archon-factory/pack/.shared/eligibility";
 
 import { StateConflict } from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
 import {
@@ -27,7 +28,9 @@ import {
   validateScope,
 } from "../../../scripts/archon-factory/pack/deliver/scripts/scope-logic.mjs";
 
-const scope = (overrides: Record<string, unknown> = {}) => ({
+const scope = (
+  overrides: { source_paths?: string[]; test_paths?: string[] } = {},
+) => ({
   task_status: "DONE",
   decision: "proceed",
   brief: "b",
@@ -83,7 +86,15 @@ describe("scope glob overlap (independence#8)", () => {
 describe("acceptance-only scope", () => {
   const ACCEPTANCE = ["tests/unit/acceptance/issue-2155/**"];
 
-  const brief = (overrides: Record<string, unknown> = {}) => ({
+  const brief = (
+    overrides: {
+      source_paths?: string[];
+      test_paths?: string[];
+      repair?:
+        | ReturnType<typeof makeRepair>
+        | { kind: string; items: string[] };
+    } = {},
+  ) => ({
     summary: "s",
     source_paths: [],
     test_paths: ACCEPTANCE,
@@ -149,13 +160,15 @@ describe("acceptance-only scope", () => {
       build: true,
       briefChanged: true,
     });
-    expect(plan.brief.repair).toMatchObject({
-      acceptance: [
-        "Count every Root cause line",
-        "The helper still filters the legacy line",
-      ],
-      implementation: [],
-      source: "after-assess",
+    expect(plan.brief).toMatchObject({
+      repair: {
+        acceptance: [
+          "Count every Root cause line",
+          "The helper still filters the legacy line",
+        ],
+        implementation: [],
+        source: "after-assess",
+      },
     });
   });
 
@@ -177,7 +190,7 @@ describe("acceptance-only scope", () => {
       build: true,
       briefChanged: false,
     });
-    expect(plan.brief.repair).toEqual(repair);
+    expect(plan.brief).toHaveProperty("repair", repair);
   });
 
   it("keeps a review-only repair review-only", () => {
@@ -257,9 +270,11 @@ describe("protected paths (boundary-shell-secrets#11)", () => {
         ok: false,
         blocked: { code: "protected-path" },
       });
-      expect(
-        (result as { blocked: { recovery: string } }).blocked.recovery,
-      ).toMatch(/allowProtected/);
+      assert("blocked" in result);
+
+      const blocked: unknown = result.blocked;
+      assert(isRecord(blocked));
+      expect(blocked.recovery).toMatch(/allowProtected/);
     }
 
     const tests = validateScope(scope({ test_paths: [".github/**"] }));
@@ -500,11 +515,14 @@ describe("shared-area reservations (I4)", () => {
     });
 
     expect(written.kind).toBe("write");
+    assert("value" in written);
+
+    const value: unknown = written.value;
 
     const reserved = {
       name: RESERVATIONS,
       revision: 4,
-      value: (written as { value: unknown }).value,
+      value,
     };
 
     expect(planRelease(reserved, 12)).toMatchObject({
@@ -602,12 +620,12 @@ describe("round stages after scope (I1, I2)", () => {
       briefChanged: true,
       stage: "oracle_repair",
     });
-    expect(plan.brief.repair).toEqual({
+    expect(plan.brief).toHaveProperty("repair", {
       acceptance: [CONTEXT_CHANGE],
       implementation: [M1],
       source: "after-assess",
     });
-    expect(plan.brief.contextFingerprint).toBe("f1");
+    expect(plan.brief).toHaveProperty("contextFingerprint", "f1");
   });
 
   it("tells Ezra about a context change in an oracle round too", () => {
@@ -624,7 +642,7 @@ describe("round stages after scope (I1, I2)", () => {
       fingerprint: "f1",
     });
 
-    expect(plan.brief.repair).toEqual({
+    expect(plan.brief).toHaveProperty("repair", {
       acceptance: [L1, CONTEXT_CHANGE],
       implementation: [M1],
       source: "after-assess",

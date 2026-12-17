@@ -7,7 +7,7 @@ import type { CrmDonorDetailResponse } from "@asym/database/types";
 type Gift = {
   amountCents: number;
   giftDate: string;
-  paymentStatus?: string;
+  paymentStatus?: CrmDonorDetailResponse["giftHistory"][number]["shared"]["paymentStatus"];
   refundedAmountCents?: number;
   amountNetOfRefunds?: true;
   currencyCode?: string;
@@ -19,17 +19,62 @@ function detail(
 ): Pick<CrmDonorDetailResponse, "giftHistory" | "giftHistoryTruncated"> {
   return {
     giftHistoryTruncated,
-    giftHistory: gifts.map((gift, index) => ({
-      shared: {
-        donationId: `g-${index}`,
+    giftHistory: gifts.map((gift, index) => {
+      const donationId = `g-${index}`;
+      const refundedAmountCents = gift.refundedAmountCents ?? 0;
+
+      const shared: CrmDonorDetailResponse["giftHistory"][number]["shared"] = {
+        donationId,
         amountCents: gift.amountCents,
         currencyCode: gift.currencyCode ?? "USD",
         giftDate: gift.giftDate,
         paymentStatus: gift.paymentStatus ?? "completed",
-        refundedAmountCents: gift.refundedAmountCents ?? 0,
-        ...(gift.amountNetOfRefunds ? { amountNetOfRefunds: true } : {}),
-      },
-    })) as never,
+        refundedAmountCents,
+        donorId: null,
+        donorName: "Anonymous",
+        designationSummary: {
+          fundId: null,
+          fundName: "General Fund",
+          missionaryId: null,
+          missionaryName: null,
+          lineCount: 1,
+        },
+        receiptStatus: "not_sent",
+        crmPostStatus: null,
+        refundState: "none",
+        correctionState: "none",
+        recurringLinkState: "none",
+      };
+
+      if (gift.amountNetOfRefunds) {
+        shared.amountNetOfRefunds = true;
+      }
+
+      if (refundedAmountCents !== 0) {
+        shared.refundState =
+          refundedAmountCents === gift.amountCents && !gift.amountNetOfRefunds
+            ? "refunded"
+            : "partial_refund";
+      }
+
+      return {
+        shared,
+        id: donationId,
+        donationId,
+        stagedGiftId: null,
+        amountCents: shared.amountCents,
+        currencyCode: shared.currencyCode,
+        giftDate: shared.giftDate,
+        paymentStatus: shared.paymentStatus,
+        receiptStatus: shared.receiptStatus,
+        crmPostStatus: shared.crmPostStatus,
+        twentyRecordId: null,
+        fundId: null,
+        fundName: shared.designationSummary.fundName,
+        missionaryId: null,
+        missionaryName: null,
+      };
+    }),
   };
 }
 

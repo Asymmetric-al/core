@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 
+import type { SupportAssignee } from "../../../../../../../apps/admin/features/support-hub/types";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 import {
   act,
   cleanup,
@@ -18,6 +22,7 @@ import {
   vi,
 } from "vitest";
 
+import { z } from "zod";
 import { getQueryClient } from "../../../../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../../../../packages/database/providers/query-provider";
 
@@ -32,20 +37,7 @@ const loadComposerModules = async () => ({
 
 type ComposerModules = Awaited<ReturnType<typeof loadComposerModules>>;
 
-const agentState = vi.hoisted(() => ({
-  agents: [] as {
-    id: string;
-    name: string;
-    email: string;
-    title: null;
-    avatarUrl: null;
-  }[],
-}));
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({ useSupportAgents: () => ({ data: agentState.agents }) }),
-);
+let agents: SupportAssignee[] = [];
 
 let ComposerActions: ComposerModules["actions"]["ComposerActions"];
 let useConversationComposer: ComposerModules["composer"]["useConversationComposer"];
@@ -58,33 +50,84 @@ beforeAll(async () => {
   SupportFailureRecoveryProvider = recovery.SupportFailureRecoveryProvider;
 });
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({
-    useCurrentSupportAgentId: () => "agent-1",
-  }),
-);
+function ComposerSession({ children }: { children: React.ReactNode }) {
+  return (
+    <QueryProvider>
+      <MCProvider
+        initialState={createMCBootstrapState({
+          role: "staff",
+          tenantId: "tenant-1",
+          userId: "agent-1",
+          email: "current@example.test",
+        })}
+      >
+        {children}
+      </MCProvider>
+    </QueryProvider>
+  );
+}
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation",
-  () => ({
-    useSupportConversation: () => ({ data: undefined }),
-  }),
-);
+function serveComposer(
+  write: (path: string, init: RequestInit) => Promise<Response>,
+) {
+  getQueryClient().setQueryData(keys.agents, agents);
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+    const method = init.method ?? "GET";
 
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-}));
+    if (method === "GET" && path === "/api/auth/session") {
+      return Response.json({
+        user: { id: "agent-1", email: "current@example.test" },
+      });
+    }
+
+    if (method === "GET" && path === "/api/admin/support/agents") {
+      return Response.json({ agents });
+    }
+
+    if (
+      method === "GET" &&
+      path === "/api/admin/support/conversations/conversation-1"
+    ) {
+      return Response.json(
+        { error: "Conversation unavailable" },
+        { status: 404 },
+      );
+    }
+
+    if (
+      method === "POST" &&
+      (path === "/api/admin/support/conversations/conversation-1/replies" ||
+        path === "/api/admin/support/conversations/conversation-1/notes")
+    ) {
+      return await write(path, init);
+    }
+
+    unexpected = new Error(`Unexpected request: ${path}`);
+
+    throw unexpected;
+  });
+}
+
+const actions: Promise<void>[] = [];
 
 beforeEach(() => {
   getQueryClient().clear();
-  agentState.agents = [];
+  agents = [];
+  actions.length = 0;
 });
+
+let unexpected: Error | undefined;
 
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
   vi.unstubAllGlobals();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 describe("ComposerActions a11y / mode switch", () => {
@@ -123,7 +166,7 @@ describe("ComposerActions a11y / mode switch", () => {
   });
 
   it("disables + announces busy when isPending is true", () => {
-    const onSend = vi.fn();
+    const onSend = vi.fn<() => void>();
     render(
       <ComposerActions
         mode="reply"
@@ -135,12 +178,12 @@ describe("ComposerActions a11y / mode switch", () => {
       />,
     );
 
-    const sendButton = screen.getByRole("button", {
+    const sendButton = screen.getByRole<HTMLButtonElement>("button", {
       name: /^Recording reply$/i,
     });
 
     expect(sendButton.getAttribute("aria-busy")).toBe("true");
-    expect((sendButton as HTMLButtonElement).disabled).toBe(false);
+    expect(sendButton.disabled).toBe(false);
     expect(sendButton.getAttribute("aria-disabled")).toBe("true");
     const draft = screen.getByRole("button", { name: "Save draft" });
     expect(draft.hasAttribute("disabled")).toBe(true);
@@ -161,13 +204,24 @@ describe("ComposerActions a11y / mode switch", () => {
       />,
     );
 
-    const sendButton = screen.getByRole("button", {
+    const sendButton = screen.getByRole<HTMLButtonElement>("button", {
       name: /^Record reply$/i,
     });
 
-    expect((sendButton as HTMLButtonElement).disabled).toBe(true);
+    expect(sendButton.disabled).toBe(true);
   });
 });
+
+async function expectWhilePending(check: () => void) {
+  await Promise.race([
+    waitFor(check),
+    Promise.all(actions).then(() => {
+      throw new Error(
+        "The held composer action finished before the request was released",
+      );
+    }),
+  ]);
+}
 
 function ComposerHarness({
   assignedAgent = false,
@@ -196,8 +250,7 @@ function ComposerHarness({
       <button
         type="button"
         onClick={() => {
-          void composer.send();
-          void composer.send();
+          actions.push(composer.send(), composer.send());
         }}
       >
         Send twice
@@ -214,24 +267,30 @@ function ComposerHarness({
         isPending={composer.isPending}
         pendingAction={composer.pendingAction}
         isDirty={composer.isDirty}
-        onSend={composer.send}
-        onSaveDraft={composer.saveDraft}
+        onSend={() => {
+          actions.push(composer.send());
+        }}
+        onSaveDraft={() => {
+          actions.push(composer.saveDraft());
+        }}
         onCancel={composer.reset}
       />
     </>
   );
 }
 
-const bodyJson = JSON.stringify({
+const documentBody = {
   type: "doc",
   content: [
     { type: "paragraph", content: [{ type: "text", text: "A held response" }] },
   ],
-});
+};
+
+const bodyJson = JSON.stringify(documentBody);
 
 describe("Composer initiating action through the real mutation hooks", () => {
   it("signs with the author rather than the conversation assignee", async () => {
-    agentState.agents = [
+    agents = [
       {
         id: "agent-1",
         name: "Current agent",
@@ -243,44 +302,47 @@ describe("Composer initiating action through the real mutation hooks", () => {
 
     const fetchMock = vi.fn(
       (_input: RequestInfo | URL, _init?: RequestInit) =>
-        new Promise<Response>(() => undefined),
+        new Promise<Response>(() => {}),
     );
 
-    vi.stubGlobal("fetch", fetchMock);
+    serveComposer(fetchMock);
     render(
-      <QueryProvider>
+      <ComposerSession>
         <SupportFailureRecoveryProvider>
           <ComposerHarness assignedAgent />
         </SupportFailureRecoveryProvider>
-      </QueryProvider>,
+      </ComposerSession>,
     );
     fireEvent.change(screen.getByRole("textbox", { name: "Composer body" }), {
       target: { value: bodyJson },
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Record reply", exact: true }),
-    );
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    const request = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    fireEvent.click(screen.getByRole("button", { name: "Record reply" }));
+    await expectWhilePending(() => expect(fetchMock).toHaveBeenCalledOnce());
+    const body = fetchMock.mock.calls[0]?.[1]?.body;
+
+    const request = z
+      .object({ payload: z.object({ text: z.string() }) })
+      .parse(JSON.parse(z.string().parse(body)));
+
     expect(request.payload.text).toContain("Current agent");
     expect(request.payload.text).not.toContain("Other agent");
   });
 
   it("starts only one mutation when send is invoked twice in one event", async () => {
-    const fetchMock = vi.fn(() => new Promise<Response>(() => undefined));
-    vi.stubGlobal("fetch", fetchMock);
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+    serveComposer(fetchMock);
     render(
-      <QueryProvider>
+      <ComposerSession>
         <SupportFailureRecoveryProvider>
           <ComposerHarness />
         </SupportFailureRecoveryProvider>
-      </QueryProvider>,
+      </ComposerSession>,
     );
     fireEvent.change(screen.getByRole("textbox", { name: "Composer body" }), {
       target: { value: bodyJson },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send twice" }));
-    await waitFor(() =>
+    await expectWhilePending(() =>
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
         "/api/admin/support/conversations/conversation-1/replies",
         expect.objectContaining({ method: "POST" }),
@@ -293,7 +355,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
       mode: "reply",
       initial: "Record reply",
       pending: "Recording reply",
-      peer: "Save draft",
+      peers: ["Save draft"],
       mutationMode: "send",
       endpoint: "replies",
     },
@@ -301,7 +363,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
       mode: "reply",
       initial: "Save draft",
       pending: "Saving draft",
-      peer: "Record reply",
+      peers: ["Record reply"],
       mutationMode: "draft",
       endpoint: "replies",
     },
@@ -309,13 +371,13 @@ describe("Composer initiating action through the real mutation hooks", () => {
       mode: "note",
       initial: "Add internal note",
       pending: "Saving internal note",
-      peer: null,
+      peers: [],
       mutationMode: null,
       endpoint: "notes",
     },
   ])(
     "keeps only $initial focusable and preserves its payload/reset",
-    async ({ mode, initial, pending, peer, mutationMode, endpoint }) => {
+    async ({ mode, initial, pending, peers, mutationMode, endpoint }) => {
       let finish: ((response: Response) => void) | undefined;
 
       const held = new Promise<Response>((resolve) => {
@@ -326,13 +388,13 @@ describe("Composer initiating action through the real mutation hooks", () => {
         (_input: RequestInfo | URL, _init?: RequestInit) => held,
       );
 
-      vi.stubGlobal("fetch", fetchMock);
+      serveComposer(fetchMock);
       render(
-        <QueryProvider>
+        <ComposerSession>
           <SupportFailureRecoveryProvider>
             <ComposerHarness />
           </SupportFailureRecoveryProvider>
-        </QueryProvider>,
+        </ComposerSession>,
       );
 
       if (mode === "note") {
@@ -341,12 +403,14 @@ describe("Composer initiating action through the real mutation hooks", () => {
         );
       }
 
-      const body = screen.getByRole("textbox", { name: "Composer body" });
+      const body = screen.getByRole<HTMLInputElement>("textbox", {
+        name: "Composer body",
+      });
+
       fireEvent.change(body, { target: { value: bodyJson } });
 
       const initiator = screen.getByRole("button", {
         name: initial,
-        exact: true,
       });
 
       initiator.focus();
@@ -354,9 +418,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
       await waitFor(() =>
         expect(initiator.getAttribute("aria-disabled")).toBe("true"),
       );
-      expect(screen.getByRole("button", { name: pending, exact: true })).toBe(
-        initiator,
-      );
+      expect(screen.getByRole("button", { name: pending })).toBe(initiator);
       expect(initiator.hasAttribute("disabled")).toBe(false);
       expect(initiator.getAttribute("aria-busy")).toBe("true");
       expect(document.activeElement).toBe(initiator);
@@ -365,8 +427,8 @@ describe("Composer initiating action through the real mutation hooks", () => {
       expect(cancel.hasAttribute("disabled")).toBe(true);
       fireEvent.click(cancel);
 
-      if (peer) {
-        const sibling = screen.getByRole("button", { name: peer, exact: true });
+      for (const name of peers) {
+        const sibling = screen.getByRole("button", { name });
         expect(sibling.hasAttribute("disabled")).toBe(true);
         expect(sibling.hasAttribute("aria-disabled")).toBe(false);
         expect(sibling.getAttribute("aria-busy")).not.toBe("true");
@@ -380,35 +442,35 @@ describe("Composer initiating action through the real mutation hooks", () => {
         `/api/admin/support/conversations/conversation-1/${endpoint}`,
       );
       expect(request?.method).toBe("POST");
-      const payload = JSON.parse(String(request?.body));
+      const payload: unknown = JSON.parse(z.string().parse(request?.body));
       expect(payload).toMatchObject({
         conversationId: "conversation-1",
         authorAgentId: "agent-1",
       });
 
-      if (mutationMode) {
-        expect(payload).toMatchObject({
-          mode: mutationMode,
-          payload: {
-            json: JSON.parse(bodyJson),
-            text: "A held response",
-            attachments: [],
-          },
-        });
-      } else {
-        expect(payload).toMatchObject({
-          bodyText: "A held response",
-          bodyHtml: "<p>A held response</p>",
-        });
-      }
+      const expected = mutationMode
+        ? {
+            mode: mutationMode,
+            payload: {
+              json: documentBody,
+              text: "A held response",
+              attachments: [],
+            },
+          }
+        : {
+            bodyText: "A held response",
+            bodyHtml: "<p>A held response</p>",
+          };
 
-      expect((body as HTMLInputElement).value).toBe(bodyJson);
+      expect(payload).toMatchObject(expected);
+
+      expect(body.value).toBe(bodyJson);
       await act(async () =>
         finish?.(
-          new Response(
-            JSON.stringify({
+          Response.json(
+            {
               message: { id: "message-1", conversationId: "conversation-1" },
-            }),
+            },
             {
               status: 200,
               headers: { "content-type": "application/json" },
@@ -416,7 +478,8 @@ describe("Composer initiating action through the real mutation hooks", () => {
           ),
         ),
       );
-      await waitFor(() => expect((body as HTMLInputElement).value).toBe(""));
+      await Promise.all(actions);
+      await waitFor(() => expect(body.value).toBe(""));
       expect(body.hasAttribute("disabled")).toBe(false);
       expect(initiator.hasAttribute("disabled")).toBe(true);
     },

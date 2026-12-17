@@ -1,5 +1,11 @@
+import { z } from "zod";
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../packages/api/tests/fixtures/fake-supabase-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   donorRequest,
   expectRefused,
@@ -33,14 +39,39 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+const verifiedHost = vi.fn(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = postgrestRequestUrl(input);
 
+    if (
+      init?.method !== "POST" ||
+      url.href !==
+        "https://example.supabase.co/rest/v1/rpc/resolve_verified_host"
+    ) {
+      throw new Error(`Unexpected organization admission RPC: ${url.pathname}`);
+    }
+
+    const { p_host: host } = await parsePostgrestJsonBody(
+      init,
+      z.strictObject({ p_host: z.string() }),
+    );
+
+    state.lookups.push(host);
+    const result = state.answer(host, state.lookups.length);
+
+    return result.error === null
+      ? Response.json(result.data)
+      : Response.json(result.error, { status: 400 });
+  },
+);
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", verifiedHost);
+
+  return stubSupabasePublicEnv();
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The refusal matrix must catch even a local session read on an inactive organization and a refresh cookie on a public path before any Auth network request is possible.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -82,25 +113,6 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => {
-    state.lookupClients += 1;
-
-    return {
-      rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") {
-          throw new Error(fn);
-        }
-
-        state.lookups.push(args.p_host);
-        const answer = state.answer(args.p_host, state.lookups.length);
-
-        return { abortSignal: () => Promise.resolve(answer) };
-      },
-    };
-  },
-}));
-
 const donor = await import("../../../apps/donor/proxy");
 const admin = await import("../../../apps/admin/proxy");
 const missionary = await import("../../../apps/missionary/proxy");
@@ -112,12 +124,14 @@ const ACTIVE = "active.hope-mission.org";
 const FOREIGN_PREVIEW = "someone-else.vercel.app";
 const SEEDED = "hope.localhost:25160";
 
-const ROWS: Record<string, Answer> = {
-  [CLAIMED]: hostRow(TA, { state: "claimed" }),
-  [READY]: hostRow(TA, { state: "ready" }),
-  [ACTIVE]: hostRow(TA),
-  [SEEDED]: hostRow(TA),
-};
+const ROWS = new Map(
+  Object.entries({
+    [CLAIMED]: hostRow(TA, { state: "claimed" }),
+    [READY]: hostRow(TA, { state: "ready" }),
+    [ACTIVE]: hostRow(TA),
+    [SEEDED]: hostRow(TA),
+  } satisfies Record<string, Answer>),
+);
 
 const ORGANIZATION_NAMES = [
   UNKNOWN,
@@ -219,7 +233,7 @@ function reset(mode: "off" | "on") {
     state.refreshCookie = true;
   }
 
-  state.answer = (host) => ROWS[host] ?? { data: [], error: null };
+  state.answer = (host) => ROWS.get(host) ?? { data: [], error: null };
   state.sessionReads = 0;
   state.lookups = [];
   state.lookupClients = 0;
@@ -238,11 +252,19 @@ async function expectRefusedFirst(
 ): Promise<void> {
   await expectRefused(response, label);
   expect(state.sessionReads, `${label}: a session was read`).toBe(0);
-  expect(state.lookups, `${label}: the name was looked up`).toEqual([]);
 }
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  const failure = verifiedHost.mock.settledResults.find(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failure) {
+    throw new Error("Unexpected organization read", { cause: failure });
+  }
 });
 
 describe.each(["off", "on"] as const)(
@@ -265,6 +287,7 @@ describe.each(["off", "on"] as const)(
               await donor.proxy(donorRequest(host, path, withCookies(init))),
               `${mode} donor ${host} ${init.method ?? "GET"} ${path} signedIn=${signedIn}`,
             );
+            expect(state.lookups, path).toEqual([]);
           }
         }
       },
@@ -284,6 +307,7 @@ describe.each(["off", "on"] as const)(
               await app.proxy(donorRequest(host, path, withCookies(init))),
               `${mode} ${name} ${host} ${path}`,
             );
+            expect(state.lookups, path).toEqual([]);
           }
         }
       },
@@ -365,11 +389,14 @@ describe.each(["off", "on"] as const)(
             }),
           );
 
-          if (mode === "on") {
-            await expectRefusedFirst(response, `${mode} ${name} ${origin}`);
-          } else {
-            expect(response.status, `${name} ${origin}`).not.toBe(500);
+          expect(response.status, `${name} ${origin}`).not.toBe(500);
+
+          if (mode !== "on") {
+            continue;
           }
+
+          await expectRefusedFirst(response, `${mode} ${name} ${origin}`);
+          expect(state.lookups, `${name} ${origin}`).toEqual([]);
         }
       }
     });
@@ -389,12 +416,14 @@ describe("change 5: the proof prompt has no organization's name to appear on", (
           ),
           `${mode} admin ${path}`,
         );
+        expect(state.lookups, path).toEqual([]);
       }
 
       await expectRefusedFirst(
         await donor.proxy(donorRequest(ACTIVE, "/admin")),
         `${mode} front /admin`,
       );
+      expect(state.lookups).toEqual([]);
     },
   );
 });

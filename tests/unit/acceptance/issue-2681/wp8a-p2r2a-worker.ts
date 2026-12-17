@@ -28,13 +28,18 @@ export async function runWorker(
     args: ProviderOperationRpcArgs[ProviderOperationRpcName],
   ) => {
     if (fn === "claim_provider_operation") {
-      const a = args as ProviderOperationRpcArgs["claim_provider_operation"];
+      if (!("p_lease_seconds" in args)) {
+        throw new TypeError("Expected claim arguments");
+      }
 
-      return rpcAnswer(await tryClaim(db, a.p_operation_id, a.p_lease_seconds));
+      return rpcAnswer(
+        await tryClaim(db, args.p_operation_id, args.p_lease_seconds),
+      );
     }
 
-    const a =
-      args as ProviderOperationRpcArgs["record_provider_operation_result"];
+    if (!("p_attempt" in args)) {
+      throw new TypeError("Expected report arguments");
+    }
 
     await hooks.beforeReport?.();
 
@@ -43,7 +48,7 @@ export async function runWorker(
     }
 
     return rpcAnswer(
-      await tryReport(db, a.p_operation_id, a.p_attempt, a.p_result),
+      await tryReport(db, args.p_operation_id, args.p_attempt, args.p_result),
     );
   };
 

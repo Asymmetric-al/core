@@ -3,12 +3,15 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  BasePayload,
+  buildConfig,
   JWT_AUTH_VERSION,
   JWTAuthentication,
   jwtSign,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
 
-import type { Payload } from "payload";
+import { buildEncryptionKeyring } from "../../../apps/admin/node_modules/payload/dist/auth/crypto.js";
+import { postgresAdapter } from "../../../apps/admin/node_modules/@payloadcms/db-postgres/dist/index.js";
 
 const secret = "public-v4-compatibility-test-secret";
 
@@ -19,16 +22,23 @@ const userFields = {
 };
 
 function previousFormatToken(authVersion?: number) {
-  const encode = (value: object) =>
+  type Header = { alg: string; typ: string; authVersion?: number };
+
+  type Claims = typeof userFields & { iat: number; exp: number };
+
+  const encode = (value: Header | Claims) =>
     Buffer.from(JSON.stringify(value)).toString("base64url");
 
   const now = Math.floor(Date.now() / 1000);
 
-  const header = {
+  const header: Header = {
     alg: "HS256",
     typ: "JWT",
-    ...(authVersion === undefined ? {} : { authVersion }),
   };
+
+  if (authVersion !== undefined) {
+    header.authVersion = authVersion;
+  }
 
   const signingInput = `${encode(header)}.${encode({
     ...userFields,
@@ -43,33 +53,45 @@ function previousFormatToken(authVersion?: number) {
   return `${signingInput}.${signature}`;
 }
 
-function authenticationFixture(disableLocalStrategy = false) {
-  const findByID = vi.fn(async () => ({ ...userFields }));
-
-  // The successful-token case also validates this deliberately partial storage fixture.
-  const payload = {
-    config: {
-      admin: {},
-      auth: { jwtOrder: ["Bearer"] },
-      cookiePrefix: "payload",
-      csrf: [],
-    },
-    encryptionKeyring: { all: [{ legacyKey: secret }] },
-    collections: {
-      "cms-users": {
-        config: {
-          slug: "cms-users",
-          auth: {
-            depth: 0,
-            disableLocalStrategy,
-            useSessions: false,
-            verify: false,
-          },
+async function authenticationFixture(disableLocalStrategy = false) {
+  const payload = new BasePayload();
+  payload.config = await buildConfig({
+    secret,
+    db: postgresAdapter({ pool: {} }),
+    admin: { user: "cms-users" },
+    auth: { jwtOrder: ["Bearer"] },
+    cookiePrefix: "payload",
+    csrf: [],
+    collections: [
+      {
+        slug: "cms-users",
+        fields: [],
+        auth: {
+          depth: 0,
+          disableLocalStrategy,
+          useSessions: false,
+          verify: false,
         },
       },
-    },
-    findByID,
-  } as unknown as Payload;
+    ],
+  });
+
+  const collection = payload.config.collections.find(
+    ({ slug }) => slug === "cms-users",
+  );
+
+  if (!collection) {
+    throw new Error("Missing cms-users collection");
+  }
+
+  payload.collections = { "cms-users": { config: collection } };
+  const keyring = buildEncryptionKeyring([secret]);
+  keyring.active.legacyKey = secret;
+  payload.encryptionKeyring = keyring;
+
+  const findByID = vi
+    .spyOn(payload, "findByID")
+    .mockImplementation(async () => ({ ...userFields }));
 
   const authenticate = (token: string) =>
     JWTAuthentication({
@@ -85,7 +107,7 @@ function authenticationFixture(disableLocalStrategy = false) {
 
 describe("public Payload JWT compatibility", () => {
   it("rejects a correctly signed legacy token before reading an identity", async () => {
-    const fixture = authenticationFixture();
+    const fixture = await authenticationFixture();
     await expect(fixture.authenticate(previousFormatToken())).resolves.toEqual({
       user: null,
     });
@@ -93,7 +115,7 @@ describe("public Payload JWT compatibility", () => {
   });
 
   it("rejects an unsupported protected authentication version", async () => {
-    const fixture = authenticationFixture();
+    const fixture = await authenticationFixture();
     await expect(
       fixture.authenticate(previousFormatToken(JWT_AUTH_VERSION + 1)),
     ).resolves.toEqual({ user: null });
@@ -101,7 +123,7 @@ describe("public Payload JWT compatibility", () => {
   });
 
   it("authenticates the public SDK token when a local strategy is enabled", async () => {
-    const fixture = authenticationFixture();
+    const fixture = await authenticationFixture();
 
     const { token } = await jwtSign({
       fieldsToSign: userFields,
@@ -131,7 +153,7 @@ describe("public Payload JWT compatibility", () => {
   });
 
   it("keeps even a current JWT from bypassing Core's disabled local strategy", async () => {
-    const fixture = authenticationFixture(true);
+    const fixture = await authenticationFixture(true);
 
     const { token } = await jwtSign({
       fieldsToSign: userFields,

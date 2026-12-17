@@ -2,7 +2,13 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+
+import audit from "../../../docs/ai/skill-source-audit.json" with { type: "json" };
+import manifest from "../../../docs/ai/skills/reui/references/upstream-manifest.json" with { type: "json" };
+import lock from "../../../skills-lock.json" with { type: "json" };
+import overlays from "../../../scripts/refresh-overlays/ecosystem-core-overlays.json" with { type: "json" };
+import guidance from "../../../scripts/refresh-overlays/ecosystem-core-guidance.json" with { type: "json" };
 
 const repoRoot = process.cwd();
 
@@ -982,19 +988,7 @@ function filesUnder(relativeRoot: string, directory = ""): string[] {
     .sort();
 }
 
-function readLock() {
-  return JSON.parse(readRepoFile("skills-lock.json")) as {
-    skills: Record<
-      string,
-      {
-        source?: string;
-        sourceType?: string;
-        skillPath?: string;
-        computedHash?: string;
-      }
-    >;
-  };
-}
+const lockEntries = new Map(Object.entries(lock.skills));
 
 // Pinned p3-stack pack (uzairansaruzi/p3-stack); tdd and teach are renamed
 // because Core already owns different skills with those names.
@@ -1119,7 +1113,7 @@ const expectedNames = [
 
 describe("reviewed installed skill inventory", () => {
   it("accounts for every installed skill without adding unrelated pack skills", () => {
-    const { skills } = readLock();
+    const { skills } = lock;
 
     for (const runtimeRoot of runtimeRoots) {
       expect(installedSkills(runtimeRoot), runtimeRoot).toEqual(expectedNames);
@@ -1186,14 +1180,7 @@ describe("reviewed installed skill inventory", () => {
   });
 
   it("keeps retired skills out of every source, mirror, lock and audit", () => {
-    const { skills } = readLock();
-
-    const audit = JSON.parse(
-      readFileSync(
-        path.join(repoRoot, "docs/ai/skill-source-audit.json"),
-        "utf-8",
-      ),
-    ) as { skills: { name: string }[] };
+    const { skills } = lock;
 
     const audited = new Set(audit.skills.map((skill) => skill.name));
 
@@ -1210,12 +1197,11 @@ describe("reviewed installed skill inventory", () => {
   it.each(reviewedEcosystemSkills)(
     "keeps the reviewed source, provenance, license, and Core adapter for $name",
     (skill) => {
-      const { skills } = readLock();
       const root = `.agents/skills/${skill.name}`;
       const provenance = readRepoFile(`${root}/references/upstream.md`);
       const entrypoint = readRepoFile(`${root}/SKILL.md`);
 
-      expect(skills[skill.name]).toMatchObject({
+      expect(lockEntries.get(skill.name)).toMatchObject({
         source: skill.source,
         sourceType: "github",
         skillPath: skill.skillPath,
@@ -1235,14 +1221,6 @@ describe("reviewed installed skill inventory", () => {
   );
 
   it("keeps all reviewed ecosystem adapters configured for reinstall recovery", () => {
-    const overlays = JSON.parse(
-      readRepoFile("scripts/refresh-overlays/ecosystem-core-overlays.json"),
-    ) as { skills: { name: string; overlay: string }[] };
-
-    const guidance = JSON.parse(
-      readRepoFile("scripts/refresh-overlays/ecosystem-core-guidance.json"),
-    ) as { replacements: { path: string }[] };
-
     expect(overlays.skills.map((skill) => skill.name).sort()).toEqual(
       reviewedEcosystemSkills.map((skill) => skill.name).sort(),
     );
@@ -1334,7 +1312,9 @@ describe("reviewed installed skill inventory", () => {
         for (const match of readRepoFile(`${root}/${file}`).matchAll(
           /\]\(([^)]+)\)/g,
         )) {
-          const target = match[1]!.split("#")[0]!;
+          const link = match[1];
+          assert.isDefined(link);
+          const [target] = link.split("#");
 
           if (!target || target.includes(":") || !target.endsWith(".md")) {
             continue;
@@ -1360,19 +1340,6 @@ describe("reviewed installed skill inventory", () => {
   });
 
   it("records every installed skill and its final payload in the source audit", () => {
-    const audit = JSON.parse(
-      readRepoFile("docs/ai/skill-source-audit.json"),
-    ) as {
-      schemaVersion: number;
-      baselineCommit: string;
-      skills: {
-        name: string;
-        status: string;
-        entrypointHash?: string;
-        treeHash: string;
-      }[];
-    };
-
     expect(audit.schemaVersion).toBe(1);
     expect(audit.baselineCommit).toBe(
       "c4d36cb029121641b8882237632d0d6da434049e",
@@ -1414,19 +1381,13 @@ describe("reviewed installed skill inventory", () => {
   // (its hashMeaning: "Existing Skills CLI/tracked import hash"), so the two
   // move together, and a skill with no lock entry records none.
   it("keeps every audit lockHash equal to the skill's lock computedHash", () => {
-    const { skills } = readLock();
-
-    const audit = JSON.parse(
-      readRepoFile("docs/ai/skill-source-audit.json"),
-    ) as {
-      counts: { lockEntries: number };
-      skills: { name: string; lockHash: string | null }[];
-    };
+    const { skills } = lock;
 
     const disagreements = audit.skills
       .filter(
         (skill) =>
-          skill.lockHash !== (skills[skill.name]?.computedHash ?? null),
+          skill.lockHash !==
+          (lockEntries.get(skill.name)?.computedHash ?? null),
       )
       .map((skill) => skill.name);
 
@@ -1441,15 +1402,8 @@ describe("reviewed installed skill inventory", () => {
   });
 
   it("distinguishes reviewed ReUI bundle identity from removed-source availability evidence", () => {
-    const audit = JSON.parse(readRepoFile("docs/ai/skill-source-audit.json"));
-
-    const manifest = JSON.parse(
-      readRepoFile("docs/ai/skills/reui/references/upstream-manifest.json"),
-    );
-
-    const reui = audit.skills.find(
-      (skill: { name: string }) => skill.name === "reui",
-    );
+    const reui = audit.skills.find((skill) => skill.name === "reui");
+    assert.isDefined(reui);
 
     expect(reui.sourceIdentity).toEqual({
       kind: "hosted-bundle",
@@ -1462,39 +1416,37 @@ describe("reviewed installed skill inventory", () => {
     expect(reui.rawSkillHash).not.toBe(reui.entrypointHash);
 
     const evidence = reui.reviewEvidence.find(
-      (entry: { kind: string }) => entry.kind === "reviewed-hosted-bundle",
+      (entry) => entry.kind === "reviewed-hosted-bundle",
     );
 
-    expect(evidence.sourceIdentity).toEqual(reui.sourceIdentity);
+    expect(evidence).toHaveProperty("sourceIdentity", reui.sourceIdentity);
 
-    for (const [file, metadata] of Object.entries(manifest.files) as [
-      string,
-      { sha256: string },
-    ][]) {
-      expect(evidence.sourceFileHashes[file]).toBe(metadata.sha256);
+    for (const [file, metadata] of Object.entries(manifest.files)) {
+      expect(evidence).toHaveProperty(
+        ["sourceFileHashes", file],
+        metadata.sha256,
+      );
     }
 
     for (const name of [
       "redesign-existing-projects",
       "resolving-merge-conflicts",
     ]) {
-      const skill = audit.skills.find(
-        (entry: { name: string }) => entry.name === name,
+      const skill = audit.skills.find((entry) => entry.name === name);
+
+      assert.isDefined(skill);
+      expect(skill.status).toBe("retained-snapshot");
+      const entries = [...skill.reviewEvidence];
+
+      expect(entries.map((entry) => entry.kind)).not.toContain(
+        "reviewed-source-import-record",
       );
 
-      expect(skill.status).toBe("retained-snapshot");
-      expect(
-        skill.reviewEvidence.some(
-          (entry: { kind: string }) =>
-            entry.kind === "reviewed-source-import-record",
-        ),
-      ).toBe(false);
-      expect(
-        skill.reviewEvidence.find(
-          (entry: { kind: string }) =>
-            entry.kind === "removed-source-availability-check",
-        ).examinedRef,
-      ).toBe(skill.examinedRef);
+      const availability = entries.find(
+        (entry) => entry.kind === "removed-source-availability-check",
+      );
+
+      expect(availability).toHaveProperty("examinedRef", skill.examinedRef);
 
       const provenance = readRepoFile(
         `docs/ai/skills/${name}/references/upstream.md`,

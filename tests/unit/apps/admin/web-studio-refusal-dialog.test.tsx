@@ -9,7 +9,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  assert,
+  expect,
+  test,
+  vi,
+} from "vitest";
 
 /**
  * A Web Studio REST call the server refuses (an ended session, no usable
@@ -21,19 +29,8 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
  * the server sent it.
  */
 
-const reload = vi.hoisted(() => vi.fn());
-
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-
-    return {
-      ...actual,
-      reloadDocument: reload,
-    };
-  },
-);
+const reload = vi.fn();
+const unexpected: string[] = [];
 
 const SCOPE = {
   userId: "00000000-0000-4000-8000-0000000000c1",
@@ -47,9 +44,15 @@ const MESSAGE =
 
 const underlyingFetch = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : String(input);
+    const url = input instanceof Request ? input.url : input.toString();
 
-    if (url.startsWith("/web-studio/api/") && init?.method === "PATCH") {
+    if (
+      [
+        "/web-studio/api/pages/7",
+        "/web-studio/api/pages/7?autosave=true&depth=0&draft=true",
+      ].includes(url) &&
+      init?.method === "PATCH"
+    ) {
       return Response.json(
         { message: MESSAGE, errors: [{ message: MESSAGE }] },
         {
@@ -59,7 +62,15 @@ const underlyingFetch = vi.fn(
       );
     }
 
-    return Response.json({ docs: [] });
+    if (
+      url === "/web-studio/api/pages?limit=10" &&
+      (init?.method ?? "GET") === "GET"
+    ) {
+      return Response.json({ docs: [] });
+    }
+
+    unexpected.push(url);
+    throw new Error(url);
   },
 );
 
@@ -71,22 +82,37 @@ beforeAll(async () => {
   // A Web Studio page: the document's scope, which the fetch wrapper reads,
   // is valid inside `/web-studio` only (slice B's segment, at the join).
   window.history.replaceState(null, "", "/web-studio/collections/pages/7");
-  window.fetch = underlyingFetch as typeof fetch;
+  vi.stubGlobal(
+    "location",
+    Object.assign(new URL(window.location.href), { reload }),
+  );
+  window.fetch = underlyingFetch;
   ({ WebStudioDocument } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document"));
 });
 
-afterAll(() => {
-  window.fetch = originalFetch;
+afterEach(() => {
+  cleanup();
+
+  if (unexpected.length > 0) {
+    throw new Error(unexpected.splice(0).join(", "));
+  }
 });
 
-afterEach(cleanup);
+afterAll(() => {
+  window.fetch = originalFetch;
+  vi.unstubAllGlobals();
+});
 
 function openDocument() {
   render(
     <WebStudioDocument
       scope={SCOPE}
-      organization={{ name: "Alpha Mission", canSwitch: true }}
+      organization={{
+        name: "Alpha Mission",
+        canSwitch: true,
+        missionControlHref: "/",
+      }}
     >
       <p>Editing a page</p>
     </WebStudioDocument>,
@@ -102,10 +128,12 @@ async function save() {
     });
   });
 
-  return response!;
+  assert.isDefined(response);
+
+  return response;
 }
 
-it("says nothing while calls succeed", async () => {
+test("says nothing while calls succeed", async () => {
   openDocument();
   await act(async () => {
     await window.fetch("/web-studio/api/pages?limit=10");
@@ -113,7 +141,7 @@ it("says nothing while calls succeed", async () => {
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
-it("opens one dialog with a Reload action when a call is refused, and leaves the response to Payload", async () => {
+test("opens one dialog with a Reload action when a call is refused, and leaves the response to Payload", async () => {
   openDocument();
   const response = await save();
 
@@ -131,7 +159,7 @@ it("opens one dialog with a Reload action when a call is refused, and leaves the
   expect(reload).toHaveBeenCalledOnce();
 });
 
-it("opens it only once in a document", async () => {
+test("opens it only once in a document", async () => {
   openDocument();
   await save();
   await waitFor(() =>
@@ -149,7 +177,7 @@ it("opens it only once in a document", async () => {
 // Council round 2, CR5: once the person has closed the dialog, one notice
 // stays, and refused autosaves raise no toast on every pause.
 
-it("keeps one notice with a Reload action once the dialog is closed", () => {
+test("keeps one notice with a Reload action once the dialog is closed", () => {
   openDocument();
   const notice = screen.getByRole("status");
   expect(notice.textContent).toContain(MESSAGE);
@@ -158,7 +186,7 @@ it("keeps one notice with a Reload action once the dialog is closed", () => {
   expect(reload).toHaveBeenCalledOnce();
 });
 
-it("hands Payload a refused autosave without a message, so it raises no toast per pause; an explicit save keeps it", async () => {
+test("hands Payload a refused autosave without a message, so it raises no toast per pause; an explicit save keeps it", async () => {
   openDocument();
   let autosave: Response | undefined;
   await act(async () => {
@@ -167,11 +195,12 @@ it("hands Payload a refused autosave without a message, so it raises no toast pe
       { method: "PATCH", body: "{}" },
     );
   });
-  expect(autosave!.status).toBe(409);
-  expect(autosave!.headers.get("x-asym-web-studio-refusal")).toBe(
+  assert.isDefined(autosave);
+  expect(autosave.status).toBe(409);
+  expect(autosave.headers.get("x-asym-web-studio-refusal")).toBe(
     "scope_mismatch",
   );
-  await expect(autosave!.json()).resolves.toEqual({ errors: [] });
+  await expect(autosave.json()).resolves.toEqual({ errors: [] });
 
   const explicit = await save();
   await expect(explicit.json()).resolves.toMatchObject({ message: MESSAGE });

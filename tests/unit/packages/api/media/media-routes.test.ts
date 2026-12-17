@@ -1,3 +1,5 @@
+import "../../../helpers/isolated-next-config";
+import type { RequestScope } from "@asym/database/request-scope-headers";
 import { randomUUID } from "node:crypto";
 
 import { POST as deleteMediaPost } from "@asym/api/cms/media/delete";
@@ -8,13 +10,33 @@ import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { SessionUnavailableError } from "@asym/auth/provider-answer";
 import { AuthApiError, AuthUnknownError } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import type { AuthContext, AuthenticatedContext } from "@asym/auth/context";
+import type {
+  AuthContext,
+  AuthenticatedContext,
+  AuthContextOptions,
+} from "@asym/auth/context";
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
-  createRequestSessionClient: vi.fn(),
+  createRequestSessionClient: vi.fn<
+    (
+      _request: Request,
+      scope: RequestScope | null,
+    ) => Promise<{
+      auth: { getUser: ReturnType<typeof vi.fn> };
+      rpc: ReturnType<typeof vi.fn>;
+    }>
+  >(),
   issueSignedUpload: vi.fn(),
   finalizeMediaUpload: vi.fn(),
   readMediaVariant: vi.fn(),
@@ -26,35 +48,12 @@ const mocks = vi.hoisted(() => ({
   sessionRpc: vi.fn(),
   requestScopeOf: vi.fn(),
   requireCapability: vi.fn(),
-  getSupabasePublicConfig: vi.fn(),
 }));
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
-
-vi.mock("@asym/database/supabase/server", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/supabase/server")>()),
-  createAnonymousClient: mocks.createAnonymousClient,
-}));
-
-vi.mock("@asym/database/supabase/config", async (importOriginal) => {
-  const original =
-    await importOriginal<typeof import("@asym/database/supabase/config")>();
-
-  mocks.getSupabasePublicConfig.mockImplementation(
-    original.getSupabasePublicConfig,
-  );
-
-  return {
-    ...original,
-    getSupabasePublicConfig: mocks.getSupabasePublicConfig,
-  };
-});
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({
-    logExport: vi.fn(),
-    log: vi.fn(),
-  })),
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Exercise anonymous client initialization failure and RPC construction failure before any public media request can be sent.
+vi.mock("@supabase/supabase-js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@supabase/supabase-js")>()),
+  createClient: mocks.createAnonymousClient,
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
@@ -88,10 +87,6 @@ vi.mock("../../../../../packages/api/src/storage/media-store", () => ({
   finalizeMediaUpload: mocks.finalizeMediaUpload,
   readMediaVariant: mocks.readMediaVariant,
   readPublicMediaVariant: mocks.readPublicMediaVariant,
-}));
-
-vi.mock("../../../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
 }));
 
 const assignmentCapabilities = new Map<string, readonly string[]>();
@@ -255,8 +250,14 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
       null,
     );
 
-    const routeClient =
-      await mocks.createRequestSessionClient.mock.results[0]!.value;
+    const mockResult = mocks.createRequestSessionClient.mock.results[0];
+    assert.isDefined(mockResult);
+
+    if (mockResult.type !== "return") {
+      throw new Error("Expected a request session client");
+    }
+
+    const routeClient = await mockResult.value;
 
     expect(mocks.readMediaVariant).toHaveBeenCalledWith(authA, {
       assetId,
@@ -405,8 +406,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
     );
 
     expect(response.status).toBe(201);
-    const body = await response.json();
-    expect(body).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       assetId,
       stagingPath: `tmp/${tenantA}/${assetId}`,
       token: "signed-tok",
@@ -477,24 +477,28 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
       purgeAfter: null,
     });
 
-    const response = await finalizeMediaPost(
-      new NextRequest("http://localhost:3001/api/cms/media/finalize", {
+    const request = new NextRequest(
+      "http://localhost:3001/api/cms/media/finalize",
+      {
         method: "POST",
         headers: {
           authorization: "Bearer test-jwt-token",
           "content-type": "application/json",
         },
         body: JSON.stringify({ assetId }),
-      }),
+      },
     );
 
+    const response = await finalizeMediaPost(request);
+
+    expect(request.signal).toBeInstanceOf(AbortSignal);
     expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body.asset.id).toBe(assetId);
-    expect(body.asset.status).toBe("ready");
+    const body: unknown = await response.json();
+    expect(body).toHaveProperty("asset.id", assetId);
+    expect(body).toHaveProperty("asset.status", "ready");
     expect(mocks.finalizeMediaUpload).toHaveBeenCalledWith(
       expect.objectContaining({ tenantId: tenantA }),
-      { assetId, lane: "cms", signal: expect.any(AbortSignal) },
+      { assetId, lane: "cms", signal: request.signal },
     );
 
     mocks.finalizeMediaUpload.mockRejectedValueOnce(
@@ -605,9 +609,10 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
     );
 
     expect(cleaning.status).toBe(409);
-    await expect(cleaning.json()).resolves.toMatchObject({
-      error: expect.stringMatching(/cleaned up|try again/i),
-    });
+    await expect(cleaning.json()).resolves.toHaveProperty(
+      "error",
+      expect.stringMatching(/cleaned up|try again/i),
+    );
   });
 
   it("refuses requests carrying no Supabase session with 401 across start, finalize and delete", async () => {
@@ -896,8 +901,10 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
     mocks.createRequestSessionClient.mockRejectedValueOnce(
       new Error("auth service unreachable"),
     );
-    mocks.getSupabasePublicConfig.mockReturnValueOnce({ url: "", key: "" });
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
     const unreachable = await get();
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
     expect(unreachable.status).toBe(503);
     await expect(unreachable.arrayBuffer()).resolves.toHaveProperty(
       "byteLength",
@@ -997,12 +1004,10 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
       expect(response.status).toBe(expected);
 
       if (expected === 503) {
-        expect(
-          response.headers.get("cache-control")?.split(/\s*,\s*/),
-        ).toContain("no-store");
-        await expect(response.json()).resolves.toMatchObject({
-          code: "SESSION_UNAVAILABLE",
-        });
+        const cacheControl = response.headers.get("cache-control");
+        assert.isNotNull(cacheControl);
+        assert.include(cacheControl.split(/\s*,\s*/), "no-store");
+        assert.include(await response.json(), { code: "SESSION_UNAVAILABLE" });
       }
 
       expect(mocks.getAuthContext).not.toHaveBeenCalled();
@@ -1049,21 +1054,25 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
     const lower = fixtureId.toLowerCase();
     mocks.finalizeMediaUpload.mockResolvedValue({ id: lower, status: "ready" });
 
-    const finalized = await finalizeMediaPost(
-      new NextRequest("http://localhost:3001/api/cms/media/finalize", {
+    const request = new NextRequest(
+      "http://localhost:3001/api/cms/media/finalize",
+      {
         method: "POST",
         headers: {
           authorization: "Bearer test-jwt-token",
           "content-type": "application/json",
         },
         body: JSON.stringify({ assetId: fixtureId }),
-      }),
+      },
     );
 
+    const finalized = await finalizeMediaPost(request);
+
+    expect(request.signal).toBeInstanceOf(AbortSignal);
     expect(finalized.status).toBe(200);
     expect(mocks.finalizeMediaUpload).toHaveBeenCalledWith(
       expect.objectContaining({ tenantId: tenantA }),
-      { assetId: lower, lane: "cms", signal: expect.any(AbortSignal) },
+      { assetId: lower, lane: "cms", signal: request.signal },
     );
 
     mocks.sessionRpc.mockResolvedValueOnce({
@@ -1142,7 +1151,7 @@ function makeMemberAuth(
       staffRole: null,
       isTenantAdmin: false,
     },
-  } as unknown as AuthenticatedContext;
+  };
 }
 
 describe("WP7 2a: /api/media/[assetId] serves a ministry image to whoever may read the update that uses it", () => {
@@ -1160,9 +1169,9 @@ describe("WP7 2a: /api/media/[assetId] serves a ministry image to whoever may re
       error: null,
     });
     mocks.createRequestSessionClient.mockImplementation(
-      async (_request: Request, scope: unknown) => ({
+      async (_request: Request, scope: RequestScope | null) => ({
         auth: { getUser: mocks.sessionGetUser },
-        rpc: scope ? scopedRpc : mocks.sessionRpc,
+        rpc: scope === null ? mocks.sessionRpc : scopedRpc,
       }),
     );
     mocks.sessionRpc.mockImplementation(async (name: string) =>
@@ -1202,10 +1211,11 @@ describe("WP7 2a: /api/media/[assetId] serves a ministry image to whoever may re
           : [{ tenant_id: tenantA, reviewer_assignment_id: assignmentA }],
       error: null,
     }));
-    mocks.getAuthContext.mockImplementation(async (_request, options) =>
-      options.proposedAssignmentId === assignmentA
-        ? makeStaffAuth(tenantA, assignmentA)
-        : { isAuthenticated: false, assignmentDenial: "ambiguous" },
+    mocks.getAuthContext.mockImplementation(
+      async (_request: Request, options: AuthContextOptions) =>
+        options.proposedAssignmentId === assignmentA
+          ? makeStaffAuth(tenantA, assignmentA)
+          : { isAuthenticated: false, assignmentDenial: "ambiguous" },
     );
     scopedRpc.mockResolvedValue({ data: true, error: null });
 
@@ -1243,7 +1253,10 @@ describe("WP7 2a: /api/media/[assetId] serves a ministry image to whoever may re
       assetId,
       variant: null,
       ifNoneMatch: null,
-      sessionClient: expect.anything(),
+      sessionClient: {
+        auth: { getUser: mocks.sessionGetUser },
+        rpc: scopedRpc,
+      },
     });
     expect(response.headers.get("cache-control")).toBe("private, no-cache");
     expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
@@ -1333,27 +1346,30 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
     return { start: start.POST, finalize: finalize.POST };
   };
 
+  const uploadRequest = (which: "start" | "finalize", body: unknown) =>
+    new NextRequest(`http://localhost:3002/api/updates/media/${which}`, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer test-jwt-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+
   const post = async (
     which: "start" | "finalize",
     body: unknown,
   ): Promise<Response> =>
-    await (
-      await routes()
-    )[which](
-      new NextRequest(`http://localhost:3002/api/updates/media/${which}`, {
-        method: "POST",
-        headers: {
-          authorization: "Bearer test-jwt-token",
-          "content-type": "application/json",
-        },
-        body: JSON.stringify(body),
-      }),
+    await (await routes())[which](uploadRequest(which, body));
+
+  const start = (body?: unknown) =>
+    post(
+      "start",
+      body === undefined ? { byteSize: 4096, mimeType: "image/png" } : body,
     );
 
-  const start = (body: unknown = { byteSize: 4096, mimeType: "image/png" }) =>
-    post("start", body);
-
-  const finalize = (body: unknown = { assetId }) => post("finalize", body);
+  const finalize = (body?: unknown) =>
+    post("finalize", body === undefined ? { assetId } : body);
 
   it("start asks start_own_media_upload with the request's organization and nothing else, then signs the upload", async () => {
     mocks.sessionRpc.mockResolvedValue({
@@ -1425,7 +1441,7 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
       expect(response.status).toBe(status);
 
       if (code) {
-        expect((await response.json()).code).toBe(code);
+        assert.propertyVal(await response.json(), "code", code);
       }
     }
 
@@ -1455,14 +1471,19 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
       id: assetId,
       status: "ready",
     });
-    const response = await finalize();
+    const request = uploadRequest("finalize", { assetId });
+    const response = await (await routes()).finalize(request);
+    expect(request.signal).toBeInstanceOf(AbortSignal);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ assetId });
     expect(mocks.finalizeMediaUpload).toHaveBeenCalledWith(missionary, {
       assetId,
       lane: "ministry",
-      sessionClient: expect.objectContaining({ rpc: expect.any(Function) }),
-      signal: expect.any(AbortSignal),
+      sessionClient: {
+        auth: { getUser: mocks.sessionGetUser },
+        rpc: mocks.sessionRpc,
+      },
+      signal: request.signal,
     });
   });
 
@@ -1665,15 +1686,18 @@ describe("AL-2680 WP7 4f part 1: /api/media/[assetId] on an organization's name 
     expect(errored.status).toBe(503);
     await expectRefusal(errored, "no-store");
 
-    mocks.createAnonymousClient.mockReturnValueOnce(null);
+    const configuredUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+
     const noClient = await get(orgRequest());
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", configuredUrl);
     expect(noClient.status).toBe(503);
     await expectRefusal(noClient, "no-store");
 
     vi.useFakeTimers();
 
     try {
-      mocks.anonymousAbort.mockReturnValueOnce(new Promise(() => undefined));
+      mocks.anonymousAbort.mockReturnValueOnce(new Promise(() => {}));
       const pending = get(orgRequest());
       await vi.advanceTimersByTimeAsync(30_000);
       const late = await pending;
@@ -1807,8 +1831,8 @@ describe.each([
       vi.stubEnv("FRONT_ADMIN_ORIGIN", "https://a.example.test");
       vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "https://m.example.test");
 
-      const { pathToRegexp } =
-        await import("next/dist/compiled/path-to-regexp");
+      const { getPathMatch } =
+        await import("next/dist/shared/lib/router/utils/path-match");
 
       const config = (await import("../../../../../apps/donor/next.config"))
         .default;
@@ -1833,7 +1857,7 @@ describe.each([
         },
         address: URL,
       ) =>
-        pathToRegexp(rule.source).test(address.pathname) &&
+        getPathMatch(rule.source)(address.pathname) !== false &&
         (rule.has ?? []).every(
           (condition) =>
             condition.type !== "query" || queryHolds(condition, address),

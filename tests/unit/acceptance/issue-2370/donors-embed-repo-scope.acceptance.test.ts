@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import nodePath from "node:path";
 
 import { afterAll, describe, expect, it, vi } from "vitest";
 
@@ -63,7 +63,7 @@ const READ = [
 ].join("\n");
 
 /** A tree shaped like base: only the two allow-listed tests carry it. */
-const BASE: Record<string, string> = {
+const BASE = {
   [T2269]: READ,
   [T2678]: READ,
   "README.md": "fixture\n",
@@ -90,8 +90,8 @@ afterAll(() => {
 
 function write(root: string, files: Record<string, string>) {
   for (const [f, body] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, f)), { recursive: true });
-    writeFileSync(join(root, f), body);
+    mkdirSync(nodePath.dirname(nodePath.join(root, f)), { recursive: true });
+    writeFileSync(nodePath.join(root, f), body);
   }
 }
 
@@ -101,7 +101,7 @@ function tree(
   files: Record<string, string>,
   untracked: Record<string, string> = {},
 ) {
-  const root = mkdtempSync(join(tmpdir(), "acc2370-"));
+  const root = mkdtempSync(nodePath.join(tmpdir(), "acc2370-"));
   roots.push(root);
   write(root, files);
 
@@ -193,7 +193,7 @@ describe.each(["git", "no-index"] as const)(
       });
     });
 
-    it.each([T2269, T2678])(
+    it.each([T2269, T2678] as const)(
       "C5: the same embed added at allow-listed %s passes",
       (path) =>
         expect(
@@ -293,7 +293,7 @@ describe("#2370 scan scope and failure handling", () => {
 
   it("C7: an embed in an untracked nested Git work tree fails the check (git mode)", () => {
     const root = tree("git", BASE, { "vendor/nested/lib.ts": EMBED });
-    git(join(root, "vendor/nested"), "init", "-q");
+    git(nodePath.join(root, "vendor/nested"), "init", "-q");
     expect({
       untrackedOnlyGrep: spawnSync(
         "git",
@@ -359,8 +359,10 @@ describe("#2370 scan scope and failure handling", () => {
 
   it("C8: a scan root that does not exist throws instead of passing", () =>
     expect(() =>
-      checkDonorsEmbed(join(tmpdir(), `acc2370-missing-${randomUUID()}`)),
-    ).toThrow());
+      checkDonorsEmbed(
+        nodePath.join(tmpdir(), `acc2370-missing-${randomUUID()}`),
+      ),
+    ).toThrow(/scan root does not exist/));
 
   // chmod 000 blocks reads only on POSIX and only for a non-root user.
   it
@@ -369,7 +371,7 @@ describe("#2370 scan scope and failure handling", () => {
     "C8: a file git cannot read makes the %s-mode scan throw instead of passing",
     (mode) => {
       const root = tree(mode, { ...BASE, "docs/notes.md": EMBED });
-      const unreadable = join(root, "docs/notes.md");
+      const unreadable = nodePath.join(root, "docs/notes.md");
       chmodSync(unreadable, 0);
 
       try {
@@ -383,7 +385,7 @@ describe("#2370 scan scope and failure handling", () => {
   it("C8: equal file sets give the same hits in both scan modes", () => {
     const root = tree("git", BASE);
     // Keep ambient global excludes and Git templates out of this parity fixture.
-    const excludes = join(root, ".git/info/exclude");
+    const excludes = nodePath.join(root, ".git/info/exclude");
     write(root, { ".git/info/exclude": "" });
     git(root, "config", "--local", "core.excludesFile", excludes);
     expect(checkDonorsEmbed(root, "no-index")).toEqual(

@@ -1,9 +1,10 @@
-import { expect, it } from "vitest";
+import { isNumeric } from "../../../../../packages/auth/guards";
+import { expect, test } from "vitest";
 
 import { fixture } from "./fixtures";
 import { resolveProjection } from "../../../../../packages/api/src/projection/index";
 
-it("drops refused split lines before enumeration, pagination and totals (synthetic reference consumer)", () => {
+test("drops refused split lines before enumeration, pagination and totals (synthetic reference consumer)", () => {
   const x = fixture();
 
   const lines = [
@@ -30,9 +31,19 @@ it("drops refused split lines before enumeration, pagination and totals (synthet
     return result.kind === "allowed" ? [result.projection] : [];
   });
 
+  let total = 0;
+
+  for (const row of admitted) {
+    if (!isNumeric(row.amount)) {
+      throw new TypeError("Expected a numeric admitted amount");
+    }
+
+    total += row.amount;
+  }
+
   expect({
     count: admitted.length,
-    total: admitted.reduce((sum, row) => sum + (row.amount as number), 0),
+    total,
     secondPage: admitted.slice(1, 2),
     serialized: JSON.stringify(admitted),
   }).toEqual({

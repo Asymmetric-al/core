@@ -5,7 +5,7 @@ import { loadGiftHolds } from "../../../../../packages/api/src/shared/line-based
 
 import type { Database } from "@asym/database/types";
 
-function holdsClient(rows: Record<string, unknown>[]) {
+function holdsClient(rows: ReturnType<typeof hold>[]) {
   return createClient<Database>("http://127.0.0.1:54321", "test-anon-key", {
     auth: { autoRefreshToken: false, persistSession: false },
     global: {

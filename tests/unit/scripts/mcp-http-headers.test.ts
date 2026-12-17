@@ -5,7 +5,15 @@ import {
   mcpToolHeaders,
 } from "../../../scripts/lib/mcp-http-headers.mjs";
 
-const tool = (properties: object) => ({
+type Property =
+  | {
+      type: string;
+      "x-mcp-header"?: string;
+      properties?: Record<string, Property>;
+    }
+  | { $ref: string };
+
+const tool = (properties: Record<string, Property>) => ({
   name: "read",
   inputSchema: { type: "object", properties },
 });

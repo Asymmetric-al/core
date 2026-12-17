@@ -45,10 +45,15 @@ const MEMBER_ROWS_HOLD_EXACTLY: Record<
 };
 
 const memberRows = () =>
-  Object.entries(MEMBER_ROWS_HOLD_EXACTLY) as [
-    keyof typeof MEMBER_ROWS_HOLD_EXACTLY,
-    string[],
-  ][];
+  Object.entries(MEMBER_ROWS_HOLD_EXACTLY).map(
+    ([role, capabilities]): [Exclude<MembershipRole, "staff">, string[]] => {
+      if (role !== "donor" && role !== "missionary") {
+        throw new Error(`Unexpected member role ${role}`);
+      }
+
+      return [role, capabilities];
+    },
+  );
 
 const memberRoles = () => memberRows().map(([role]) => role);
 

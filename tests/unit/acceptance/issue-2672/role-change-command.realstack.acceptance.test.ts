@@ -49,16 +49,25 @@
  * the CI `migrate` job, where it fails. Every check runs in its own
  * transaction, rolled back.
  */
+import { isObject } from "../../helpers/workflow-values";
+import {
+  readColumn,
+  readOptionalColumn,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -67,7 +76,7 @@ const SUITE_TITLE =
   "WP0 role-change command (A01) (D-18: AL-2676: human commands require x-asym-tenant)";
 
 describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const tenantA = randomUUID();
   const tenantB = randomUUID();
 
@@ -115,7 +124,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       );
 
       for (const [key, [tenant, role, staffRow]] of Object.entries(roles)) {
-        const id = people[key as Person];
+        const id = readText(readColumn(people, key));
         // The sign-up trigger gives the login a donor membership in the demo
         // tenant; each person here holds a donor row in `tenant` instead.
         await db.query("insert into auth.users (id, email) values ($1, $2)", [
@@ -157,14 +166,14 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   async function rowOf(
     person: Person,
     role: "donor" | "staff",
-    tenant = tenantA,
+    tenant: string = tenantA,
   ) {
     const r = await db.query(
       "select id from authz.memberships where user_id = $1 and tenant_id = $2 and role = $3 order by is_active desc limit 1",
       [people[person], tenant, role],
     );
 
-    return r.rows[0]?.id as string | undefined;
+    return r.rows[0] === undefined ? undefined : readRowId(r.rows[0]);
   }
 
   async function tokenOf(row: string | undefined) {
@@ -177,7 +186,9 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       [row],
     );
 
-    return r.rows[0] ? `'${r.rows[0].at}'::timestamptz` : "null";
+    return r.rows[0] === undefined
+      ? "null"
+      : `'${readText(readColumn(r.rows[0], "at"))}'::timestamptz`;
   }
 
   /**
@@ -223,7 +234,10 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           ),
         ],
       );
+
       const result = await db.query(sql);
+      const value = readOptionalColumn(result.rows[0], "result");
+
       await db.query("reset role");
       await db.query(
         "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
@@ -233,14 +247,21 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       return {
         code: null,
         message: null,
-        result: result.rows[0]?.result as Record<string, unknown> | undefined,
+        result: value,
       };
     } catch (error) {
       await db.query("rollback to savepoint call");
 
+      const code = isObject(error) && "code" in error ? error.code : undefined;
+
+      const message =
+        isObject(error) && "message" in error ? error.message : undefined;
+
       return {
-        code: (error as { code?: string }).code ?? String(error),
-        message: (error as { message?: string }).message ?? null,
+        code:
+          code === null || code === undefined ? String(error) : readText(code),
+        message:
+          message === null || message === undefined ? null : readText(message),
         result: undefined,
       };
     }
@@ -321,16 +342,18 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       [people[person], tenant],
     );
 
-    return r.rows.map((x) => x.r as string);
+    return readRows(r.rows).map((x) => readText(x.r));
   }
 
   async function membershipsIn(person: Person, tenant: string) {
-    return (
-      await db.query(
-        "select * from authz.memberships where user_id = $1 and tenant_id = $2 order by id",
-        [people[person], tenant],
-      )
-    ).rows;
+    return readRows(
+      (
+        await db.query(
+          "select * from authz.memberships where user_id = $1 and tenant_id = $2 order by id",
+          [people[person], tenant],
+        )
+      ).rows,
+    );
   }
 
   async function profileRoleOf(person: Person) {
@@ -338,7 +361,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       people[person],
     ]);
 
-    return r.rows[0]?.role as string | undefined;
+    return readOptionalColumn(r.rows[0], "role");
   }
 
   async function roleChangeAudits(person: Person) {
@@ -350,7 +373,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       [people[person]],
     );
 
-    return r.rows as Record<string, unknown>[];
+    return readRows(r.rows);
   }
 
   it("refuses a staff caller and changes no role", () =>
@@ -795,10 +818,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         [signature],
       );
 
-      const row = r.rows[0] as {
-        proconfig: string[] | null;
-        grantees: string[];
-      };
+      const row = readRow(r.rows[0]);
 
       expect([signature, row.grantees]).toEqual([signature, ["authenticated"]]);
       expect(row.proconfig).toContain('search_path=""');

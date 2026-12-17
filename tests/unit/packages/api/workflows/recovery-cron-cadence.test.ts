@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 import { mailSchedule } from "../../../../../packages/api/src/workflows/functions/mail-schedule";
@@ -24,7 +24,10 @@ function getSingleCronTrigger(
 
   expect(crons).toHaveLength(1);
 
-  return crons[0]!.cron;
+  const cron1 = crons[0];
+  assert.isDefined(cron1);
+
+  return cron1.cron;
 }
 
 function runsPer31Days(cron: string): number {
@@ -32,7 +35,7 @@ function runsPer31Days(cron: string): number {
 
   if (everyNMinutes) {
     const minutes = Number(everyNMinutes[1]);
-    expect(minutes).toBeGreaterThan(0);
+    assert.isAbove(minutes, 0);
 
     return Math.floor(MINUTES_IN_31_DAYS / minutes);
   }
@@ -94,11 +97,13 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
   });
 
   it("keeps the 31-day total including receipt-file scheduling and daily media purge at 7,471 executions, below the free-plan cap", () => {
-    const totalExecutions = scans.reduce((sum, scan) => {
+    let totalExecutions = 0;
+
+    for (const scan of scans) {
       const cron = getSingleCronTrigger(scan.fn.opts.triggers);
 
-      return sum + runsPer31Days(cron) * (scan.stepsPerRun + 1);
-    }, 0);
+      totalExecutions += runsPer31Days(cron) * (scan.stepsPerRun + 1);
+    }
 
     expect(totalExecutions).toBe(7471);
     expect(totalExecutions).toBeLessThanOrEqual(15_000);

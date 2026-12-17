@@ -1,6 +1,7 @@
+import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -23,13 +24,20 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());
@@ -93,14 +101,12 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
     paid_at: created,
   });
 
-  const plan = z
-    .object({
-      ticket: z.guid(),
-      account: z.string(),
-      created_gte: z.number(),
-      expires_at: z.string().refine((v) => Number.isFinite(Date.parse(v))),
-    })
-    .passthrough();
+  const plan = z.looseObject({
+    ticket: z.guid(),
+    account: z.string(),
+    created_gte: z.number(),
+    expires_at: z.string().refine((v) => Number.isFinite(Date.parse(v))),
+  });
 
   const readPlan = async (side: Side) => plan.parse(await tail(side));
 
@@ -153,7 +159,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
           A,
           reply(target, [payment(paymentIntent(), page.created_gte - 100)]),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow("22023 comparison_target_changed");
       await expect(
         tail(A, reply(target, [payment(pi, page.created_gte - 3600)])),
       ).resolves.toMatchObject({ outcome: "recorded" });
@@ -199,19 +205,21 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
 
           await enterAs(db, "tenant_guard", side.tenant);
 
-          const caseId = (
-            await db.query(
-              "insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id,donation_id,legal_entity_id) values($1,$2,$3,$4,$5,$6) returning id",
-              [
-                side.tenant,
-                donation ? "operation_contradiction" : "unmatched_payment",
-                event.id,
-                reference,
-                donation,
-                donation ? side.entity : null,
-              ],
-            )
-          ).rows[0].id;
+          const caseId = readRow(
+            (
+              await db.query(
+                "insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id,donation_id,legal_entity_id) values($1,$2,$3,$4,$5,$6) returning id",
+                [
+                  side.tenant,
+                  donation ? "operation_contradiction" : "unmatched_payment",
+                  event.id,
+                  reference,
+                  donation,
+                  donation ? side.entity : null,
+                ],
+              )
+            ).rows[0],
+          ).id;
 
           await role(db, null);
 
@@ -234,19 +242,27 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
           payment_intent: pi,
         });
 
-        if (!attached) {
-          await expect(
-            tail(A, reply(target, [payment(pi, first.created_gte - 3600)])),
-          ).resolves.toMatchObject({ outcome: "recorded" });
-          expect(
-            (
+        const recorded = attached
+          ? undefined
+          : await tail(
+              A,
+              reply(target, [payment(pi, first.created_gte - 3600)]),
+            );
+
+        expect(attached ? recorded : readRow(recorded).outcome).toBe(
+          attached ? undefined : "recorded",
+        );
+
+        const unresolved = attached
+          ? undefined
+          : (
               await db.query(
                 "select id from public.payment_event_cases where tenant_id=$1 and payment_object_id=$2 and resolved_at is null",
                 [A.tenant, pi],
               )
-            ).rows,
-          ).toEqual([{ id: caseId }]);
-        }
+            ).rows;
+
+        expect(unresolved).toEqual(attached ? undefined : [{ id: caseId }]);
 
         await end(A, "31 days");
         await expect(tail(A)).resolves.toMatchObject({ outcome: "expired" });
@@ -317,7 +333,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         [A.tenant],
       );
 
-      expect(tasks.rows.map((r) => r.record_id)).toEqual(
+      expect(tasks.rows.map((r) => readRow(r).record_id)).toEqual(
         [one.intake.donationId, two.intake.donationId].sort(),
       );
       await pay(db, one.intake, one.pi);
@@ -336,7 +352,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       const foreign = await moneyRows(db, B.tenant);
       await expect(
         tail(A, { ...reply(a, []), account: B.account }),
-      ).rejects.toThrow();
+      ).rejects.toThrow("22023 comparison_account_changed");
       await expect(tail(A, reply(b, []))).resolves.toMatchObject({
         outcome: "stale",
       });
@@ -369,12 +385,14 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         [A.tenant, A.entity, A.account],
       );
 
-      const anchor = (
-        await db.query(
-          "select id from public.payment_provider_accounts where tenant_id=$1",
-          [A.tenant],
-        )
-      ).rows[0].id;
+      const anchor = readRowId(
+        (
+          await db.query(
+            "select id from public.payment_provider_accounts where tenant_id=$1",
+            [A.tenant],
+          )
+        ).rows[0],
+      );
 
       const snapshot = {
         id: A.account,
@@ -420,20 +438,25 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
 
-        const anchor = (
-          await db.query(
-            "select id from public.payment_provider_accounts where tenant_id=$1",
-            [A.tenant],
-          )
-        ).rows[0].id;
+        const anchor = readRowId(
+          (
+            await db.query(
+              "select id from public.payment_provider_accounts where tenant_id=$1",
+              [A.tenant],
+            )
+          ).rows[0],
+        );
 
-        const reconcile = (reading: Record<string, unknown>) =>
+        const reconcile = (reading: JsonObject) =>
           rpc("select public.reconcile_payment_account($1,$2) r", [
             anchor,
             JSON.stringify({ id: A.account, livemode: false, ...reading }),
           ]);
 
-        const drift = await reconcile({ card_payments_status: "inactive" });
+        const drift = readRow(
+          await reconcile({ card_payments_status: "inactive" }),
+        );
+
         expect(drift).toMatchObject({ outcome: "drift_flagged" });
         await expect(reconcile(loss)).resolves.toMatchObject({
           outcome: "already_flagged",
@@ -459,12 +482,14 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
 
-      const anchor = (
-        await db.query(
-          "select id from public.payment_provider_accounts where tenant_id=$1",
-          [A.tenant],
-        )
-      ).rows[0].id;
+      const anchor = readRowId(
+        (
+          await db.query(
+            "select id from public.payment_provider_accounts where tenant_id=$1",
+            [A.tenant],
+          )
+        ).rows[0],
+      );
 
       await end(A, "1 hour");
       const snapshot = { id: A.account, livemode: false, access_lost: true };
@@ -520,12 +545,14 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
 
-      const activeAnchor = (
-        await db.query(
-          "update public.payment_provider_accounts set reconciled_at=clock_timestamp() where tenant_id=$1 returning id",
-          [A.tenant],
-        )
-      ).rows[0].id as string;
+      const activeAnchor = readRowId(
+        (
+          await db.query(
+            "update public.payment_provider_accounts set reconciled_at=clock_timestamp() where tenant_id=$1 returning id",
+            [A.tenant],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         "update public.payment_provider_accounts set reconciled_at=clock_timestamp()+interval '1 day' where id<>$1",
@@ -563,19 +590,23 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       const { A: ended } = await seedTwoTenants(db);
       await end(ended, "1 day");
 
-      const activeA = (
-        await db.query(
-          "update public.payment_provider_accounts set reconciled_at=clock_timestamp() where tenant_id=$1 returning id",
-          [A.tenant],
-        )
-      ).rows[0].id as string;
+      const activeA = readRowId(
+        (
+          await db.query(
+            "update public.payment_provider_accounts set reconciled_at=clock_timestamp() where tenant_id=$1 returning id",
+            [A.tenant],
+          )
+        ).rows[0],
+      );
 
-      const activeB = (
-        await db.query(
-          "update public.payment_provider_accounts set reconciled_at=clock_timestamp() where tenant_id=$1 returning id",
-          [B.tenant],
-        )
-      ).rows[0].id as string;
+      const activeB = readRowId(
+        (
+          await db.query(
+            "update public.payment_provider_accounts set reconciled_at=clock_timestamp() where tenant_id=$1 returning id",
+            [B.tenant],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         "update public.payment_provider_accounts set reconciled_at=clock_timestamp()+interval '1 day' where id<>all($1::uuid[])",
@@ -586,11 +617,15 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         [ended.binding],
       );
 
-      const orderOf = () =>
-        rpc(
-          "select jsonb_agg(jsonb_build_object('kind',w.kind,'id',w.id) order by w.ord) r from public.money_due_work(25) with ordinality as w(kind,id,tenant_id,detail,ord) where w.id=any($1::uuid[])",
-          [[activeA, activeB, ended.binding]],
-        ) as Promise<{ kind: string; id: string }[]>;
+      const orderOf = async () =>
+        z
+          .array(z.looseObject({ kind: z.string(), id: z.string() }))
+          .parse(
+            await rpc(
+              "select jsonb_agg(jsonb_build_object('kind',w.kind,'id',w.id) order by w.ord) r from public.money_due_work(25) with ordinality as w(kind,id,tenant_id,detail,ord) where w.id=any($1::uuid[])",
+              [[activeA, activeB, ended.binding]],
+            ),
+          );
 
       const withNullCursor = await orderOf();
       expect(withNullCursor).toHaveLength(3);
@@ -683,12 +718,14 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       const { A } = await seedTwoTenants(db);
       await end(A, "1 day");
 
-      const discTask = (
-        await db.query(
-          "insert into public.mission_control_tasks(tenant_id,title,description,status,urgency,source_module,issue_type,created_by_kind) values($1,'Account disconnected','Disconnected','open','high','payments','payment_account_disconnected','system') returning id",
-          [A.tenant],
-        )
-      ).rows[0].id as string;
+      const discTask = readRowId(
+        (
+          await db.query(
+            "insert into public.mission_control_tasks(tenant_id,title,description,status,urgency,source_module,issue_type,created_by_kind) values($1,'Account disconnected','Disconnected','open','high','payments','payment_account_disconnected','system') returning id",
+            [A.tenant],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         "insert into public.mission_control_task_links(tenant_id,task_id,record_type,record_id,relationship,metadata) values($1,$2,'payment_account_binding',$3,'disconnected_binding','{}'::jsonb)",
@@ -721,12 +758,14 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         [A.binding],
       );
 
-      const newer = (
-        await db.query(
-          "insert into public.payment_account_bindings(tenant_id,legal_entity_id,version,status,provider_account_ref,livemode,created_at,disconnected_at) values($1,$2,2,'disconnected',$3,false,clock_timestamp()-interval '2 days',clock_timestamp()-interval '1 day') returning id",
-          [A.tenant, A.entity, A.account],
-        )
-      ).rows[0].id as string;
+      const newer = readRowId(
+        (
+          await db.query(
+            "insert into public.payment_account_bindings(tenant_id,legal_entity_id,version,status,provider_account_ref,livemode,created_at,disconnected_at) values($1,$2,2,'disconnected',$3,false,clock_timestamp()-interval '2 days',clock_timestamp()-interval '1 day') returning id",
+            [A.tenant, A.entity, A.account],
+          )
+        ).rows[0],
+      );
 
       await expect(tail(A)).resolves.toMatchObject({ outcome: "access_lost" });
       const newerSide = { ...A, binding: newer };
@@ -814,12 +853,14 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       });
       await expect(due(A)).resolves.toBe(false);
 
-      const handedOff = (
-        await db.query(
-          "select l.metadata->>'payment_intent' pi from public.mission_control_task_links l where l.tenant_id=$1 and l.relationship='ended_payment_unresolved' order by 1",
-          [A.tenant],
-        )
-      ).rows.map((r) => r.pi as string);
+      const handedOff = readRows(
+        (
+          await db.query(
+            "select l.metadata->>'payment_intent' pi from public.mission_control_task_links l where l.tenant_id=$1 and l.relationship='ended_payment_unresolved' order by 1",
+            [A.tenant],
+          )
+        ).rows,
+      ).map((r) => readText(r.pi));
 
       expect(handedOff).toHaveLength(27);
       expect(new Set(handedOff).size).toBe(27);
@@ -833,7 +874,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       const intake = await giftIntake(db, A, { lines: [{ amount: 1200 }] });
       const enqueued = await enqueue(db, A, intake.donationId);
       expect(enqueued.ok, enqueued.message).toBe(true);
-      const opId = enqueued.rows[0]!.id as string;
+      const opId = readRowId(enqueued.rows[0]);
       await replica(
         db,
         "update public.donation_saga_outbox set max_attempts=1 where id=$1 returning id",
@@ -844,15 +885,17 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       await expireLease(db, opId);
       const parked = await tryClaim(db, opId);
       expect(parked.ok, parked.message).toBe(true);
-      expect(parked.rows[0]!.r).toMatchObject({ outcome: "parked" });
-      const caseId = (parked.rows[0]!.r as { case_id: string }).case_id;
+      expect(readRow(parked.rows[0]).r).toMatchObject({ outcome: "parked" });
+      const caseId = readText(readCommand(parked.rows[0]).case_id);
 
-      const metadata = (
-        await db.query(
-          "select request_params->'metadata' m from public.donation_saga_outbox where id=$1",
-          [opId],
-        )
-      ).rows[0].m;
+      const metadata = readRow(
+        (
+          await db.query(
+            "select request_params->'metadata' m from public.donation_saga_outbox where id=$1",
+            [opId],
+          )
+        ).rows[0],
+      ).m;
 
       const pi = paymentIntent();
 

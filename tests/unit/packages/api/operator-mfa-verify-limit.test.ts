@@ -1,13 +1,24 @@
+import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { verifyPOST } from "../../../../packages/api/src/operator/mfa";
+import type { SignInLimitKey } from "../../../../packages/api/src/identity/sign-in-limits";
 
 const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
   email: "owner@example.test",
 };
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "operator-ledger-fixture");
+});
+
 const h = vi.hoisted(() => ({
   challengeAndVerify: vi.fn(),
-  take: vi.fn(),
+  take: vi.fn<
+    (
+      key: SignInLimitKey,
+    ) => Promise<(SignInLimitKey & { window: string }) | null>
+  >(),
   settle: vi.fn(),
 }));
 
@@ -46,27 +57,6 @@ vi.mock("@asym/database/supabase/server", () => ({
   }),
 }));
 
-vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
-  takeSignInAttempt: h.take,
-  settleSignInAttempt: h.settle,
-}));
-
-vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuanceLease: async () => "00000000-0000-4000-8000-000000000001",
-  releaseLinkIssuanceLease: async () => undefined,
-}));
-
-vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
-  operatorCodesLeft: async () => true,
-  recordRefusedCode: async () => undefined,
-}));
-
-vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
-  visitorForwardingFetch: () => undefined,
-}));
-
-import { verifyPOST } from "../../../../packages/api/src/operator/mfa";
-
 const verify = (factorId = "f-1") =>
   verifyPOST(
     new Request("https://ops.example.test/api/operator/mfa/verify", {
@@ -80,17 +70,108 @@ const verify = (factorId = "f-1") =>
     }),
   );
 
+const transportErrors: unknown[] = [];
+
 beforeEach(() => {
+  const lease = "00000000-0000-4000-8000-000000000001";
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+
+        if (
+          url.origin !== "http://127.0.0.1:54321" ||
+          request.headers.get("authorization") !==
+            "Bearer operator-ledger-fixture"
+        ) {
+          throw new Error("Unexpected operator ledger client");
+        }
+
+        if (
+          request.method === "GET" &&
+          url.pathname === "/rest/v1/audit_logs" &&
+          url.searchParams.get("user_id") === `eq.${OPERATOR.id}` &&
+          url.searchParams.get("action") === "eq.operator_mfa_code_refused" &&
+          url.searchParams.get("tenant_id") === "is.null"
+        ) {
+          return Response.json([]);
+        }
+
+        if (request.method !== "POST") {
+          throw new Error("Unexpected operator ledger read");
+        }
+
+        const args = z.record(z.string(), z.json()).parse(await request.json());
+
+        if (
+          url.pathname === "/rest/v1/audit_logs" &&
+          args.user_id === OPERATOR.id &&
+          args.action === "operator_mfa_code_refused" &&
+          args.tenant_id === null
+        ) {
+          return Response.json(null);
+        }
+
+        if (args.p_account === OPERATOR.email) {
+          if (url.pathname === "/rest/v1/rpc/take_link_issuance_lease") {
+            return Response.json(lease);
+          }
+
+          if (
+            url.pathname === "/rest/v1/rpc/release_link_issuance_lease" &&
+            args.p_token === lease
+          ) {
+            return Response.json(null);
+          }
+        }
+
+        const key = {
+          account: z.string().parse(args.p_account),
+          address: z.string().parse(args.p_address),
+        };
+
+        if (url.pathname === "/rest/v1/rpc/reserve_sign_in_attempt") {
+          const reservation = await h.take(key);
+
+          return Response.json(reservation?.window ?? null);
+        }
+
+        if (url.pathname === "/rest/v1/rpc/settle_sign_in_attempt") {
+          await h.settle({ ...key, window: args.p_window }, args.p_outcome);
+
+          return Response.json(null);
+        }
+
+        throw new Error(`Unexpected operator ledger path: ${url.pathname}`);
+      } catch (error) {
+        transportErrors.push(error);
+        throw error;
+      }
+    },
+  );
+
+  vi.stubEnv("SUPABASE_SECRET_KEY", undefined);
   vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   h.challengeAndVerify.mockReset();
-  h.take
-    .mockReset()
-    .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
+  h.take.mockReset().mockImplementation(async (key: SignInLimitKey) => ({
+    ...key,
+    window: "w-1",
+  }));
   h.settle.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected operator ledger transport",
+    );
+  }
 });
 
 describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt always counts", () => {
@@ -151,7 +232,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt alway
       error: { code: "mfa_verification_failed", status: 422 },
     });
     let spent = 0;
-    h.take.mockImplementation(async (key: object) =>
+    h.take.mockImplementation(async (key: SignInLimitKey) =>
       spent++ < 10 ? { ...key, window: "w-1" } : null,
     );
     const statuses: number[] = [];

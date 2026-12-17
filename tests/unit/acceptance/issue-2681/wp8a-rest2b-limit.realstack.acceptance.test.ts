@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -32,8 +40,9 @@ import {
   twoSessions,
 } from "./wp8a-rest2a-harness";
 import type { Hosts, Side } from "./wp8a-rest2a-harness";
+import { readInteger, readRow, readRowId, readRows } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -49,13 +58,15 @@ const answerOf = (a: Awaited<ReturnType<typeof signedInStep>>) => {
     throw new Error(`refused: ${a.code} ${a.message}`);
   }
 
-  return a.rows[0]!.r as Record<string, unknown> | null;
+  const { r } = readRow(a.rows[0]);
+
+  return r === null ? null : readRow(r);
 };
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 2b item zero 5 and 6: the limit of gift attempts and the config read told its surface (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -73,12 +84,14 @@ describe.skipIf(!ADMIN_URL)(
     async function secondSite(side: Side) {
       await role(db, null);
 
-      const site = (
-        await db.query(
-          "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Second Site') RETURNING id",
-          [side.tenant],
-        )
-      ).rows[0].id as string;
+      const site = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Second Site') RETURNING id",
+            [side.tenant],
+          )
+        ).rows[0],
+      );
 
       const host = `second-${randomUUID().slice(0, 8)}.give.example.test`;
       await db.query(
@@ -120,12 +133,16 @@ describe.skipIf(!ADMIN_URL)(
     const attemptRows = async (tenant: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE tenant_id = $1",
-          [tenant],
-        )
-      ).rows[0].n as number;
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE tenant_id = $1",
+              [tenant],
+            )
+          ).rows[0],
+        ).n,
+      );
     };
 
     async function giver(side: Side): Promise<Actor> {
@@ -289,12 +306,16 @@ describe.skipIf(!ADMIN_URL)(
           await attemptGift(db, { host: hosts.site, address: from, key });
           await role(db, null);
 
-          const raw = (
-            await db.query(
-              "SELECT count(*)::int AS n FROM private.intake_rate_attempts AS a WHERE to_jsonb(a)::text LIKE $1 OR to_jsonb(a)::text LIKE $2",
-              [`%${from}%`, `%${key}%`],
-            )
-          ).rows[0].n;
+          const raw = readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM private.intake_rate_attempts AS a WHERE to_jsonb(a)::text LIKE $1 OR to_jsonb(a)::text LIKE $2",
+                  [`%${from}%`, `%${key}%`],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(raw).toBe(0);
 
@@ -407,19 +428,24 @@ describe.skipIf(!ADMIN_URL)(
           );
           await role(db, "service_role");
 
-          const removed = (
-            await db.query("SELECT public.purge_intake_attempts() AS n")
-          ).rows[0].n as number;
+          const removed = readInteger(
+            readRow(
+              (await db.query("SELECT public.purge_intake_attempts() AS n"))
+                .rows[0],
+            ).n,
+          );
 
           await role(db, null);
           expect(removed).toBeGreaterThanOrEqual(1);
 
-          const left = (
-            await db.query(
-              "SELECT bucket_digest FROM private.intake_rate_attempts WHERE tenant_id = $1",
-              [fx.A.tenant],
-            )
-          ).rows.map((r) => r.bucket_digest);
+          const left = readRows(
+            (
+              await db.query(
+                "SELECT bucket_digest FROM private.intake_rate_attempts WHERE tenant_id = $1",
+                [fx.A.tenant],
+              )
+            ).rows,
+          ).map((r) => r.bucket_digest);
 
           expect(left).not.toContain(stale);
           expect(left).toHaveLength(1);
@@ -459,12 +485,16 @@ describe.skipIf(!ADMIN_URL)(
             purge: "committed",
           });
           expect(
-            (
-              await db.query(
-                "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE bucket_digest = $1",
-                [bucket],
-              )
-            ).rows[0].n,
+            readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE bucket_digest = $1",
+                    [bucket],
+                  )
+                ).rows[0],
+              ).n,
+            ),
           ).toBe(1);
         } finally {
           await s1.query("ROLLBACK").catch(() => undefined);
@@ -493,12 +523,14 @@ describe.skipIf(!ADMIN_URL)(
           await s1.query("BEGIN");
           await s1.query("SET LOCAL ROLE service_role");
 
-          const first = (
-            await s1.query(
-              ATTEMPT_SQL,
-              attemptArgs({ host: hosts.site, address: from }),
-            )
-          ).rows[0].r;
+          const first = readRow(
+            (
+              await s1.query(
+                ATTEMPT_SQL,
+                attemptArgs({ host: hosts.site, address: from }),
+              )
+            ).rows[0],
+          ).r;
 
           await s2.query("BEGIN");
           await s2.query("SET LOCAL ROLE service_role");
@@ -518,7 +550,7 @@ describe.skipIf(!ADMIN_URL)(
             waited: true,
             second: "committed",
           });
-          expect(answer.ok && answer.rows[0]!.r).toMatchObject({
+          expect(answer.ok && readRow(answer.rows[0]).r).toMatchObject({
             admitted: false,
           });
           await expect(attemptRows(fx.A.tenant)).resolves.toBe(30);
@@ -564,7 +596,9 @@ describe.skipIf(!ADMIN_URL)(
             admitted: false,
             bucket: "person",
           });
-          expect((await signedIn(fx.A, actor, keys[0]!, 1))?.admitted).toBe(
+          const [repeatKey] = keys;
+          assert.isDefined(repeatKey);
+          expect((await signedIn(fx.A, actor, repeatKey, 1))?.admitted).toBe(
             true,
           );
         }));
@@ -637,24 +671,28 @@ describe.skipIf(!ADMIN_URL)(
               const pid2 = await pidOf(s2);
               await s1.query("BEGIN");
               await s1.query("SET LOCAL ROLE service_role");
+              const [replayKey] = keys;
+              assert.isDefined(replayKey);
 
-              const first = (
-                await s1.query(SIGNED_IN_SQL.fund, [
-                  fx.B.fund,
-                  "limit",
-                  JSON.stringify(
-                    signedInRequest(
-                      {
-                        host: CORE,
-                        key: keys[0]!,
-                        lines: [{ fund: fx.B.fund, amount: 1000 }],
-                        actor,
-                      },
-                      { address: "192.0.2.240" },
+              const first = readRow(
+                (
+                  await s1.query(SIGNED_IN_SQL.fund, [
+                    fx.B.fund,
+                    "limit",
+                    JSON.stringify(
+                      signedInRequest(
+                        {
+                          host: CORE,
+                          key: replayKey,
+                          lines: [{ fund: fx.B.fund, amount: 1000 }],
+                          actor,
+                        },
+                        { address: "192.0.2.240" },
+                      ),
                     ),
-                  ),
-                ])
-              ).rows[0].r;
+                  ])
+                ).rows[0],
+              ).r;
 
               await s2.query("BEGIN");
               await s2.query("SET LOCAL ROLE service_role");
@@ -683,7 +721,7 @@ describe.skipIf(!ADMIN_URL)(
                 waited: true,
                 second: "committed",
               });
-              expect(answer.ok && answer.rows[0]!.r).toMatchObject({
+              expect(answer.ok && readRow(answer.rows[0]).r).toMatchObject({
                 admitted: false,
                 bucket: "person",
               });
@@ -715,12 +753,16 @@ describe.skipIf(!ADMIN_URL)(
         await attemptGift(db, { host: hosts.site, address: address() });
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE bucket_digest = $1",
-              [other],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE bucket_digest = $1",
+                  [other],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(1);
       }));
 

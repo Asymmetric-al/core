@@ -4,7 +4,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { DOC } from "./guard-harness";
 
@@ -53,16 +53,24 @@ describe("#2180 criterion 8: docs/ops/self-hosted-runners.md", () => {
     for (let n = 1; n <= 11; n++) {
       const row = lines.find((l) => new RegExp(`^\\|\\s*\\**T${n}\\b`).test(l));
       expect(row, `table row for T${n}`).toBeDefined();
+      assert.isDefined(row);
       expect(
-        row!.split("|").filter((c) => c.trim()).length,
+        row.split("|").filter((c) => c.trim()).length,
       ).toBeGreaterThanOrEqual(4);
-      let i = lines.indexOf(row!);
+      let i = lines.indexOf(row);
 
-      while (i > 0 && lines[i - 1]!.startsWith("|")) {
+      while (i > 0) {
+        const previous = lines[i - 1];
+        assert.isDefined(previous);
+
+        if (!previous.startsWith("|")) {
+          break;
+        }
+
         i--;
       }
 
-      const header = lines[i]!;
+      const header = lines[i];
       expect(header, `T${n} table header`).toMatch(/control/i);
       expect(header, `T${n} table header`).toMatch(/owner/i);
       expect(header, `T${n} table header`).toMatch(/repo|setting/i);
@@ -170,12 +178,15 @@ describe("#2180 criterion 10: docs/ci.md runner-security pointer", () => {
       "docs/ci.md has a 'Self-hosted runner security' section",
     ).toBeGreaterThanOrEqual(0);
     const body = text.slice(at).split("\n");
-    const level = body[0]!.indexOf(" ");
+    const first = body[0];
+    assert.isDefined(first);
+    const level = first.indexOf(" ");
     let inFence = false;
     let end = -1;
 
     for (let i = 1; i < body.length; i += 1) {
-      const line = body[i]!;
+      const line = body[i];
+      assert.isDefined(line);
 
       if (/^\s*(?:```|~~~)/.test(line)) {
         inFence = !inFence;
@@ -188,7 +199,7 @@ describe("#2180 criterion 10: docs/ci.md runner-security pointer", () => {
 
       const headingMatch = /^(#{1,6}) /.exec(line);
 
-      if (headingMatch && headingMatch[1]!.length <= level) {
+      if (headingMatch && headingMatch[0].length - 1 <= level) {
         end = i;
         break;
       }

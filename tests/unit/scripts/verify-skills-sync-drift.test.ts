@@ -6,6 +6,8 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { isString } from "../helpers/workflow-values";
+
 const repoRoot = process.cwd();
 const tempRoots: string[] = [];
 
@@ -75,10 +77,10 @@ function combinedExecError(error: unknown) {
   }
 
   const stderr =
-    "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
+    "stderr" in error && isString(error.stderr) ? error.stderr : "";
 
   const stdout =
-    "stdout" in error && typeof error.stdout === "string" ? error.stdout : "";
+    "stdout" in error && isString(error.stdout) ? error.stdout : "";
 
   return `${error.message}\n${stderr}\n${stdout}`;
 }
@@ -157,6 +159,7 @@ describe("verify-skills-sync drift reporting", () => {
     await writeFile(driftedPath, "# Drifted skill\n");
 
     let failed = false;
+    let output = "";
 
     try {
       runNodeScript(
@@ -167,13 +170,13 @@ describe("verify-skills-sync drift reporting", () => {
       );
     } catch (error) {
       failed = true;
-      const output = combinedExecError(error);
-      expect(output).toMatch(/Skill mirror drift detected/);
-      expect(output).toMatch(/\.agents\/skills\/sample-skill\/SKILL\.md/);
-      expect(output).toMatch(/changed/);
+      output = combinedExecError(error);
     }
 
     expect(failed).toBe(true);
+    expect(output).toMatch(/Skill mirror drift detected/);
+    expect(output).toMatch(/\.agents\/skills\/sample-skill\/SKILL\.md/);
+    expect(output).toMatch(/changed/);
     await expect(readFile(driftedPath, "utf-8")).resolves.toBe(
       "# Drifted skill\n",
     );
@@ -188,6 +191,7 @@ describe("verify-skills-sync drift reporting", () => {
     await writeFile(orphanPath, "# Orphan skill\n");
 
     let failed = false;
+    let output = "";
 
     try {
       runNodeScript(
@@ -198,13 +202,13 @@ describe("verify-skills-sync drift reporting", () => {
       );
     } catch (error) {
       failed = true;
-      const output = combinedExecError(error);
-      expect(output).toMatch(/Skill mirror drift detected/);
-      expect(output).toMatch(/\.cursor\/skills\/orphan\/SKILL\.md/);
-      expect(output).toMatch(/extra/);
+      output = combinedExecError(error);
     }
 
     expect(failed).toBe(true);
+    expect(output).toMatch(/Skill mirror drift detected/);
+    expect(output).toMatch(/\.cursor\/skills\/orphan\/SKILL\.md/);
+    expect(output).toMatch(/extra/);
     expect(existsSync(orphanPath)).toBe(true);
     await expect(readFile(orphanPath, "utf-8")).resolves.toBe(
       "# Orphan skill\n",

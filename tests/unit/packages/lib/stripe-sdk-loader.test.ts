@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type * as StripeSdk from "@stripe/stripe-js";
+import type * as StripeSdk from "../../../../apps/donor/node_modules/@stripe/stripe-js";
 
 const initialStripe = Object.getOwnPropertyDescriptor(window, "Stripe");
 
@@ -65,7 +65,7 @@ describe("real Stripe.js module loader", () => {
       try {
         outcome = await Promise.race([
           Promise.all([first, second]),
-          new Promise<never>((_, reject) => {
+          new Promise<never>((_resolve, reject) => {
             timeout = setTimeout(
               () =>
                 reject(new Error("Concurrent Stripe loaders did not settle")),

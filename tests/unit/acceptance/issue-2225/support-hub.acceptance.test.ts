@@ -5,10 +5,17 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { HUB, asserted, loadSpec, read, runOne } from "./harness";
 import { SUPPORT_CONVERSATIONS_FIXTURE } from "../../../../packages/api/src/admin/support-hub/adapter/fixtures";
 import { DEMO_TENANT_ID } from "../../../../packages/auth/constants";
 import * as fixtureContract from "../../../e2e/helpers/fixture-contract";
+
+function isNavigation(
+  value: unknown,
+): value is (url: string) => void | Promise<void> {
+  return typeof value === "function";
+}
 
 const UNKNOWN = /unknown|non-?existent/i;
 
@@ -51,7 +58,9 @@ describe("#2225 C3 Support Hub smoke", () => {
 
       const ids = urls.map((u) => u.searchParams.get("id"));
       expect(
-        ids.some((id) => id && id !== "conv-failed-receipt"),
+        ids.some(
+          (id) => id !== null && id !== "" && id !== "conv-failed-receipt",
+        ),
         t.title,
       ).toBe(true);
       expect(asserted(steps, /#__next_error__/, /toHaveCount/)).not.toEqual([]);
@@ -80,7 +89,11 @@ describe("#2225 C3 Support Hub smoke", () => {
     const spec = loadSpec(HUB, HUB_OPTIONS);
     const cases = spec.tests.filter(({ title }) => /click/i.test(title));
     expect(cases).toHaveLength(1);
-    const layoutTest = cases[0]!;
+    const [layoutTest] = cases;
+
+    if (!layoutTest) {
+      throw new Error("Missing Support Hub click case");
+    }
 
     const routeReply = (method: string) => ({
       request: () => ({ method: () => method }),
@@ -94,15 +107,26 @@ describe("#2225 C3 Support Hub smoke", () => {
     const r = await spec.run({
       ...layoutTest,
       fn: async (...args) => {
-        const fixtures = args[0] as {
-          page: { goto: (url: string) => unknown };
-        };
+        const [fixtures] = args;
 
-        type Handler = (route: ReturnType<typeof routeReply>) => unknown;
+        if (!isRecord(fixtures) || !isRecord(fixtures.page)) {
+          throw new Error("Missing Support Hub page fixture");
+        }
+
+        const original = fixtures.page;
+        const goto = original.goto;
+
+        if (!isNavigation(goto)) {
+          throw new Error("Missing Support Hub page navigation");
+        }
+
+        type Handler = (
+          route: ReturnType<typeof routeReply>,
+        ) => Promise<void> | void;
 
         let conversations: Handler | undefined;
 
-        const page = Object.assign(Object.create(fixtures.page), {
+        const page = {
           route(url: string, handler: Handler) {
             if (new URL(url).pathname === "/api/admin/support/conversations") {
               conversations = handler;
@@ -118,11 +142,13 @@ describe("#2225 C3 Support Hub smoke", () => {
             await conversations(readConversation);
             await conversations(writeConversation);
 
-            return fixtures.page.goto(url);
+            await goto.call(original, url);
           },
-        });
+        };
 
-        return layoutTest.fn({ ...fixtures, page }, ...args.slice(1));
+        Object.setPrototypeOf(page, original);
+
+        await layoutTest.fn({ ...fixtures, page }, ...args.slice(1));
       },
     });
 
@@ -246,9 +272,9 @@ describe("#2225 C3 Support Hub smoke", () => {
       }
 
       expect(
-        candidates
-          .filter(({ problems }) => problems.length === 0)
-          .map(({ title }) => title),
+        candidates.flatMap(({ problems, title }) =>
+          problems.length === 0 ? [title] : [],
+        ),
         `Support Hub smoke must keep a passing case for ${pathname} under CI=1 that asserts a visible heading by name${chrome ? ` and visible ${chrome} shell chrome` : ""} on that path and fails there when the harness renders #__next_error__. Cases that load it: ${JSON.stringify(candidates)}`,
       ).not.toEqual([]);
     },

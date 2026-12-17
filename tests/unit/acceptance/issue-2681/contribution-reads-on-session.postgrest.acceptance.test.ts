@@ -1,12 +1,17 @@
+import { viewerProjectedContributionDetailSchema } from "../../../../packages/api/src/admin/contribution-operations/answers";
+import { z } from "zod";
+import type { Database } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   GUARD_TEST_REVOKES,
+  compareText,
+  requiredFixture,
   existingDonor,
   feeFund,
   giftIntake,
@@ -27,6 +32,13 @@ import { GET as summaryGET } from "../../../../packages/api/src/admin/contributi
 import type * as RequestSessionModule from "../../../../packages/api/src/shared/request-session-client";
 import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
+import {
+  readBoolean,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 const url = process.env.WP8A_REST_IT_URL;
 const database = process.env.WP8A_REST_IT_DATABASE_URL;
@@ -35,9 +47,13 @@ const anon = process.env.WP8A_REST_IT_ANON_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
 const ready = [url, database, service, anon].every(Boolean);
 
-const s = vi.hoisted(() => ({
-  auth: null as unknown,
-  session: null as unknown,
+const s = vi.hoisted<{
+  auth: AuthContext | null;
+  session: ReturnType<typeof createClient<Database>> | null;
+  adminClients: number;
+}>(() => ({
+  auth: null,
+  session: null,
   adminClients: 0,
 }));
 
@@ -62,13 +78,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
   },
 }));
 
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
-
-it.runIf(required && !ready)(
+test.runIf(required && !ready)(
   "local-supabase supplies the stack's URL, database, service key and anon key (fails, never skips)",
   () => expect(ready).toBe(true),
 );
@@ -87,12 +97,26 @@ type Caller = {
 describe.skipIf(!ready)(
   "AL-2681: the staff contribution list, summary and gift detail read through the caller's session under row security, two organizations, the real loaders and PostgREST (the fixture commits and is removed in afterAll)",
   () => {
-    const db = new pg.Client({ connectionString: database });
+    const db = new Client({ connectionString: database });
 
     let fx: Fixture;
     const createdUsers: string[] = [];
-    const ids: Record<string, string> = {};
-    const callers: Record<string, Caller> = {};
+
+    let ids: {
+      shownDonor: string;
+      hiddenDonor: string;
+      leftDonor: string;
+      recordDonor: string;
+      foreignDonor: string;
+      shownEmail: string;
+      lineGift: string;
+      feeFund: string;
+      heldGift: string;
+      postedGift: string;
+    };
+
+    let heldStaged: string;
+    let callers: Record<"financeA" | "financeB" | "donorA" | "workerA", Caller>;
 
     async function commit<T>(step: () => Promise<T>) {
       await db.query("BEGIN");
@@ -123,7 +147,7 @@ describe.skipIf(!ready)(
       const created = await fetch(`${url}/auth/v1/admin/users`, {
         method: "POST",
         headers: {
-          apikey: service!,
+          apikey: requiredFixture(service),
           Authorization: `Bearer ${service}`,
           "content-type": "application/json",
         },
@@ -134,12 +158,15 @@ describe.skipIf(!ready)(
         throw new Error(`auth user ${label}: ${created.status}`);
       }
 
-      const id = ((await created.json()) as { id: string }).id;
+      const id = readRowId(await created.json());
       createdUsers.push(id);
 
       const login = await fetch(`${url}/auth/v1/token?grant_type=password`, {
         method: "POST",
-        headers: { apikey: anon!, "content-type": "application/json" },
+        headers: {
+          apikey: requiredFixture(anon),
+          "content-type": "application/json",
+        },
         body: JSON.stringify(credentials),
       });
 
@@ -147,8 +174,7 @@ describe.skipIf(!ready)(
         throw new Error(`sign-in ${label}: ${login.status}`);
       }
 
-      const token = ((await login.json()) as { access_token: string })
-        .access_token;
+      const token = readText(readRow(await login.json()).access_token);
 
       return { id, email: credentials.email, token };
     }
@@ -158,13 +184,15 @@ describe.skipIf(!ready)(
       tenant: string,
       roleName: MembershipRole,
     ) {
-      return (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
            VALUES ($1, $2, $3, $4, true) RETURNING id`,
-          [user, tenant, roleName, roleName === "staff" ? "finance" : null],
-        )
-      ).rows[0].id as string;
+            [user, tenant, roleName, roleName === "staff" ? "finance" : null],
+          )
+        ).rows[0],
+      );
     }
 
     async function linkedDonor(
@@ -172,12 +200,14 @@ describe.skipIf(!ready)(
       record: { name: string; email: string },
       login: Login | null,
     ) {
-      const party = (
-        await db.query(
-          "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, $2) RETURNING id",
-          [side.tenant, record.name],
-        )
-      ).rows[0].id as string;
+      const party = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, $2) RETURNING id",
+            [side.tenant, record.name],
+          )
+        ).rows[0],
+      );
 
       if (login) {
         await db.query(
@@ -186,12 +216,14 @@ describe.skipIf(!ready)(
         );
       }
 
-      const donor = (
-        await db.query(
-          "INSERT INTO public.donors (tenant_id, party_id, name, email) VALUES ($1, $2, $3, $4) RETURNING id",
-          [side.tenant, party, record.name, record.email],
-        )
-      ).rows[0].id as string;
+      const donor = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.donors (tenant_id, party_id, name, email) VALUES ($1, $2, $3, $4) RETURNING id",
+            [side.tenant, party, record.name, record.email],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         `INSERT INTO public.donations (tenant_id, donor_id, fund_id, amount, currency, status, gift_date)
@@ -238,30 +270,32 @@ describe.skipIf(!ready)(
       const left = await signedIn("left");
       const foreign = await signedIn("foreign");
 
-      await commit(async () => {
-        callers.financeA = {
-          login: financeA,
-          tenant: fx.A.tenant,
-          assignment: await membership(financeA.id, fx.A.tenant, "staff"),
-          membershipRole: "staff",
-        };
-        callers.financeB = {
-          login: financeB,
-          tenant: fx.B.tenant,
-          assignment: await membership(financeB.id, fx.B.tenant, "staff"),
-          membershipRole: "staff",
-        };
-        callers.donorA = {
-          login: donorA,
-          tenant: fx.A.tenant,
-          assignment: await membership(donorA.id, fx.A.tenant, "donor"),
-          membershipRole: "donor",
-        };
-        callers.workerA = {
-          login: workerA,
-          tenant: fx.A.tenant,
-          assignment: await membership(workerA.id, fx.A.tenant, "missionary"),
-          membershipRole: "missionary",
+      ids = await commit(async () => {
+        callers = {
+          financeA: {
+            login: financeA,
+            tenant: fx.A.tenant,
+            assignment: await membership(financeA.id, fx.A.tenant, "staff"),
+            membershipRole: "staff",
+          },
+          financeB: {
+            login: financeB,
+            tenant: fx.B.tenant,
+            assignment: await membership(financeB.id, fx.B.tenant, "staff"),
+            membershipRole: "staff",
+          },
+          donorA: {
+            login: donorA,
+            tenant: fx.A.tenant,
+            assignment: await membership(donorA.id, fx.A.tenant, "donor"),
+            membershipRole: "donor",
+          },
+          workerA: {
+            login: workerA,
+            tenant: fx.A.tenant,
+            assignment: await membership(workerA.id, fx.A.tenant, "missionary"),
+            membershipRole: "missionary",
+          },
         };
 
         await membership(shown.id, fx.A.tenant, "donor");
@@ -277,39 +311,44 @@ describe.skipIf(!ready)(
         await nameLogin(left, { display_name: "Zephyrine Left" });
         await nameLogin(foreign, { display_name: "Zephyrine Foreign" });
 
-        ids.shownDonor = await linkedDonor(
+        const shownDonor = await linkedDonor(
           fx.A,
           { name: "", email: `record-shown-${randomUUID()}@example.test` },
           shown,
         );
-        ids.hiddenDonor = await linkedDonor(
+
+        const hiddenDonor = await linkedDonor(
           fx.A,
           { name: "Record Hidden", email: "" },
           hidden,
         );
-        ids.leftDonor = await linkedDonor(
+
+        const leftDonor = await linkedDonor(
           fx.A,
           { name: "Record Left", email: "" },
           left,
         );
-        ids.recordDonor = await linkedDonor(
+
+        const recordDonor = await linkedDonor(
           fx.A,
           { name: "Zephyrine Record", email: "" },
           null,
         );
-        ids.foreignDonor = await linkedDonor(
+
+        const foreignDonor = await linkedDonor(
           fx.B,
           { name: "", email: "" },
           foreign,
         );
-        ids.shownEmail = shown.email;
+
+        const shownEmail = shown.email;
 
         const lineBased = await giftIntake(db, fx.A, {
           lines: [{ amount: 3000 }, { amount: 1200 }],
         });
 
         await pay(db, lineBased);
-        ids.lineGift = lineBased.donationId;
+        const lineGift = lineBased.donationId;
 
         await db.query(
           `INSERT INTO public.contribution_adjustments (
@@ -318,10 +357,10 @@ describe.skipIf(!ready)(
            )
            VALUES ($1, $2, 'amount_correction', 'applied', '{"amountCents": 4650}'::jsonb,
                    'Bank statement differs', NULL, 'contribution_hub')`,
-          [fx.A.tenant, ids.lineGift],
+          [fx.A.tenant, lineGift],
         );
 
-        ids.feeFund = await feeFund(db, fx.A);
+        const feeFundId = await feeFund(db, fx.A);
 
         const heldEmail = uniqueEmail("held");
 
@@ -331,12 +370,12 @@ describe.skipIf(!ready)(
           contact: { email: heldEmail, first: "Bob", last: "Lee" },
           lines: [
             { amount: 5000 },
-            { fund: ids.feeFund, amount: 175, fee: true },
+            { fund: feeFundId, amount: 175, fee: true },
           ],
         });
 
         await pay(db, held);
-        ids.heldGift = held.donationId;
+        const heldGift = held.donationId;
 
         await db.query(
           "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
@@ -346,27 +385,45 @@ describe.skipIf(!ready)(
         const toPost = await giftIntake(db, fx.A, {
           lines: [
             { fund: fx.A.fund, amount: 4000 },
-            { fund: ids.feeFund, amount: 120, fee: true },
+            { fund: feeFundId, amount: 120, fee: true },
           ],
         });
 
         await pay(db, toPost);
-        ids.postedGift = toPost.donationId;
+        const postedGift = toPost.donationId;
+
+        return {
+          shownDonor,
+          hiddenDonor,
+          leftDonor,
+          recordDonor,
+          foreignDonor,
+          shownEmail,
+          lineGift,
+          feeFund: feeFundId,
+          heldGift,
+          postedGift,
+        };
       });
 
-      const stagedOf = async (donationId: string) =>
-        (
-          await db.query(
-            "SELECT id, updated_at::text AS updated_at FROM public.staged_gifts WHERE donation_id = $1",
-            [donationId],
-          )
-        ).rows[0] as { id: string; updated_at: string };
+      const stagedOf = async (donationId: string) => {
+        const row = readRow(
+          (
+            await db.query(
+              "SELECT id, updated_at::text AS updated_at FROM public.staged_gifts WHERE donation_id = $1",
+              [donationId],
+            )
+          ).rows[0],
+        );
 
-      ids.heldStaged = (await stagedOf(ids.heldGift!)).id;
+        return { id: readText(row.id), updated_at: readText(row.updated_at) };
+      };
 
-      const unposted = await stagedOf(ids.postedGift!);
+      heldStaged = (await stagedOf(ids.heldGift)).id;
 
-      const approved = await sessionOf(callers.financeA!).rpc(
+      const unposted = await stagedOf(ids.postedGift);
+
+      const approved = await sessionOf(callers.financeA).rpc(
         "approve_and_post_staged_gift",
         {
           p_tenant_id: fx.A.tenant,
@@ -386,7 +443,7 @@ describe.skipIf(!ready)(
 
     afterAll(async () => {
       try {
-        if (fx) {
+        if (fx !== undefined) {
           await removeTwoTenants(db, fx);
         }
 
@@ -411,7 +468,7 @@ describe.skipIf(!ready)(
     });
 
     const sessionOf = (caller: Caller, tenant = caller.tenant) =>
-      createClient(url!, anon!, {
+      createClient<Database>(requiredFixture(url), requiredFixture(anon), {
         auth: { persistSession: false, autoRefreshToken: false },
         global: {
           headers: {
@@ -422,33 +479,32 @@ describe.skipIf(!ready)(
         },
       });
 
-    const authOf = (caller: Caller): AuthContext =>
-      ({
-        userId: caller.login.id,
-        email: null,
-        tenantId: caller.tenant,
-        role: caller.membershipRole,
-        profileId: caller.login.id,
-        isAuthenticated: true,
-        memberships: [
-          {
-            tenantId: caller.tenant,
-            role: caller.membershipRole,
-            staffRole: caller.membershipRole === "staff" ? "finance" : null,
-            isActive: true,
-            isTenantAdmin: false,
-          },
-        ],
-        assignment: {
-          assignmentId: caller.assignment,
-          userId: caller.login.id,
+    const authOf = (caller: Caller): AuthContext => ({
+      userId: caller.login.id,
+      email: null,
+      tenantId: caller.tenant,
+      role: caller.membershipRole,
+      profileId: caller.login.id,
+      isAuthenticated: true,
+      memberships: [
+        {
           tenantId: caller.tenant,
-          revision: "1",
-          membershipRole: caller.membershipRole,
+          role: caller.membershipRole,
           staffRole: caller.membershipRole === "staff" ? "finance" : null,
+          isActive: true,
           isTenantAdmin: false,
         },
-      }) as AuthContext;
+      ],
+      assignment: {
+        assignmentId: caller.assignment,
+        userId: caller.login.id,
+        tenantId: caller.tenant,
+        revision: "1",
+        membershipRole: caller.membershipRole,
+        staffRole: caller.membershipRole === "staff" ? "finance" : null,
+        isTenantAdmin: false,
+      },
+    });
 
     async function as<T>(
       caller: Caller,
@@ -479,9 +535,7 @@ describe.skipIf(!ready)(
 
         return {
           status: response.status,
-          body: (await response.json()) as {
-            rows: { id: string; donorId: string | null; donorName: string }[];
-          },
+          body: readRow(await response.json()),
         };
       });
     }
@@ -496,7 +550,7 @@ describe.skipIf(!ready)(
 
         return {
           status: response.status,
-          body: (await response.json()) as Record<string, number>,
+          body: readRow(await response.json()),
         };
       });
     }
@@ -531,24 +585,16 @@ describe.skipIf(!ready)(
           [tenant, term],
         )
       ).rows
-        .map((row) => row.id as string)
+        .map((row) => readRowId(row))
         .toSorted();
     }
 
-    type DetailLine = { fundId: string | null; fundName: string };
+    const detailBody = z.looseObject({
+      error: z.string().optional(),
+      contribution: viewerProjectedContributionDetailSchema.optional(),
+    });
 
-    type DetailBody = {
-      error?: string;
-      contribution?: {
-        isPostedLineBasedGift: boolean;
-        stagedGift: { holds?: { id: string; reason: string }[] } | null;
-        designations: {
-          lines: DetailLine[];
-          issues: string[];
-          reconcilesToGiftAmount: boolean;
-        };
-      };
-    };
+    type DetailBody = z.infer<typeof detailBody>;
 
     async function detail(
       caller: Caller,
@@ -568,7 +614,7 @@ describe.skipIf(!ready)(
 
           return {
             status: response.status,
-            body: (await response.json()) as DetailBody,
+            body: detailBody.parse(await response.json()),
           };
         },
         sessionTenant,
@@ -580,31 +626,48 @@ describe.skipIf(!ready)(
         (line) => line.fundId === ids.feeFund,
       );
 
-    const donorIdsOf = (rows: { donorId: string | null }[]) =>
-      [...new Set(rows.map((row) => row.donorId).filter(Boolean))].toSorted();
+    function contributionRows(value: unknown) {
+      if (!Array.isArray(value)) {
+        throw new TypeError("Expected contribution rows");
+      }
+
+      return readRows(value);
+    }
+
+    const donorIdsOf = (rows: ReturnType<typeof contributionRows>) =>
+      [
+        ...new Set(
+          rows
+            .map((row) => row.donorId)
+            .filter(Boolean)
+            .map(readText),
+        ),
+      ].toSorted(compareText);
 
     it("staff of organization A read A's list and summary on their session: A's rows and figures only, a corrected line-based gift at its effective amount, and never a service-role client", async () => {
-      const listed = await list(callers.financeA!);
+      const listed = await list(callers.financeA);
 
       expect(listed.status).toBe(200);
 
-      const row = listed.body.rows.find((gift) => gift.id === ids.lineGift) as
-        | { id: string; amount: number }
-        | undefined;
+      const row = contributionRows(listed.body.rows).find(
+        (gift) => gift.id === ids.lineGift,
+      );
 
       expect(
         row?.amount,
         "the applied amount correction (4,650), not the lines' total (4,200), so the case fails when adjustments are not applied",
       ).toBe(4650);
-      expect(donorIdsOf(listed.body.rows)).not.toContain(ids.foreignDonor);
+      expect(donorIdsOf(contributionRows(listed.body.rows))).not.toContain(
+        ids.foreignDonor,
+      );
 
-      const figures = await summary(callers.financeA!);
+      const figures = await summary(callers.financeA);
       expect(figures.status).toBe(200);
       expect(figures.body.totalReceived).toBeGreaterThanOrEqual(4000);
     });
 
     it("a second organization's staff see nothing of A: A's ids never appear in B's list and B's summary does not move when A gains a gift", async () => {
-      const listedB = await list(callers.financeB!);
+      const listedB = await list(callers.financeB);
       expect(listedB.status).toBe(200);
 
       const text = JSON.stringify(listedB.body);
@@ -613,7 +676,7 @@ describe.skipIf(!ready)(
         expect(text).not.toContain(id);
       }
 
-      const before = await summary(callers.financeB!);
+      const before = await summary(callers.financeB);
 
       await commit(async () => {
         await db.query(
@@ -623,22 +686,22 @@ describe.skipIf(!ready)(
         );
       });
 
-      expect((await summary(callers.financeB!)).body).toEqual(before.body);
+      expect((await summary(callers.financeB)).body).toEqual(before.body);
     });
 
     it("a header naming organization B with A's assignment is refused 42501 by the database, and a donor membership in A gets 42501 from the summary and an empty list", async () => {
-      const forged = sessionOf(callers.financeA!, fx.B.tenant);
+      const forged = sessionOf(callers.financeA, fx.B.tenant);
       const refused = await forged.rpc("staff_contributions_summary");
 
       expect(refused.error?.code).toBe("42501");
 
-      const donor = sessionOf(callers.donorA!);
+      const donor = sessionOf(callers.donorA);
       const donorSummary = await donor.rpc("staff_contributions_summary");
 
       expect(donorSummary.error?.code).toBe("42501");
 
       const donorList = await listAdminContributions(
-        donor as never,
+        donor,
         fx.A.tenant,
         parseAdminContributionsParams(new URLSearchParams("limit=100")),
       );
@@ -647,7 +710,7 @@ describe.skipIf(!ready)(
     });
 
     it("a held gift with a covered fee, read by A's staff session through the real loader: the fee line reads Fee cover with its own fund id, the row carries no designation issue and the lines reconcile to the gift; B's staff see nothing of it", async () => {
-      const session = sessionOf(callers.financeA!);
+      const session = sessionOf(callers.financeA);
 
       const donations = await session
         .from("donations")
@@ -655,7 +718,7 @@ describe.skipIf(!ready)(
           "id, amount, currency, fund_id, missionary_id, status, intake_format",
         )
         .eq("tenant_id", fx.A.tenant)
-        .eq("id", ids.heldGift!);
+        .eq("id", ids.heldGift);
 
       const staged = await session
         .from("staged_gifts")
@@ -663,21 +726,26 @@ describe.skipIf(!ready)(
           "id, donation_id, fund_id, missionary_id, status, review_reason",
         )
         .eq("tenant_id", fx.A.tenant)
-        .eq("donation_id", ids.heldGift!);
+        .eq("donation_id", ids.heldGift);
 
       expect(donations.error).toBeNull();
       expect(staged.error).toBeNull();
       expect(staged.data).toHaveLength(1);
-      expect(staged.data![0]!.review_reason).toBe("held");
-      expect(staged.data![0]!.status).not.toBe("posted");
+      const stagedGift = requiredFixture(requiredFixture(staged.data)[0]);
 
-      const loaded = await loadSharedContributionRowInputs(session as never, {
+      expect(stagedGift.review_reason).toBe("held");
+      expect(stagedGift.status).not.toBe("posted");
+
+      const loaded = await loadSharedContributionRowInputs(session, {
         tenantId: fx.A.tenant,
-        donations: donations.data!,
-        stagedGifts: staged.data!,
+        donations: requiredFixture(donations.data),
+        stagedGifts: requiredFixture(staged.data),
       });
 
-      const set = loaded.designationSetByDonationId.get(ids.heldGift!)!;
+      const set = requiredFixture(
+        loaded.designationSetByDonationId.get(ids.heldGift),
+      );
+
       const feeLine = set.lines.find((line) => line.fundId === ids.feeFund);
 
       expect(set.lines).toHaveLength(2);
@@ -691,30 +759,30 @@ describe.skipIf(!ready)(
       expect(set.reconcilesToGiftAmount).toBe(true);
       expect(set.totalAmountCents).toBe(5175);
 
-      const listed = await list(callers.financeA!);
+      const listed = await list(callers.financeA);
 
-      const row = listed.body.rows.find((gift) => gift.id === ids.heldGift) as
-        | { amount: number; fundName: string }
-        | undefined;
+      const row = contributionRows(listed.body.rows).find(
+        (gift) => gift.id === ids.heldGift,
+      );
 
       expect(row).toMatchObject({ amount: 5175, fundName: "2 designations" });
 
-      const listedB = await list(callers.financeB!);
+      const listedB = await list(callers.financeB);
 
       expect(listedB.status).toBe(200);
       expect(JSON.stringify(listedB.body)).not.toContain(ids.heldGift);
 
-      const allocationsB = await sessionOf(callers.financeB!)
+      const allocationsB = await sessionOf(callers.financeB)
         .from("staged_gift_allocations")
         .select("id, is_fee_cover")
-        .eq("staged_gift_id", staged.data![0]!.id);
+        .eq("staged_gift_id", stagedGift.id);
 
       expect(allocationsB.error).toBeNull();
       expect(allocationsB.data).toEqual([]);
     });
 
     it("a worker membership in A reads nothing of the list on its session and is refused the summary 42501", async () => {
-      const workerSession = sessionOf(callers.workerA!);
+      const workerSession = sessionOf(callers.workerA);
 
       const workerSummary = await workerSession.rpc(
         "staff_contributions_summary",
@@ -723,7 +791,7 @@ describe.skipIf(!ready)(
       expect(workerSummary.error?.code).toBe("42501");
 
       const workerList = await listAdminContributions(
-        workerSession as never,
+        workerSession,
         fx.A.tenant,
         parseAdminContributionsParams(new URLSearchParams("limit=100")),
       );
@@ -732,11 +800,11 @@ describe.skipIf(!ready)(
     });
 
     it("a header naming organization B with A's assignment reads nothing on the list, under either organization's id, as the summary is refused", async () => {
-      const forged = sessionOf(callers.financeA!, fx.B.tenant);
+      const forged = sessionOf(callers.financeA, fx.B.tenant);
 
       for (const tenant of [fx.B.tenant, fx.A.tenant]) {
         const forgedList = await listAdminContributions(
-          forged as never,
+          forged,
           tenant,
           parseAdminContributionsParams(new URLSearchParams("limit=100")),
         );
@@ -752,55 +820,56 @@ describe.skipIf(!ready)(
     it("(Q3) a search by a linked login's directory name or email finds the same donors as the service-role search did, nothing of organization B; (a) a name the display name hides and (b) a login with no live membership no longer match, and each such donor is still found by its own record", async () => {
       const search = async (term: string) =>
         donorIdsOf(
-          (
-            await list(
-              callers.financeA!,
-              `limit=100&q=${encodeURIComponent(term)}`,
-            )
-          ).body.rows,
+          contributionRows(
+            (
+              await list(
+                callers.financeA,
+                `limit=100&q=${encodeURIComponent(term)}`,
+              )
+            ).body.rows,
+          ),
         );
 
-      const byEmail = ids.shownEmail!.slice(0, 12);
+      const byEmail = ids.shownEmail.slice(0, 12);
 
-      expect(await search(byEmail)).toEqual(
-        await todaySearch(fx.A.tenant, byEmail),
-      );
-      expect(await search(byEmail)).toEqual([ids.shownDonor]);
+      const matchedDonors = await search(byEmail);
+      expect(matchedDonors).toEqual(await todaySearch(fx.A.tenant, byEmail));
+      await expect(search(byEmail)).resolves.toEqual([ids.shownDonor]);
 
       const today = await todaySearch(fx.A.tenant, "zephyrine");
       expect(today).toEqual(
-        [ids.shownDonor!, ids.leftDonor!, ids.recordDonor!].toSorted(),
+        [ids.shownDonor, ids.leftDonor, ids.recordDonor].toSorted(),
       );
-      expect(await search("zephyrine")).toEqual(
+      await expect(search("zephyrine")).resolves.toEqual(
         today.filter((id) => id !== ids.leftDonor),
       );
-      expect(await search("Record Left")).toEqual([ids.leftDonor]);
+      await expect(search("Record Left")).resolves.toEqual([ids.leftDonor]);
 
-      expect(await todaySearch(fx.A.tenant, "quillon")).toEqual([
+      await expect(todaySearch(fx.A.tenant, "quillon")).resolves.toEqual([
         ids.hiddenDonor,
       ]);
-      expect(await search("quillon")).toEqual([]);
-      expect(await search("bobby")).toEqual([ids.hiddenDonor]);
-      expect(await search("Record Hidden")).toEqual([ids.hiddenDonor]);
+      await expect(search("quillon")).resolves.toEqual([]);
+      await expect(search("bobby")).resolves.toEqual([ids.hiddenDonor]);
+      await expect(search("Record Hidden")).resolves.toEqual([ids.hiddenDonor]);
     });
 
     it("donor login labels come from the member directory and every avatar is null", async () => {
-      const listed = await list(callers.financeA!);
+      const listed = await list(callers.financeA);
 
-      const shownRow = listed.body.rows.find(
+      const shownRow = contributionRows(listed.body.rows).find(
         (row) => row.donorId === ids.shownDonor,
-      ) as { donorName: string; donorAvatar: string | null } | undefined;
+      );
 
       expect(shownRow?.donorName).toBe("Zephyrine Shown");
       expect(
-        listed.body.rows.every(
-          (row) => (row as { donorAvatar?: unknown }).donorAvatar === null,
+        contributionRows(listed.body.rows).every(
+          (row) => row.donorAvatar === null,
         ),
       ).toBe(true);
     });
 
     it("staff of A load a held gift's detail on their session with no service-role client: its holds come from the caller-checked reader, its fee-cover line reads Fee cover with zero designation issues, and the session reads the fee-cover flag", async () => {
-      const held = await detail(callers.financeA!, ids.heldGift!);
+      const held = await detail(callers.financeA, ids.heldGift);
 
       expect(held.status).toBe(200);
       expect(held.body.contribution?.stagedGift?.holds?.length).toBeGreaterThan(
@@ -822,7 +891,7 @@ describe.skipIf(!ready)(
     });
 
     it("staff of A load a posted gift's detail on their session: its posted lines, the fee-cover line Fee cover with zero designation issues", async () => {
-      const posted = await detail(callers.financeA!, ids.postedGift!);
+      const posted = await detail(callers.financeA, ids.postedGift);
 
       expect(posted.status).toBe(200);
       expect(posted.body.contribution?.isPostedLineBasedGift).toBe(true);
@@ -831,14 +900,14 @@ describe.skipIf(!ready)(
     });
 
     it("staff of B get for A's held and posted gifts the exact 404 a random id gets, 404 Contribution not found. with only error and requestId in the body, and read no rows of A's holds", async () => {
-      const random = await detail(callers.financeB!, randomUUID());
+      const random = await detail(callers.financeB, randomUUID());
 
       expect(random.status).toBe(404);
       expect(random.body.error).toBe("Contribution not found.");
       expect(Object.keys(random.body).sort()).toEqual(["error", "requestId"]);
 
-      for (const id of [ids.heldGift!, ids.postedGift!]) {
-        const foreign = await detail(callers.financeB!, id);
+      for (const id of [ids.heldGift, ids.postedGift]) {
+        const foreign = await detail(callers.financeB, id);
 
         expect(foreign.status).toBe(404);
         expect(foreign.body.error).toBe("Contribution not found.");
@@ -847,9 +916,9 @@ describe.skipIf(!ready)(
         );
       }
 
-      const holds = await sessionOf(callers.financeB!).rpc(
+      const holds = await sessionOf(callers.financeB).rpc(
         "staff_staged_gift_holds",
-        { p_staged_gift_id: ids.heldStaged! },
+        { p_staged_gift_id: heldStaged },
       );
 
       expect(holds.error).toBeNull();
@@ -857,32 +926,28 @@ describe.skipIf(!ready)(
     });
 
     it("a donor or worker membership of A is refused A's gift detail 403 and the holds reader 42501, and A's staff assignment under a header naming B is refused the holds reader 42501", async () => {
-      for (const caller of [callers.donorA!, callers.workerA!]) {
-        const refused = await detail(caller, ids.heldGift!);
+      for (const caller of [callers.donorA, callers.workerA]) {
+        const refused = await detail(caller, ids.heldGift);
 
         expect(refused.status).toBe(403);
 
         const holds = await sessionOf(caller).rpc("staff_staged_gift_holds", {
-          p_staged_gift_id: ids.heldStaged!,
+          p_staged_gift_id: heldStaged,
         });
 
         expect(holds.error?.code).toBe("42501");
       }
 
-      const forged = await sessionOf(callers.financeA!, fx.B.tenant).rpc(
+      const forged = await sessionOf(callers.financeA, fx.B.tenant).rpc(
         "staff_staged_gift_holds",
-        { p_staged_gift_id: ids.heldStaged! },
+        { p_staged_gift_id: heldStaged },
       );
 
       expect(forged.error?.code).toBe("42501");
     });
 
     it("A's staff whose session names organization B get A's gift detail as 404 Contribution not found. with only error and requestId, because row security resolves no organization for the mismatched header", async () => {
-      const forged = await detail(
-        callers.financeA!,
-        ids.heldGift!,
-        fx.B.tenant,
-      );
+      const forged = await detail(callers.financeA, ids.heldGift, fx.B.tenant);
 
       expect(forged.status).toBe(404);
       expect(forged.body.error).toBe("Contribution not found.");
@@ -908,7 +973,7 @@ describe.skipIf(!ready)(
         [75, "Credit Card", "refunded", null, "1 day", "Xpct"],
       ];
 
-      const named: Record<string, string> = {
+      const named = {
         underscore: `${tag} a_b`,
         percent: `${tag} a%b`,
         backslash: `${tag} a\\b`,
@@ -925,21 +990,31 @@ describe.skipIf(!ready)(
       const pagingGifts: string[] = [];
       const spacedMethodGifts: string[] = [];
 
-      type Page = {
-        rows: { id: string }[];
-        nextCursor: string | null;
-        hasMore: boolean;
-      };
-
       async function listBody(caller: Caller, query: string) {
         const listed = await list(caller, query);
 
-        return { status: listed.status, body: listed.body as unknown as Page };
+        const { hasMore, nextCursor, rows } = listed.body;
+
+        return {
+          status: listed.status,
+          body: {
+            ...listed.body,
+            rows: contributionRows(rows),
+            hasMore:
+              hasMore === undefined || hasMore === null
+                ? hasMore
+                : readBoolean(hasMore),
+            nextCursor:
+              nextCursor === undefined || nextCursor === null
+                ? nextCursor
+                : readText(nextCursor),
+          },
+        };
       }
 
       const listOfB = async () =>
-        (await listBody(callers.financeB!, "limit=100")).body.rows.map(
-          (row) => row.id,
+        (await listBody(callers.financeB, "limit=100")).body.rows.map((row) =>
+          readRowId(row),
         );
 
       beforeAll(async () => {
@@ -953,23 +1028,25 @@ describe.skipIf(!ready)(
           }
 
           for (const [amount, method, status, source, age, pi] of PAGING_ROWS) {
-            const gift = (
-              await db.query(
-                `INSERT INTO public.donations (tenant_id, fund_id, amount, currency, status, payment_method, source, created_at, stripe_payment_intent_id, gift_date)
+            const gift = readRowId(
+              (
+                await db.query(
+                  `INSERT INTO public.donations (tenant_id, fund_id, amount, currency, status, payment_method, source, created_at, stripe_payment_intent_id, gift_date)
                  VALUES ($1, $2, $3, 'usd', $4, $5, $6, now() - $7::interval, $8, now() - interval '3 days')
                  RETURNING id`,
-                [
-                  fx.A.tenant,
-                  fx.A.fund,
-                  amount,
-                  status,
-                  method,
-                  source,
-                  age,
-                  pi === null ? null : `pi_${intent}${pi}`,
-                ],
-              )
-            ).rows[0].id as string;
+                  [
+                    fx.A.tenant,
+                    fx.A.fund,
+                    amount,
+                    status,
+                    method,
+                    source,
+                    age,
+                    pi === null ? null : `pi_${intent}${pi}`,
+                  ],
+                )
+              ).rows[0],
+            );
 
             pagingGifts.push(gift);
 
@@ -993,38 +1070,35 @@ describe.skipIf(!ready)(
           const before = await listOfB();
 
           const found = await listBody(
-            callers.financeA!,
+            callers.financeA,
             `limit=100&q=${encodeURIComponent(`pi_${intent}${literal}`)}`,
           );
 
           expect(found.status).toBe(200);
-          expect(found.body.rows.map((row) => row.id)).toEqual([
+          expect(found.body.rows.map((row) => readRowId(row))).toEqual([
             giftByIntent[literal],
           ]);
           expect(
-            found.body.rows.map((row) => row.id),
+            found.body.rows.map((row) => readRowId(row)),
             "the wildcard-only gift is not found",
           ).not.toContain(giftByIntent[wildcardOnlyIntent]);
-          expect(await listOfB()).toEqual(before);
+          await expect(listOfB()).resolves.toEqual(before);
         },
       );
 
-      it.each(Object.keys(named))(
+      it.each(Object.entries(named))(
         "a search for the donor whose name holds a literal %s returns exactly that donor's gift with 200, and never the donor that would match only if _ or % were a wildcard; B's list is unchanged",
-        async (key) => {
+        async (_key, name) => {
           const before = await listOfB();
-          const name = named[key]!;
 
           const found = await listBody(
-            callers.financeA!,
+            callers.financeA,
             `limit=100&q=${encodeURIComponent(name)}`,
           );
 
           expect(found.status).toBe(200);
-          expect(
-            donorIdsOf(found.body.rows as { donorId: string | null }[]),
-          ).toEqual([donorByName[name]]);
-          expect(await listOfB()).toEqual(before);
+          expect(donorIdsOf(found.body.rows)).toEqual([donorByName[name]]);
+          await expect(listOfB()).resolves.toEqual(before);
         },
       );
 
@@ -1032,54 +1106,50 @@ describe.skipIf(!ready)(
         const before = await listOfB();
 
         const found = await listBody(
-          callers.financeA!,
+          callers.financeA,
           `limit=100&q=${encodeURIComponent(`${tag} a*b`)}`,
         );
 
         expect(found.status).toBe(200);
-        expect(
-          donorIdsOf(found.body.rows as { donorId: string | null }[]),
-        ).toEqual(
+        expect(donorIdsOf(found.body.rows)).toEqual(
           [...Object.values(named), wildcardOnly]
-            .map((name) => donorByName[name])
-            .toSorted(),
+            .map((name) => requiredFixture(donorByName[name]))
+            .toSorted(compareText),
         );
-        expect(await listOfB()).toEqual(before);
+        await expect(listOfB()).resolves.toEqual(before);
       });
 
       it("a search for a lone double quote answers 200 (it was a 5xx); B's list is unchanged", async () => {
         const before = await listOfB();
 
         const found = await listBody(
-          callers.financeA!,
+          callers.financeA,
           `limit=100&q=${encodeURIComponent('"')}`,
         );
 
         expect(found.status).toBe(200);
-        expect(
-          donorIdsOf(found.body.rows as { donorId: string | null }[]),
-        ).toEqual([donorByName[named.quote!]]);
-        expect(await listOfB()).toEqual(before);
+        expect(donorIdsOf(found.body.rows)).toEqual([donorByName[named.quote]]);
+        await expect(listOfB()).resolves.toEqual(before);
       });
 
       async function pageThrough(sort: string) {
-        const whole = await listBody(callers.financeA!, `limit=100&${sort}`);
+        const whole = await listBody(callers.financeA, `limit=100&${sort}`);
 
         expect(whole.status).toBe(200);
         expect(whole.body.hasMore).toBe(false);
 
         const visited: string[] = [];
-        let after: string | null = null;
+        let after: string | null | undefined = null;
 
         for (let page = 0; page < 100; page += 1) {
           const query: string = after
             ? `limit=3&${sort}&after=${encodeURIComponent(after)}`
             : `limit=3&${sort}`;
 
-          const next = await listBody(callers.financeA!, query);
+          const next = await listBody(callers.financeA, query);
 
           expect(next.status, `page ${page} of ${sort}`).toBe(200);
-          visited.push(...next.body.rows.map((row) => row.id));
+          visited.push(...next.body.rows.map((row) => readRowId(row)));
 
           if (!next.body.hasMore) {
             break;
@@ -1088,7 +1158,7 @@ describe.skipIf(!ready)(
           after = next.body.nextCursor;
         }
 
-        return { visited, whole: whole.body.rows.map((row) => row.id) };
+        return { visited, whole: whole.body.rows.map((row) => readRowId(row)) };
       }
 
       it.each(
@@ -1121,7 +1191,7 @@ describe.skipIf(!ready)(
             ).toEqual([gift]);
           }
 
-          expect(await listOfB()).toEqual(before);
+          await expect(listOfB()).resolves.toEqual(before);
         },
       );
 
@@ -1154,13 +1224,13 @@ describe.skipIf(!ready)(
         ).toString("base64url");
 
         const forged = await listBody(
-          callers.financeA!,
+          callers.financeA,
           `limit=100&sort=status&dir=asc&after=${after}`,
         );
 
         expect(forged.status).toBe(200);
 
-        const returned = forged.body.rows.map((row) => row.id);
+        const returned = forged.body.rows.map((row) => readRowId(row));
 
         expect(returned.length).toBeGreaterThan(0);
         expect(
@@ -1171,7 +1241,7 @@ describe.skipIf(!ready)(
           returned.filter((id) => !whole.includes(id)),
           "every row is one of A's own",
         ).toEqual([]);
-        expect(await listOfB()).toEqual(rowsOfB);
+        await expect(listOfB()).resolves.toEqual(rowsOfB);
       });
 
       it.each([
@@ -1203,13 +1273,13 @@ describe.skipIf(!ready)(
           );
 
           const refused = await list(
-            callers.financeA!,
+            callers.financeA,
             `limit=3&sort=giftDate&dir=desc&after=${after}`,
           );
 
           expect(refused.status).toBe(400);
           expect(refused.body).toMatchObject({ code: "INVALID_CURSOR" });
-          expect(await listOfB()).toEqual(before);
+          await expect(listOfB()).resolves.toEqual(before);
         },
       );
     });
@@ -1224,37 +1294,45 @@ describe.skipIf(!ready)(
 
       beforeAll(async () => {
         await commit(async () => {
-          fundOld = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+          fundOld = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
                VALUES ($1, $2, 'Filter Old Fund', 'direct_link_only') RETURNING id`,
-              [fx.A.tenant, fx.A.entity],
-            )
-          ).rows[0].id as string;
+                [fx.A.tenant, fx.A.entity],
+              )
+            ).rows[0],
+          );
 
-          const workerParty = (
-            await db.query(
-              `INSERT INTO public.parties (tenant_id, display_name, public_alias, security_level, security_level_source)
+          const workerParty = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.parties (tenant_id, display_name, public_alias, security_level, security_level_source)
                VALUES ($1, 'Filter Worker', 'Filter Worker', 'standard', 'manual') RETURNING id`,
-              [fx.A.tenant],
-            )
-          ).rows[0].id as string;
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          );
 
-          workerNew = (
-            await db.query(
-              `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+          workerNew = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
                VALUES ($1, $2, $3) RETURNING id`,
-              [fx.A.tenant, fx.A.entity, workerParty],
-            )
-          ).rows[0].id as string;
+                [fx.A.tenant, fx.A.entity, workerParty],
+              )
+            ).rows[0],
+          );
 
-          fundNew = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+          fundNew = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
                VALUES ($1, $2, 'Filter Worker Fund', $3, 'direct_link_only') RETURNING id`,
-              [fx.A.tenant, fx.A.entity, workerNew],
-            )
-          ).rows[0].id as string;
+                [fx.A.tenant, fx.A.entity, workerNew],
+              )
+            ).rows[0],
+          );
 
           const sentIntake = await giftIntake(db, fx.A, {
             lines: [{ fund: fundOld, amount: 2350 }],
@@ -1308,56 +1386,60 @@ describe.skipIf(!ready)(
 
       it("returns line-based gifts and posted fund_correction targets over real PostgREST without leaking organization B", async () => {
         const oldFundRes = await list(
-          callers.financeA!,
+          callers.financeA,
           `limit=100&fundId=${fundOld}`,
         );
 
         expect(oldFundRes.status).toBe(200);
-        expect(oldFundRes.body.rows.map((row) => row.id)).toEqual([sentGift]);
+        expect(
+          contributionRows(oldFundRes.body.rows).map((row) => readRowId(row)),
+        ).toEqual([sentGift]);
 
         const newFundRes = await list(
-          callers.financeA!,
+          callers.financeA,
           `limit=100&fundId=${fundNew}`,
         );
 
         expect(newFundRes.status).toBe(200);
-        expect(newFundRes.body.rows.map((row) => row.id)).toEqual([
-          adjustedGift,
-        ]);
+        expect(
+          contributionRows(newFundRes.body.rows).map((row) => readRowId(row)),
+        ).toEqual([adjustedGift]);
 
         const workerRes = await list(
-          callers.financeA!,
+          callers.financeA,
           `limit=100&missionaryId=${workerNew}`,
         );
 
         expect(workerRes.status).toBe(200);
-        expect(workerRes.body.rows.map((row) => row.id)).toEqual([
-          adjustedGift,
-        ]);
+        expect(
+          contributionRows(workerRes.body.rows).map((row) => readRowId(row)),
+        ).toEqual([adjustedGift]);
 
         const sentRes = await list(
-          callers.financeA!,
+          callers.financeA,
           "limit=100&receiptStatus=sent",
         );
 
         expect(sentRes.status).toBe(200);
-        expect(sentRes.body.rows.map((row) => row.id)).toContain(sentGift);
-        expect(sentRes.body.rows.map((row) => row.id)).not.toContain(
-          foreignSentGift,
-        );
+        expect(
+          contributionRows(sentRes.body.rows).map((row) => readRowId(row)),
+        ).toContain(sentGift);
+        expect(
+          contributionRows(sentRes.body.rows).map((row) => readRowId(row)),
+        ).not.toContain(foreignSentGift);
 
         const failedRes = await list(
-          callers.financeA!,
+          callers.financeA,
           "limit=100&receiptStatus=failed",
         );
 
         expect(failedRes.status).toBe(200);
-        expect(failedRes.body.rows.map((row) => row.id)).toContain(
-          adjustedGift,
-        );
+        expect(
+          contributionRows(failedRes.body.rows).map((row) => readRowId(row)),
+        ).toContain(adjustedGift);
 
         const foreignRes = await list(
-          callers.financeA!,
+          callers.financeA,
           `limit=100&fundId=${fx.B.fund}`,
         );
 

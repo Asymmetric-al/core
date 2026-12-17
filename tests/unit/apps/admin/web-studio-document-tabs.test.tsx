@@ -4,14 +4,24 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { Media } from "../../../../apps/admin/src/cms/collections/media";
+import { Navigation } from "../../../../apps/admin/src/cms/collections/navigation";
+import { Pages } from "../../../../apps/admin/src/cms/collections/pages";
 import { STUDIO_DOCUMENT_TAB_COMPONENT } from "../../../../apps/admin/src/cms-ui/web-studio/shell/document-tabs";
 import { StudioDocumentTab } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-document-tab";
 
-import type { DocumentTabServerProps } from "payload";
+import { postgresAdapter } from "../../../../apps/admin/node_modules/@payloadcms/db-postgres/dist/index.js";
+import {
+  BasePayload,
+  buildConfig,
+  createPayloadRequest,
+} from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import type { DocumentTabServerProps } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import type { ReactNode } from "react";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload tab links and version counts read the active editor route and versions provider, absent from this server tab render.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
@@ -39,70 +49,74 @@ vi.mock(
 
 afterEach(cleanup);
 
-type EditViews = Record<
-  string,
-  { Component?: string; tab?: { Component?: string } } | undefined
->;
-
-type CollectionWithViews = {
-  admin?: { components?: { views?: { edit?: EditViews } } };
-};
-
 const COLLECTIONS = [
-  ["media", "Media"],
-  ["navigation", "Navigation"],
-  ["pages", "Pages"],
-] as const;
+  ["media", Media],
+  ["navigation", Navigation],
+  ["pages", Pages],
+] satisfies [string, typeof Pages][];
 
-const editViews = new Map<string, EditViews | undefined>();
+const payload = new BasePayload();
 
-beforeAll(async () => {
-  for (const [file, exportName] of COLLECTIONS) {
-    const mod = (await import(
-      `../../../../apps/admin/src/cms/collections/${file}.ts`
-    )) as Record<string, CollectionWithViews>;
-
-    editViews.set(file, mod[exportName]?.admin?.components?.views?.edit);
-  }
+payload.config = await buildConfig({
+  secret: "",
+  db: postgresAdapter({ pool: {} }),
+  telemetry: false,
+  routes: { admin: "/web-studio" },
 });
 
-const t = (key: string) =>
-  ({ "general:edit": "Edit", "version:versions": "Versions" })[key] ?? key;
+const req = await createPayloadRequest({ payload, user: null });
 
-function tabProps(path: string): DocumentTabServerProps {
-  return {
-    path,
-    permissions: {},
-    req: {
-      i18n: { t },
-      payload: { config: { routes: { admin: "/web-studio" } } },
-    },
-  } as unknown as DocumentTabServerProps;
+function unexpected(): never {
+  throw new Error("Unexpected server operation while rendering a Studio tab");
 }
 
-function renderInTabList(path: string) {
+function tabProps(viewPath: string): DocumentTabServerProps {
+  return {
+    path: viewPath,
+    permissions: {},
+    req,
+    i18n: req.i18n,
+    payload: req.payload,
+    server: {
+      forbidden: unexpected,
+      getCookies: unexpected,
+      getHeaders: () => req.headers,
+      notFound: unexpected,
+      permanentRedirect: unexpected,
+      redirect: unexpected,
+      setCookie: unexpected,
+      unauthorized: unexpected,
+    },
+  };
+}
+
+function renderInTabList(viewPath: string) {
   return render(
-    <ul data-testid="tabs">{StudioDocumentTab(tabProps(path))}</ul>,
+    <ul data-testid="tabs">{StudioDocumentTab(tabProps(viewPath))}</ul>,
   );
 }
 
 describe("Studio document tabs", () => {
-  it.each(COLLECTIONS.map(([file]) => file))(
+  it.each(COLLECTIONS)(
     "%s renders its Edit, Versions and API tabs with the Studio tab (D-18: WP6 part 2b leaves three edited collections)",
-    (file) => {
-      const edit = editViews.get(file);
-      expect(edit?.default?.Component).toMatch(/NativeEditView/);
+    (file, collection) => {
+      const edit = collection.admin?.components?.views?.edit;
+      expect(edit).toHaveProperty(
+        "default.Component",
+        expect.stringMatching(/NativeEditView/),
+      );
 
       for (const view of ["default", "versions", "api"]) {
-        expect(edit?.[view]?.tab?.Component, `${file} ${view}`).toBe(
+        expect(edit, `${file} ${view}`).toHaveProperty(
+          `${view}.tab.Component`,
           STUDIO_DOCUMENT_TAB_COMPONENT,
         );
       }
 
       // Payload keeps its stock Versions and API views only while these
       // entries carry no `Component` key.
-      expect(edit?.versions).not.toHaveProperty("Component");
-      expect(edit?.api).not.toHaveProperty("Component");
+      expect(edit).not.toHaveProperty("versions.Component");
+      expect(edit).not.toHaveProperty("api.Component");
     },
   );
 
@@ -112,8 +126,8 @@ describe("Studio document tabs", () => {
     ["/api", "API", "/web-studio/doc/api"],
   ])(
     "renders the %s tab as a list item holding its link",
-    (path, label, href) => {
-      renderInTabList(path);
+    (viewPath, label, href) => {
+      renderInTabList(viewPath);
       const list = screen.getByTestId("tabs");
       expect([...list.children].map((child) => child.tagName)).toEqual(["LI"]);
       const link = screen.getByRole("link", { name: new RegExp(`^${label}`) });

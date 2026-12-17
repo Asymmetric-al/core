@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { readFileSync } from "node:fs";
 
 import { globSync } from "glob";
@@ -104,11 +105,15 @@ function blankWindowOpenCalls() {
   return calls;
 }
 
+const doctorConfig = z.object({
+  ignore: z.object({ rules: z.array(z.string()).optional() }).optional(),
+});
+
 describe("React Doctor config contracts", () => {
   it("does not keep react/no-danger globally ignored when first-party source has no runtime dangerous HTML assignments", () => {
-    const config = JSON.parse(readRepoFile("doctor.config.json")) as {
-      ignore?: { rules?: string[] };
-    };
+    const config = doctorConfig.parse(
+      JSON.parse(readRepoFile("doctor.config.json")),
+    );
 
     const dangerousHtmlAssignments = sourceFiles().filter((path) => {
       const source = readRepoFile(path);
@@ -131,7 +136,7 @@ describe("React Doctor config contracts", () => {
       "packages/ui/components/shadcn/rich-text-editor/image-node-view.tsx",
     ]);
 
-    const imageViewSource = readRepoFile(rawImgFiles[0]);
+    const imageViewSource = readRepoFile(z.string().parse(rawImgFiles[0]));
     expect(imageViewSource).toContain(
       "Intentional raw img: TipTap needs a DOM ref",
     );
@@ -155,9 +160,9 @@ describe("React Doctor config contracts", () => {
   it("records the 2026-09-19 configured first-party audit as passing without expanding ignores", () => {
     const docs = readRepoFile("docs/guides/development/react-doctor.md");
 
-    const config = JSON.parse(readRepoFile("doctor.config.json")) as {
-      ignore?: { rules?: string[] };
-    };
+    const config = doctorConfig.parse(
+      JSON.parse(readRepoFile("doctor.config.json")),
+    );
 
     expect(docs).toContain("## 2026-09-19 Cleanup Decisions");
     expect(docs).toContain(

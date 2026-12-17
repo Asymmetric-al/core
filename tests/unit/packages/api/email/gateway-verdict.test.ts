@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import type { Json } from "@asym/database/types";
+import { describe, expect, it, test, vi } from "vitest";
 
 import { mailRpc } from "./mail-gateway-emulation";
 import { deliverMail } from "../../../../../packages/api/src/email/gateway";
@@ -47,13 +48,19 @@ const submission: MailSubmission = {
 function deliverWith(
   result: EmailSendResult,
   request = submission,
-  settled?: Record<string, unknown>,
+  settled?: {
+    id: string;
+    status: string;
+    error_code: string | null;
+    error_message: string | null;
+    current_claim: boolean;
+  },
 ) {
-  const logs: Record<string, unknown>[] = [];
+  const logs: Record<string, Json>[] = [];
   const world = { logs, gift: () => undefined };
 
   const client: MailRpcClient = {
-    rpc: async (name: string, args: Record<string, unknown>) =>
+    rpc: async (name, args) =>
       name === "mail_delivery_settle_anchored" && settled
         ? { data: settled, error: null }
         : ((await mailRpc(world, name, args)) ?? {
@@ -92,7 +99,7 @@ const ended = (providerStatus: number): EmailSendResult => ({
   errors: [{ code: "provider_error", message: "Ended." }],
 });
 
-it.each([
+test.each([
   ["sent", null, null],
   ["failed", "email.failed", "provider_over_quota"],
 ])(
@@ -115,7 +122,7 @@ it.each([
   },
 );
 
-it("refuses a Unicode recipient domain at the gateway before opening a delivery", async () => {
+test("refuses a Unicode recipient domain at the gateway before opening a delivery", async () => {
   const mail = deliverWith(ended(422), {
     ...submission,
     recipient: { ...submission.recipient, email: "reader@bücher.de" },

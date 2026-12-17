@@ -1,41 +1,25 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
+import { describe, expect, it, vi } from "vitest";
 
-type Collected = {
-  references: { path: string; relationTo: string; id: string }[];
-  refusals: { path: string; message: string }[];
-};
-
-type Collect = (
-  fields: unknown[],
-  document: Record<string, unknown>,
-  blocks?: unknown[],
-) => Collected;
-
-type Check = (
-  req: unknown,
-  references: { path: string; relationTo: string; id: string }[],
-  scope: { tenant: string; site: string | null; asActor: boolean },
-) => Promise<{ path: string; message: string }[]>;
-
-let collectReferences: Collect;
-let checkReferences: Check;
-
-beforeAll(async () => {
-  ({ collectReferences, checkReferences } =
-    (await import("../../../apps/admin/src/cms/tenancy/reference-guard")) as unknown as {
-      collectReferences: Collect;
-      checkReferences: Check;
-    });
-});
+import type { JsonBodyValue } from "../../../apps/admin/lib/value-guards";
+import type { Field } from "../../../apps/admin/node_modules/payload/dist/index.js";
+import {
+  collectReferences,
+  checkReferences,
+} from "../../../apps/admin/src/cms/tenancy/reference-guard";
+import type { Reference } from "../../../apps/admin/src/cms/tenancy/reference-guard";
 
 const MEDIA = "00000000-0000-4000-8000-00000000e001";
 const PAGE = "00000000-0000-4000-8000-00000000e002";
 
-const state = (children: unknown[]) => ({
+const state = (children: JsonBodyValue[]) => ({
   root: { type: "root", children: [{ type: "paragraph", children }] },
 });
 
-const fields = [
+const fields: Field[] = [
   { name: "site", type: "relationship", relationTo: "site-presentations" },
   { name: "createdBy", type: "relationship", relationTo: ["principal-links"] },
   {
@@ -203,12 +187,12 @@ describe("F1: a rich-text field is read as rich text because its configuration s
   it.each([
     [
       "a top-level root beside content",
-      (node: unknown) => ({ ...spoof, content: state([node]) }),
+      (node: JsonBodyValue) => ({ ...spoof, content: state([node]) }),
       "content.root.children.0.children.0",
     ],
     [
       "a root beside a block's body",
-      (node: unknown) => ({
+      (node: JsonBodyValue) => ({
         layout: [{ blockType: "rich-text", ...spoof, body: state([node]) }],
       }),
       "layout.0.body.root.children.0.children.0",
@@ -301,25 +285,43 @@ describe("F1: a rich-text field is read as rich text because its configuration s
   });
 });
 
+type GuardDoc = { id: string; tenant: string; site?: string | { id: string } };
+
+const principal = { id: "u", collection: "principal-links" };
+
+async function readingAs(
+  docs: GuardDoc[],
+  user: { id: string; collection: string } | null = principal,
+) {
+  const payload = new BasePayload();
+  payload.config = await (
+    await import("../../../apps/admin/payload.config")
+  ).default;
+
+  vi.spyOn(payload, "find").mockResolvedValue({
+    docs,
+    hasNextPage: false,
+    hasPrevPage: false,
+    limit: 0,
+    pagingCounter: 1,
+    totalDocs: docs.length,
+    totalPages: 1,
+  });
+
+  return await createPayloadRequest({ payload, user });
+}
+
 describe("F2: the guard reads as the actor with overrideAccess false, and as the service only through the service port", () => {
-  const references = [{ path: "content", relationTo: "media", id: MEDIA }];
+  const references: Reference[] = [
+    { path: "content", relationTo: "media", id: MEDIA },
+  ];
+
   const tenant = "00000000-0000-4000-8000-0000000000a1";
 
   it("reads as the actor with overrideAccess: false and the actor as user", async () => {
-    const calls: Record<string, unknown>[] = [];
     const user = { id: "u", collection: "principal-links" };
-
-    const req = {
-      user,
-      context: {},
-      payload: {
-        find: async (args: Record<string, unknown>) => {
-          calls.push(args);
-
-          return { docs: [{ id: MEDIA, tenant }] };
-        },
-      },
-    };
+    const req = await readingAs([{ id: MEDIA, tenant }], user);
+    const calls = vi.mocked(req.payload.find).mock.calls;
 
     const refusals = await checkReferences(req, references, {
       tenant,
@@ -329,28 +331,18 @@ describe("F2: the guard reads as the actor with overrideAccess false, and as the
 
     expect(refusals).toEqual([]);
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ overrideAccess: false, user });
+    expect(calls[0]?.[0]).toMatchObject({ overrideAccess: false, user });
   });
 
   it("refuses to read as the service for a request the service port did not make", async () => {
-    let finds = 0;
-
-    const req = {
-      user: null,
-      context: {},
-      payload: {
-        find: async () => {
-          finds += 1;
-
-          return { docs: [{ id: MEDIA, tenant }] };
-        },
-      },
-    };
+    const req = await readingAs([{ id: MEDIA, tenant }], null);
 
     await expect(
       checkReferences(req, references, { tenant, site: null, asActor: false }),
-    ).rejects.toThrow();
-    expect(finds).toBe(0);
+    ).rejects.toThrow(
+      "The reference guard reads as the service only for a request the service port made.",
+    );
+    expect(req.payload.find).not.toHaveBeenCalled();
   });
 });
 
@@ -359,20 +351,6 @@ describe("the guard refuses a reference to another organization or another Site"
   const otherTenant = "00000000-0000-4000-8000-0000000000b2";
   const site = "00000000-0000-4000-8000-0000000000c1";
   const otherSite = "00000000-0000-4000-8000-0000000000d2";
-
-  type GuardDoc = {
-    id: string;
-    tenant: string;
-    site?: string | { id: string };
-  };
-
-  function readingAs(docs: GuardDoc[]) {
-    return {
-      user: { id: "u", collection: "principal-links" },
-      context: {},
-      payload: { find: async () => ({ docs }) },
-    };
-  }
 
   it.each([
     ["this organization's", tenant, []],
@@ -383,7 +361,7 @@ describe("the guard refuses a reference to another organization or another Site"
     ],
   ])("answers media of %s", async (_label, owner, refused) => {
     const refusals = await checkReferences(
-      readingAs([{ id: MEDIA, tenant: owner }]),
+      await readingAs([{ id: MEDIA, tenant: owner }]),
       [{ path: "content", relationTo: "media", id: MEDIA }],
       { tenant, site, asActor: true },
     );
@@ -398,7 +376,7 @@ describe("the guard refuses a reference to another organization or another Site"
     ["another organization", otherTenant, { id: site }, ["content"]],
   ])("answers a page of %s", async (_label, owner, pageSite, refusedPaths) => {
     const refusals = await checkReferences(
-      readingAs([{ id: PAGE, tenant: owner, site: pageSite }]),
+      await readingAs([{ id: PAGE, tenant: owner, site: pageSite }]),
       [{ path: "content", relationTo: "pages", id: PAGE }],
       { tenant, site, asActor: true },
     );

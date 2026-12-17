@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const root = new URL("../../../../../../", import.meta.url);
 
@@ -40,12 +40,15 @@ describe("support hub UI structure", () => {
 
     // The pane sticks under the app header and is as tall as the viewport;
     // the thread scrolls inside it with the composer pinned at its foot.
-    const pane = inbox.match(
-      /className="([^"]*)"\s*>\s*<ConversationDetail[\s\S]*?layout="inline"/,
-    );
+    const pane =
+      /className="([^"]*)"\s*>\s*<ConversationDetail[\s\S]*?layout="inline"/.exec(
+        inbox,
+      );
 
-    expect(pane).not.toBeNull();
-    const classes = pane![1]!.split(" ");
+    assert.isNotNull(pane);
+    const [, className] = pane;
+    assert.isDefined(className);
+    const classes = className.split(" ");
     expect(classes).toEqual(
       expect.arrayContaining([
         "lg:sticky",
@@ -179,7 +182,11 @@ describe("support hub UI structure", () => {
 
     // Each metric's detail fits one line of a phone card (two cards a row).
     const details = [...stats.matchAll(/detail="([^"]+)"/g)].map(
-      (match) => match[1]!,
+      ([, detail]) => {
+        assert.isDefined(detail);
+
+        return detail;
+      },
     );
 
     expect(details.length).toBeGreaterThan(0);
@@ -214,9 +221,10 @@ describe("support hub UI structure", () => {
     // From sm the section must shrink to its row and wrap the chips
     // (flex: 0 1 auto). flex: none kept it at its full one-line width, so
     // many saved views ran off the page or under the open conversation.
-    const section = savedViews.match(
-      /aria-label="Saved views"\s*className=\{cn\(\s*"([^"]+)"/,
-    )?.[1];
+    const section =
+      /aria-label="Saved views"\s*className=\{cn\(\s*"([^"]+)"/.exec(
+        savedViews,
+      )?.[1];
 
     expect(section?.split(" ")).toEqual(
       expect.arrayContaining(["sm:flex-initial", "sm:flex-wrap"]),
@@ -265,8 +273,8 @@ describe("support hub UI structure", () => {
     );
 
     expect(labels).toContain("<span>Labels</span>");
-    expect(labels).toContain("Labels, ${activeCount} selected");
-    const placeholder = toolbar.match(/placeholder="([^"]+)"/);
+    expect(labels).toContain(`Labels, \${activeCount} selected`);
+    const placeholder = /placeholder="([^"]+)"/.exec(toolbar);
     expect(placeholder?.[1]?.length).toBeLessThanOrEqual(24);
     expect(assignee).toContain('className="w-full sm:w-45"');
   });
@@ -278,14 +286,15 @@ describe("support hub UI structure", () => {
 
     // Tabs and filters sit in the inbox column, so they stay above the
     // board (not across the pane) and stick under the app header.
-    const filters = inbox.match(
-      /<div\s+aria-label="Inbox filters"[\s\S]*?className=\{cn\(([\s\S]*?)\)\}/,
-    );
+    const filters =
+      /<div\s+aria-label="Inbox filters"[\s\S]*?className=\{cn\(([\s\S]*?)\)\}/.exec(
+        inbox,
+      );
 
-    expect(filters).not.toBeNull();
-    expect(filters![1]).toContain("lg:sticky lg:top-12");
+    assert.isNotNull(filters);
+    expect(filters[1]).toContain("lg:sticky lg:top-12");
     // Only on the board: the grid's selection bar sticks there in the table.
-    expect(filters![1]).toMatch(/state\.layout === "board"/);
+    expect(filters[1]).toMatch(/state\.layout === "board"/);
     // Saved views share the tabs' row instead of adding one above them.
     expect(inbox).toMatch(/<ViewTabs[\s\S]*?<SavedViewsBar \/>/);
   });
@@ -327,9 +336,9 @@ describe("support hub UI structure", () => {
   it("uses three support tracks and no legacy care or timing-risk language in Support Hub UI", () => {
     const timingRiskPattern = new RegExp(
       [
-        String.fromCharCode(83, 76, 65),
-        `${String.fromCharCode(83, 76, 65)} risk`,
-        `${String.fromCharCode(77, 101, 109, 98, 101, 114)} Care`,
+        String.fromCodePoint(83, 76, 65),
+        `${String.fromCodePoint(83, 76, 65)} risk`,
+        `${String.fromCodePoint(77, 101, 109, 98, 101, 114)} Care`,
       ].join("|"),
     );
 

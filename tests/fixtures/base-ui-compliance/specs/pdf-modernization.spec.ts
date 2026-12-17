@@ -1,6 +1,12 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
 import { test, expect } from "./test";
+
+function parseDocument(text: string | null) {
+  const document: unknown = JSON.parse(String(text));
+
+  return document;
+}
 
 test.use({
   fixture: { path: "/pdf-modernization.html", heading: "PDF editor contracts" },
@@ -24,7 +30,7 @@ test("public editor accepts keyboard input and preserves bold formatting", async
     .getByLabel("Document JSON", { exact: true })
     .textContent();
 
-  expect(JSON.parse(before!)).toMatchObject({ type: "doc" });
+  expect(parseDocument(before)).toMatchObject({ type: "doc" });
   expect(before).toContain('"type":"bold"');
   await expect(page.getByLabel("Document HTML", { exact: true })).toContainText(
     "<strong",
@@ -39,8 +45,8 @@ test("public editor accepts keyboard input and preserves bold formatting", async
     "<strong",
   );
   expect(
-    JSON.parse(
-      (await page.getByLabel("Document JSON", { exact: true }).textContent())!,
+    parseDocument(
+      await page.getByLabel("Document JSON", { exact: true }).textContent(),
     ),
   ).toMatchObject({
     type: "doc",
@@ -73,7 +79,7 @@ test("custom nodes retain attributes through HTML and ordinary rules remain rule
     .click();
   const output = page.getByLabel("Document JSON", { exact: true });
   const before = await output.textContent();
-  expect(JSON.parse(before!)).toMatchObject({
+  expect(parseDocument(before)).toMatchObject({
     type: "doc",
     content: [
       {
@@ -140,15 +146,15 @@ test("custom nodes retain attributes through HTML and ordinary rules remain rule
     .click();
   // Attribute key order is not document content; compare the complete parsed document.
   await expect
-    .poll(async () => JSON.parse((await output.textContent())!))
-    .toEqual(JSON.parse(before!));
+    .poll(async () => parseDocument(await output.textContent()))
+    .toEqual(parseDocument(before));
   await expect(page.getByRole("textbox")).toContainText(
     "Reviewed US donor clause",
   );
   await page
     .getByRole("button", { name: "Load ordinary rule", exact: true })
     .click();
-  expect(JSON.parse((await output.textContent())!)).toMatchObject({
+  expect(parseDocument(await output.textContent())).toMatchObject({
     type: "doc",
     content: [{ type: "horizontalRule" }],
   });

@@ -13,7 +13,15 @@ import {
   validateConfig,
 } from "../../../scripts/archon-factory/pack/.shared/config.mjs";
 
-type Json = Record<string, unknown>;
+type Config = ReturnType<typeof validConfig>;
+
+type ConfigFixture = Omit<Config, "owners" | "archon" | "git"> & {
+  archon: Partial<Config["archon"]>;
+  git: Partial<Config["git"]>;
+  owners: Record<string, { profile: string; githubLogin?: string }>;
+  bindings?: { deliver: string };
+  reviewProviders?: object;
+};
 
 const roots: string[] = [];
 
@@ -25,7 +33,7 @@ afterEach(() => {
   }
 });
 
-function validConfig(): Json {
+function validConfig() {
   return {
     version: 1,
     root: "/srv/core-factory",
@@ -57,7 +65,7 @@ function validConfig(): Json {
   };
 }
 
-function withChange(change: (config: Json) => void): Json {
+function withChange(change: (config: ConfigFixture) => void) {
   const config = validConfig();
   change(config);
 
@@ -96,131 +104,187 @@ describe("validateConfig", () => {
     ["an array", []],
     ["a string", "core-factory.json"],
   ])("refuses %s as a configuration", (_label, config) => {
-    expect(() => validateConfig(config)).toThrow(
-      /^Invalid factory configuration$/,
-    );
+    expect(() => {
+      validateConfig(config);
+    }).toThrow(/^Invalid factory configuration$/);
   });
 
-  it.each([
-    ["an unsupported version", "version", (c: Json) => (c.version = 2)],
-    ["a relative root", "root", (c: Json) => (c.root = "srv/core-factory")],
-    ["the filesystem root as root", "root", (c: Json) => (c.root = "/")],
+  it.each<[string, string, (config: ConfigFixture) => void]>([
+    [
+      "an unsupported version",
+      "version",
+      (c) => {
+        c.version = 2;
+      },
+    ],
+    [
+      "a relative root",
+      "root",
+      (c) => {
+        c.root = "srv/core-factory";
+      },
+    ],
+    [
+      "the filesystem root as root",
+      "root",
+      (c) => {
+        c.root = "/";
+      },
+    ],
     [
       "a non-normalized root",
       "root",
-      (c: Json) => (c.root = "/srv/x/../core-factory"),
+      (c) => {
+        c.root = "/srv/x/../core-factory";
+      },
     ],
     [
       "a root containing a newline",
       "root",
-      (c: Json) => (c.root = "/srv/core\n-factory"),
+      (c) => {
+        c.root = "/srv/core\n-factory";
+      },
     ],
     [
       "a malformed repository slug",
       "repository",
-      (c: Json) => ((c.repository as Json).slug = "core"),
+      (c) => {
+        c.repository.slug = "core";
+      },
     ],
     [
       "an unknown merge method",
       "repository",
-      (c: Json) => ((c.repository as Json).mergeMethod = "fast-forward"),
+      (c) => {
+        c.repository.mergeMethod = "fast-forward";
+      },
     ],
     [
       "a blank target branch",
       "repository",
-      (c: Json) => ((c.repository as Json).targetBranch = "  "),
+      (c) => {
+        c.repository.targetBranch = "  ";
+      },
     ],
     [
       "a relative Archon executable",
       "archon",
-      (c: Json) => ((c.archon as Json).executable = "archon"),
+      (c) => {
+        c.archon.executable = "archon";
+      },
     ],
     [
       "a missing Archon host id",
       "archon",
-      (c: Json) => delete (c.archon as Json).hostId,
+      (c) => {
+        delete c.archon.hostId;
+      },
     ],
     [
       "a missing Git author email",
       "git",
-      (c: Json) => delete (c.git as Json).authorEmail,
+      (c) => {
+        delete c.git.authorEmail;
+      },
     ],
     [
       "a relative GitHub config dir",
       "github",
-      (c: Json) => ((c.github as Json).configDir = "gh"),
+      (c) => {
+        c.github.configDir = "gh";
+      },
     ],
     [
       "a tagged executor image",
       "executor",
-      (c: Json) => ((c.executor as Json).image = "core-check:latest"),
+      (c) => {
+        c.executor.image = "core-check:latest";
+      },
     ],
     [
       "a short image digest",
       "executor",
-      (c: Json) => ((c.executor as Json).image = `sha256:${"e".repeat(63)}`),
+      (c) => {
+        c.executor.image = `sha256:${"e".repeat(63)}`;
+      },
     ],
     [
       "an uppercase image digest",
       "executor",
-      (c: Json) => ((c.executor as Json).image = `sha256:${"E".repeat(64)}`),
+      (c) => {
+        c.executor.image = `sha256:${"E".repeat(64)}`;
+      },
     ],
     [
       "a relative docker executable",
       "executor",
-      (c: Json) => ((c.executor as Json).docker = "docker"),
+      (c) => {
+        c.executor.docker = "docker";
+      },
     ],
-    ["no owners", "owners", (c: Json) => (c.owners = {})],
+    [
+      "no owners",
+      "owners",
+      (c) => {
+        c.owners = {};
+      },
+    ],
     [
       "an uppercase owner alias",
       "owners",
-      (c: Json) =>
-        (c.owners = {
+      (c) => {
+        c.owners = {
           Operator: { profile: "/home/admin/.claude", githubLogin: "operator" },
-        }),
+        };
+      },
     ],
     [
       "an owner without a GitHub login",
       "owners",
-      (c: Json) =>
-        (c.owners = { operator: { profile: "/home/admin/.claude" } }),
+      (c) => {
+        c.owners = { operator: { profile: "/home/admin/.claude" } };
+      },
     ],
     [
       "an unknown default end state",
       "defaultEndState",
-      (c: Json) => (c.defaultEndState = "DONE"),
+      (c) => {
+        c.defaultEndState = "DONE";
+      },
     ],
   ])("refuses %s", (_label, field, change) => {
-    expect(() => validateConfig(withChange(change))).toThrow(
-      new RegExp(`^Invalid factory configuration: ${field}$`),
-    );
+    const config = withChange(change);
+    expect(() => {
+      validateConfig(config);
+    }).toThrow(new RegExp(`^Invalid factory configuration: ${field}$`));
   });
 
   // I10: CLI trigger bindings are retired (every start is a signed webhook),
   // so a configuration without them is valid, and an older one that still
   // carries the key keeps validating.
   it("accepts a configuration without the retired trigger bindings", () => {
-    const config = withChange((value) => delete value.bindings);
+    const config = withChange((value) => {
+      delete value.bindings;
+    });
+
     expect(validateConfig(config)).toBe(config);
   });
 
   it("still accepts an older configuration that carries the bindings key", () => {
-    const config = withChange(
-      (value) => (value.bindings = { deliver: "relative" }),
-    );
+    const config = withChange((value) => {
+      value.bindings = { deliver: "relative" };
+    });
 
     expect(validateConfig(config)).toBe(config);
   });
 
   it("names every invalid field in one refusal", () => {
-    const config = withChange((value) => {
-      delete value.executor;
-      value.defaultEndState = "DONE";
-    });
+    const { executor: _executor, ...config } = validConfig();
+    config.defaultEndState = "DONE";
 
-    expect(() => validateConfig(config)).toThrow(
-      /^Invalid factory configuration: executor, defaultEndState$/,
-    );
+    expect(() => {
+      validateConfig(config);
+    }).toThrow(/^Invalid factory configuration: executor, defaultEndState$/);
   });
 });
 
@@ -239,16 +303,11 @@ describe("reviewProviders", () => {
       ];
     });
 
-    expect({
-      absent: reviewProviders(validateConfig(validConfig())),
-      configured: reviewProviders(validateConfig(configured)),
-    }).toEqual({
-      absent: [],
-      configured: [
-        coderabbit,
-        { login: "codex", required: true, skipMarkers: [] },
-      ],
-    });
+    expect(reviewProviders(validateConfig(validConfig()))).toEqual([]);
+    expect(reviewProviders(validateConfig(configured))).toEqual([
+      coderabbit,
+      { login: "codex", required: true, skipMarkers: [] },
+    ]);
   });
 
   it.each([
@@ -259,11 +318,13 @@ describe("reviewProviders", () => {
     ["missing skip markers", [{ login: "codex", required: true }]],
     ["an empty skip marker", [{ ...coderabbit, skipMarkers: [" "] }]],
   ])("refuses %s", (_label, providers) => {
-    expect(() =>
-      validateConfig(
-        withChange((value) => (value.reviewProviders = providers)),
-      ),
-    ).toThrow(/^Invalid factory configuration: reviewProviders$/);
+    const config = withChange((value) => {
+      value.reviewProviders = providers;
+    });
+
+    expect(() => {
+      validateConfig(config);
+    }).toThrow(/^Invalid factory configuration: reviewProviders$/);
   });
 });
 
@@ -335,8 +396,8 @@ describe("loadConfig", () => {
       }),
     );
 
-    expect(() => loadConfig(file)).toThrow(
-      /^Invalid factory configuration: version$/,
-    );
+    expect(() => {
+      loadConfig(file);
+    }).toThrow(/^Invalid factory configuration: version$/);
   });
 });

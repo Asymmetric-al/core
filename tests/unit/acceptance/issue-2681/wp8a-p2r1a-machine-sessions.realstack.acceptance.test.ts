@@ -1,5 +1,5 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -17,9 +17,18 @@ import {
   seedTwoTenants,
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
-import type { Fixture, Outcome } from "./wp8a-p2r1a-harness";
+import type { Fixture } from "./wp8a-p2r1a-harness";
+import { readCommand, readInteger, readRow } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -37,8 +46,8 @@ const succeeded = (object = paymentIntent()) => ({
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R1a: the provider-request machine, two committed sessions (real stack; the races commit and remove their own tenants)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sessions: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sessions: Client[] = [];
     beforeAll(() => db.connect());
 
     afterAll(async () => {
@@ -50,7 +59,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function openSession() {
-      const s = new pg.Client({ connectionString: ADMIN_URL });
+      const s = new Client({ connectionString: ADMIN_URL });
       s.on("error", () => {});
       await s.connect();
       sessions.push(s);
@@ -85,15 +94,15 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function asService(s: pg.Client, sql: string, params: unknown[]) {
+    async function asService(s: Client, sql: string, params: unknown[]) {
       await s.query("SET LOCAL ROLE service_role");
 
-      return (await s.query(sql, params)).rows[0].r as Outcome;
+      return readCommand((await s.query(sql, params)).rows[0]);
     }
 
-    async function race(
-      first: (s: pg.Client) => Promise<Outcome>,
-      second: (s: pg.Client) => Promise<Outcome>,
+    async function race<A, B>(
+      first: (s: Client) => Promise<A>,
+      second: (s: Client) => Promise<B>,
     ) {
       const [s1, s2, watcher] = [
         await openSession(),
@@ -101,25 +110,34 @@ describe.skipIf(!ADMIN_URL)(
         await openSession(),
       ];
 
-      const pid2 = (await s2.query("SELECT pg_backend_pid() AS pid")).rows[0]
-        .pid;
+      const pid2 = readInteger(
+        readRow((await s2.query("SELECT pg_backend_pid() AS pid")).rows[0]).pid,
+      );
 
       await s1.query("BEGIN");
       const out1 = await first(s1);
       await s2.query("BEGIN");
-      const early: { settled?: { value: Outcome } | { error: unknown } } = {};
 
-      const pending = second(s2).then(
-        (value) => ({ value }),
-        (error: unknown) => ({ error }),
-      );
+      type Settlement = { value: B } | { error: unknown };
 
-      void pending.then((settled) => {
-        early.settled = settled;
+      let early: Settlement | undefined;
+
+      async function observe(): Promise<Settlement> {
+        try {
+          return { value: await second(s2) };
+        } catch (error) {
+          return { error };
+        }
+      }
+
+      const pending = observe().then((settled) => {
+        early = settled;
+
+        return settled;
       });
 
       for (let i = 0; i < 200; i += 1) {
-        const settledEarly = early.settled;
+        const settledEarly = early;
 
         if (settledEarly !== undefined) {
           if ("error" in settledEarly) {
@@ -131,7 +149,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        const r = await watcher.query(
+        const r = await watcher.query<{ wait_event_type: string | null }>(
           "SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1",
           [pid2],
         );
@@ -144,7 +162,9 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error("the second session never waited on the row lock");
         }
 
-        await new Promise((done) => setTimeout(done, 50));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 50);
+        });
       }
 
       await s1.query("COMMIT");
@@ -162,14 +182,19 @@ describe.skipIf(!ADMIN_URL)(
 
     const claimIn =
       (operationId: string, lease = 300) =>
-      (s: pg.Client) =>
+      (s: Client) =>
         asService(s, "SELECT public.claim_provider_operation($1, $2) AS r", [
           operationId,
           lease,
         ]);
 
     const reportIn =
-      (operationId: string, n: number, result: object) => (s: pg.Client) =>
+      (
+        operationId: string,
+        n: number,
+        result: ReturnType<typeof notPerformed>,
+      ) =>
+      (s: Client) =>
         asService(
           s,
           "SELECT public.record_provider_operation_result($1, $2, $3::jsonb) AS r",
@@ -180,7 +205,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       const count = async (sql: string) =>
-        (await db.query(sql, [fx.A.tenant])).rows[0].n as number;
+        readInteger(readRow((await db.query(sql, [fx.A.tenant])).rows[0]).n);
 
       return {
         tasks: await count(
@@ -196,27 +221,23 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("T6 (bot round): race() stops at once when the second session finishes before it waits on the lock: an early rejection fails with its own SQL error, an early success fails explicitly", async () => {
-      const quick = async (s: pg.Client) =>
-        (await s.query("SELECT 1 AS r")).rows[0].r as Outcome;
+      const quick = async (s: Client) =>
+        readInteger(readRow((await s.query("SELECT 1 AS r")).rows[0]).r);
 
       const started = Date.now();
 
       try {
-        const rejected = await race(
-          quick,
-          async (s) =>
-            (await s.query("SELECT 1 / 0 AS r")).rows[0].r as Outcome,
-        ).then(
-          () => "no error",
-          (error: { code?: string }) => error.code,
-        );
+        const rejected = await race(quick, async (s) =>
+          readInteger(readRow((await s.query("SELECT 1 / 0 AS r")).rows[0]).r),
+        )
+          .then(() => "no error")
+          .catch((error: unknown) => readRow(error).code);
 
         expect(rejected).toBe("22012");
 
-        const succeededEarly = await race(quick, quick).then(
-          () => "no error",
-          (error: Error) => error.message,
-        );
+        const succeededEarly = await race(quick, quick)
+          .then(() => "no error")
+          .catch((error: unknown) => readRow(error).message);
 
         expect(succeededEarly).toBe(
           "the second session finished before it waited on the row lock",
@@ -322,16 +343,18 @@ describe.skipIf(!ADMIN_URL)(
         });
         await role(db, null);
 
-        const grants = (
-          await db.query(
-            `SELECT has_table_privilege('tenant_guard', 'public.donations', 'INSERT') AS donations,
+        const grants = readRow(
+          (
+            await db.query(
+              `SELECT has_table_privilege('tenant_guard', 'public.donations', 'INSERT') AS donations,
                     has_table_privilege('tenant_guard', 'public.donation_intake_lines', 'INSERT') AS lines,
                     has_table_privilege('tenant_guard', 'public.donation_saga_outbox', 'INSERT') AS outbox,
                     has_column_privilege('tenant_guard', 'public.donation_saga_outbox', 'max_attempts', 'INSERT') AS max_attempts,
                     has_column_privilege('tenant_guard', 'public.donation_saga_outbox', 'request_params', 'INSERT') AS request_params,
                     has_function_privilege('tenant_guard', 'public.normalize_currency_code(text)', 'EXECUTE') AS normalize`,
-          )
-        ).rows[0];
+            )
+          ).rows[0],
+        );
 
         expect(grants).toEqual({
           donations: false,
@@ -349,19 +372,25 @@ describe.skipIf(!ADMIN_URL)(
     const intakeRow = async (donationId: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT ctid::text AS ctid, stripe_payment_intent_id, updated_at FROM public.donations WHERE id = $1",
-          [donationId],
-        )
-      ).rows[0] as Record<string, unknown>;
+      return must(
+        (
+          await db.query<{
+            ctid: string;
+            stripe_payment_intent_id: string | null;
+            updated_at: Date | null;
+          }>(
+            "SELECT ctid::text AS ctid, stripe_payment_intent_id, updated_at FROM public.donations WHERE id = $1",
+            [donationId],
+          )
+        ).rows[0],
+      );
     };
 
     it("F2: the report locks the intake row after the request row: while another session holds the intake, the report waits (55P03 under a short lock_timeout); when that session commits another payment reference, the report is 23514 intake_names_another_object", async () => {
       await db.query("BEGIN");
       const fx = await seedTwoTenants(db);
       await db.query("COMMIT");
-      let holder: pg.Client | undefined;
+      let holder: Client | undefined;
 
       try {
         const intake = await committed(() => guardIntake(db, fx.A));
@@ -392,30 +421,40 @@ describe.skipIf(!ADMIN_URL)(
 
         const timedOut = await reporter
           .query(call, [intake.operationId, JSON.stringify(succeeded(object))])
-          .then(
-            () => "no error",
-            (error: { code?: string }) => error.code,
-          );
+          .then(() => "no error")
+          .catch((error: unknown) => readRow(error).code);
 
         await reporter.query("ROLLBACK");
         expect(timedOut).toBe("55P03");
 
-        const pid = (await reporter.query("SELECT pg_backend_pid() AS pid"))
-          .rows[0].pid;
+        const pid = readInteger(
+          readRow(
+            (await reporter.query("SELECT pg_backend_pid() AS pid")).rows[0],
+          ).pid,
+        );
 
         await reporter.query("BEGIN");
         await reporter.query("SET LOCAL ROLE service_role");
 
-        const pending = reporter
-          .query(call, [intake.operationId, JSON.stringify(succeeded(object))])
-          .then(
-            () => "no error",
-            (error: { code?: string; message?: string }) =>
-              `${error.code} ${error.message}`,
-          );
+        const reportWhileLocked = async () => {
+          try {
+            await reporter.query(call, [
+              intake.operationId,
+              JSON.stringify(succeeded(object)),
+            ]);
+
+            return "no error";
+          } catch (error) {
+            const { code, message } = readRow(error);
+
+            return `${String(code)} ${String(message)}`;
+          }
+        };
+
+        const pending = reportWhileLocked();
 
         for (let i = 0; i < 200; i += 1) {
-          const r = await watcher.query(
+          const r = await watcher.query<{ wait_event_type: string | null }>(
             "SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1",
             [pid],
           );
@@ -428,7 +467,9 @@ describe.skipIf(!ADMIN_URL)(
             throw new Error("the report never waited on the intake");
           }
 
-          await new Promise((done) => setTimeout(done, 50));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 50);
+          });
         }
 
         const requestRowLock = await watcher
@@ -436,10 +477,8 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT id FROM public.donation_saga_outbox WHERE id = $1 FOR UPDATE NOWAIT",
             [intake.operationId],
           )
-          .then(
-            () => "no error",
-            (error: { code?: string }) => error.code,
-          );
+          .then(() => "no error")
+          .catch((error: unknown) => readRow(error).code);
 
         expect(requestRowLock).toBe("55P03");
         const other = paymentIntent();

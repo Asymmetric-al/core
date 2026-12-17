@@ -1,8 +1,8 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
@@ -34,10 +34,6 @@ vi.mock("@asym/lib/hooks", () => ({
       dueToday: 0,
     },
   }),
-}));
-
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
 
 beforeEach(() => {
@@ -99,7 +95,7 @@ function startRetry() {
   return { view, button };
 }
 
-it("keeps focus on Try again while tasks reload, then lands on the page heading", () => {
+test("keeps focus on Try again while tasks reload, then lands on the page heading", () => {
   const { view, button } = startRetry();
   state.loading = false;
   state.tasks = [task];
@@ -110,7 +106,7 @@ it("keeps focus on Try again while tasks reload, then lands on the page heading"
   );
 });
 
-it("leaves focus on Try again when the tasks still can't load", () => {
+test("leaves focus on Try again when the tasks still can't load", () => {
   const { view, button } = startRetry();
   state.loading = false;
   state.error = "Still failing";
@@ -120,7 +116,7 @@ it("leaves focus on Try again when the tasks still can't load", () => {
   expect(screen.getByRole("alert").textContent).toContain("Still failing");
 });
 
-it("lands on the page heading when the tasks recover on their own while Try again has focus", () => {
+test("lands on the page heading when the tasks recover on their own while Try again has focus", () => {
   const view = render(<TasksPage />);
   const button = screen.getByRole("button", { name: "Try again" });
   button.focus();
@@ -136,7 +132,7 @@ it("lands on the page heading when the tasks recover on their own while Try agai
   );
 });
 
-it("announces again when the tasks fail with the same message", () => {
+test("announces again when the tasks fail with the same message", () => {
   const view = render(<TasksPage />);
   const firstAlert = screen.getByRole("alert");
   const button = screen.getByRole("button", { name: "Try again" });

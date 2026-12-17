@@ -1,5 +1,17 @@
+import type { MissionaryDonorSourceRow } from "../../../../../packages/api/src/missionary-portal/donors";
+import type { MissionaryPortalTaskRow } from "../../../../../packages/api/src/missionary-portal/model";
+import { isObjectValue } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import * as followers from "../../../../../packages/api/src/follower-requests";
 import * as follower from "../../../../../packages/api/src/follower-requests/request";
@@ -9,68 +21,57 @@ import {
   buildMissionaryPortalSnapshot,
   mapMissionaryTask,
 } from "../../../../../packages/api/src/missionary-portal/model";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { callerFetch } from "../admin/organization-funds-fixture";
 
-import type * as AuthModule from "../../../../../packages/auth/context";
-
-const fake = vi.hoisted(() => ({
-  rows: [] as unknown[],
-  row: null as unknown,
-}));
+let followerRows: unknown[];
+let decision: ReturnType<typeof followerRow> | null;
 
 const tenant = "00000000-0000-4000-8000-0000000000a1";
 const caller = "00000000-0000-4000-8000-0000000000a2";
 const assignment = "00000000-0000-4000-8000-0000000000a3";
 const requestId = "00000000-0000-4000-8000-0000000000a4";
 
-function chain(result: () => { data: unknown; error: null }) {
-  const query = {
-    select: () => query,
-    eq: () => query,
-    order: () => query,
-    maybeSingle: async () => result(),
-    then: (resolve: (value: unknown) => unknown) => resolve(result()),
-  };
+const rejected: unknown[] = [];
 
-  return query;
-}
+const missionaryCaller = {
+  userId: caller,
+  profileId: caller,
+  tenantId: tenant,
+  assignmentId: assignment,
+  role: "missionary",
+  isTenantAdmin: false,
+  staffRole: null,
+  revision: "1",
+  email: null,
+} as const;
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: async () => ({
-      rpc: (name: string) =>
-        chain(() => ({
-          data:
-            name === "missionary_own_workspace_record"
-              ? { id: caller }
-              : name === "decide_follower_request"
-                ? fake.row
-                : fake.rows,
-          error: null,
-        })),
-    }),
-  }),
+const send = callerFetch(
+  missionaryCaller,
+  async ({ pathname, origin }, request) => {
+    if (origin !== "http://127.0.0.1:54321" || request.method !== "POST") {
+      throw new Error("Unexpected follower request");
+    }
+
+    switch (pathname) {
+      case "/rest/v1/rpc/missionary_own_workspace_record": {
+        return Response.json([{ id: caller }]);
+      }
+
+      case "/rest/v1/rpc/decide_follower_request": {
+        return Response.json(decision === null ? [] : [decision]);
+      }
+
+      case "/rest/v1/rpc/missionary_own_follower_requests": {
+        return Response.json(followerRows);
+      }
+
+      default: {
+        throw new Error(`Unexpected follower call: ${pathname}`);
+      }
+    }
+  },
+  "test-token",
 );
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: async () => ({
-    userId: caller,
-    profileId: caller,
-    tenantId: tenant,
-    isAuthenticated: true,
-    role: "missionary",
-    memberships: membershipsForRole("missionary", tenant),
-    assignment: {
-      assignmentId: assignment,
-      membershipRole: "missionary",
-      tenantId: tenant,
-      userId: caller,
-    },
-  }),
-}));
 
 const ROOK = "donor-rook";
 const SAGE = "donor-sage";
@@ -138,7 +139,7 @@ const rookDonor = {
   has_active_pledge: true,
   giving_preferences: { defaultAnonymousToRecipient: false },
   named_to_worker: true,
-  donor_is_restricted_party: true as unknown,
+  donor_is_restricted_party: true,
 };
 
 const sageDonor = {
@@ -161,7 +162,7 @@ const sageDonor = {
   spouse: null,
   notes: "Note Sage",
   tags: ["tag-sage"],
-  donor_is_restricted_party: false as unknown,
+  donor_is_restricted_party: false,
 };
 
 const { donor_is_restricted_party: _missingFact, ...rookWithoutFact } =
@@ -204,10 +205,10 @@ const pledges = [
 ];
 
 describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is an anonymous partner", () => {
-  const build = (donor: Record<string, unknown>) =>
+  const build = (donor: MissionaryDonorSourceRow) =>
     buildMissionaryDonorRows({
       workerId: caller,
-      donors: [donor as never, sageDonor as never],
+      donors: [donor, sageDonor],
       activities,
       pledges,
     });
@@ -220,7 +221,8 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
     "a donor whose fact is %s is hidden field by field; the stats stay",
     (_label, donor) => {
       const rows = build(donor);
-      const rook = rows.find((row) => row.id === ROOK)!;
+      const rook = rows.find((row) => row.id === ROOK);
+      assert.isDefined(rook);
       expect(rook).toEqual({
         id: ROOK,
         type: "Individual",
@@ -260,7 +262,8 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
   );
 
   it("a donor whose fact is false and who chose to be named is shown by name", () => {
-    const sage = build(rookDonor).find((row) => row.id === SAGE)!;
+    const sage = build(rookDonor).find((row) => row.id === SAGE);
+    assert.isDefined(sage);
     expect(sage.name).toBe("Donor Sage");
     expect(sage.email).toBe("sage@example.test");
     expect(sage.is_anonymous).toBe(false);
@@ -308,10 +311,10 @@ const gift = (id: string, donorId: string | null, amount: number) => ({
   created_at: "2026-11-03",
 });
 
-const taskFor = (id: string, donor: Record<string, unknown> | null) => ({
+const taskFor = (id: string, donor: MissionaryPortalTaskRow["donor"]) => ({
   id,
   missionary_id: caller,
-  donor_id: (donor?.id as string | undefined) ?? null,
+  donor_id: donor?.id ?? null,
   title: "Follow up",
   description: null,
   task_type: "call",
@@ -322,16 +325,17 @@ const taskFor = (id: string, donor: Record<string, unknown> | null) => ({
   completed_at: null,
   created_at: "2026-11-03",
   updated_at: "2026-11-03",
-  donor: donor as never,
+  donor,
 });
 
-const namedByReader = (donor: {
-  giving_preferences?: unknown;
-  donor_is_restricted_party?: unknown;
-}) =>
+const namedByReader = (
+  donor: Pick<
+    MissionaryDonorSourceRow,
+    "giving_preferences" | "donor_is_restricted_party"
+  >,
+) =>
   donor.donor_is_restricted_party === false &&
-  (donor.giving_preferences as { defaultAnonymousToRecipient?: unknown })
-    ?.defaultAnonymousToRecipient === false;
+  donor.giving_preferences?.defaultAnonymousToRecipient === false;
 
 const embedOf = (donor: typeof rookDonor | typeof sageDonor) => ({
   id: donor.id,
@@ -352,7 +356,7 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
         gift("gift-sage", SAGE, 3333),
         gift("gift-unread", "donor-not-read", 4444),
       ],
-      donors: [rookDonor as never, sageDonor as never],
+      donors: [rookDonor, sageDonor],
       tasks: [
         taskFor("task-rook", embedOf(rookDonor)),
         taskFor("task-sage", embedOf(sageDonor)),
@@ -361,7 +365,8 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
     });
 
   it("a restricted donor's relationship is an anonymous partner; the stats stay", () => {
-    const rook = snapshot().donorRelationships.find((d) => d.id === ROOK)!;
+    const rook = snapshot().donorRelationships.find((d) => d.id === ROOK);
+    assert.isDefined(rook);
     expect(rook).toMatchObject({
       displayName: "Anonymous partner",
       email: null,
@@ -414,13 +419,13 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
 
   it("a task keeps the donor id and hides the restricted donor's name, e-mail and photo", () => {
     const tasks = snapshot().tasks;
-    expect(tasks.find((t) => t.id === "task-rook")!.donor).toEqual({
+    expect(tasks.find((t) => t.id === "task-rook")).toHaveProperty("donor", {
       id: ROOK,
       name: "Anonymous partner",
       email: null,
       avatar_url: null,
     });
-    expect(tasks.find((t) => t.id === "task-sage")!.donor).toEqual({
+    expect(tasks.find((t) => t.id === "task-sage")).toHaveProperty("donor", {
       id: SAGE,
       name: "Donor Sage",
       email: "sage@example.test",
@@ -436,7 +441,8 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
   ])(
     "mapMissionaryTask hides a donor whose reader flag is %s (AL-2671 lane A4b: the task reader decides restriction and anonymity in SQL)",
     (_label, flag) => {
-      const donor: Record<string, unknown> = embedOf(sageDonor);
+      const donor: NonNullable<MissionaryPortalTaskRow["donor"]> =
+        embedOf(sageDonor);
 
       if (flag === undefined) {
         delete donor.named_to_worker;
@@ -474,7 +480,7 @@ describe("AL-2678 WP5 part 2-r2s, D7: a metrics gift keeps its donor id only for
       },
     ];
 
-    expect(redactAnonymousGiftDonors(gifts, donors as never)).toEqual([
+    expect(redactAnonymousGiftDonors(gifts, donors)).toEqual([
       { id: "g1", donor_id: null, amount: 1111 },
       { id: "g2", donor_id: SAGE, amount: 3333 },
     ]);
@@ -482,12 +488,15 @@ describe("AL-2678 WP5 part 2-r2s, D7: a metrics gift keeps its donor id only for
 
   it("a donor row read without the fact hides the gift's donor", () => {
     expect(
-      redactAnonymousGiftDonors([{ id: "g1", donor_id: SAGE }], [
-        {
-          id: SAGE,
-          named_to_worker: true,
-        },
-      ] as never),
+      redactAnonymousGiftDonors(
+        [{ id: "g1", donor_id: SAGE }],
+        [
+          {
+            id: SAGE,
+            named_to_worker: true,
+          },
+        ],
+      ),
     ).toEqual([{ id: "g1", donor_id: null }]);
   });
 });
@@ -503,6 +512,15 @@ const followerEmbed = (donor: typeof rookDonor | typeof sageDonor) => ({
   donor_is_restricted_party: donor.donor_is_restricted_party,
 });
 
+function joinedDonor(embed: ReturnType<typeof followerEmbed>, _wrap: boolean) {
+  return {
+    donor_name: embed.name,
+    donor_avatar_url: embed.avatar_url,
+    donor_total_given: embed.total_given,
+    donor_named_to_worker: namedByReader(embed),
+  };
+}
+
 const followerRow = (
   id: string,
   donor: typeof rookDonor | typeof sageDonor,
@@ -517,19 +535,13 @@ const followerRow = (
   ...joinedDonor(followerEmbed(donor), wrap),
 });
 
-function joinedDonor(embed: Record<string, unknown>, _wrap: boolean) {
-  return {
-    donor_name: embed.name,
-    donor_avatar_url: embed.avatar_url,
-    donor_total_given: embed.total_given,
-    donor_named_to_worker: namedByReader(embed),
-  };
-}
-
 const get = () =>
   followers.GET(
     new NextRequest("https://app.test/api/follower-requests?status=pending", {
-      headers: { authorization: "Bearer test-token" },
+      headers: {
+        authorization: "Bearer test-token",
+        "x-asym-role-class": "missionary",
+      },
     }),
   );
 
@@ -539,6 +551,7 @@ const approve = () =>
       method: "PATCH",
       headers: {
         authorization: "Bearer test-token",
+        "x-asym-role-class": "missionary",
         "content-type": "application/json",
       },
       body: JSON.stringify({ status: "approved", access_level: "view" }),
@@ -548,8 +561,30 @@ const approve = () =>
 
 describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
   beforeEach(() => {
-    fake.rows = [];
-    fake.row = null;
+    rejected.length = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        try {
+          return await send(input, init);
+        } catch (error) {
+          rejected.push(error);
+          throw error;
+        }
+      }),
+    );
+    followerRows = [];
+    decision = null;
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+
+    if (rejected.length > 0) {
+      throw new AggregateError(
+        rejected.splice(0),
+        "Unexpected offline request",
+      );
+    }
   });
 
   it.each([
@@ -558,18 +593,27 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
   ])(
     "GET hides a restricted donor whose embed is %s: no id, the label, AP, no photo",
     async (_label, wrap) => {
-      fake.rows = [
+      followerRows = [
         followerRow("req-rook", rookDonor, wrap),
         followerRow("req-sage", sageDonor, wrap),
       ];
       const response = await get();
 
-      const body = (await response.json()) as {
-        requests: Record<string, unknown>[];
-      };
+      const body: unknown = await response.json();
+
+      const { requests } = z
+        .object({ requests: z.array(z.unknown()) })
+        .parse(body);
+
+      const byId = (id: string) =>
+        requests.find((request) => {
+          assert(isObjectValue(request));
+
+          return "id" in request && request.id === id;
+        });
 
       expect(response.status).toBe(200);
-      expect(body.requests.find((r) => r.id === "req-rook")).toEqual({
+      expect(byId("req-rook")).toEqual({
         id: "req-rook",
         donor_id: null,
         name: "Anonymous partner",
@@ -580,7 +624,7 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
         created_at: "2026-11-04",
         initials: "AP",
       });
-      expect(body.requests.find((r) => r.id === "req-sage")).toMatchObject({
+      expect(byId("req-sage")).toMatchObject({
         donor_id: SAGE,
         name: "Donor Sage",
         initials: "DS",
@@ -592,23 +636,20 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
   it("GET hides a donor whose row lacks the reader's flag (AL-2671 lane A4b: the follower reader decides restriction and anonymity in SQL)", async () => {
     const row = followerRow("req-sage", sageDonor, false);
 
-    const { donor_named_to_worker: _gone, ...joined } = row as Record<
-      string,
-      unknown
-    >;
+    const { donor_named_to_worker: _gone, ...joined } = row;
 
-    fake.rows = [joined];
+    followerRows = [joined];
 
-    const body = (await (await get()).json()) as {
-      requests: Record<string, unknown>[];
-    };
-
-    expect(body.requests[0]).toMatchObject({
-      donor_id: null,
-      name: "Anonymous partner",
-      avatar_url: null,
-      initials: "AP",
-    });
+    const response = await get();
+    await expect(response.json()).resolves.toHaveProperty(
+      "requests.0",
+      expect.objectContaining({
+        donor_id: null,
+        name: "Anonymous partner",
+        avatar_url: null,
+        initials: "AP",
+      }),
+    );
   });
 
   it.each([
@@ -617,18 +658,16 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
   ])(
     "PATCH answers a restricted donor's request with no donor (embed as %s)",
     async (_label, wrap) => {
-      fake.row = {
+      decision = {
         ...followerRow("req-rook", rookDonor, wrap),
         status: "approved",
       };
       const response = await approve();
 
-      const body = (await response.json()) as {
-        request: Record<string, unknown>;
-      };
+      const body: unknown = await response.json();
 
       expect(response.status).toBe(200);
-      expect(body.request).toEqual({
+      expect(body).toHaveProperty("request", {
         id: "req-rook",
         donor_id: null,
         status: "approved",
@@ -644,16 +683,14 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
   );
 
   it("PATCH answers a shown donor's request with the donor's id, name and photo only (fix 7)", async () => {
-    fake.row = {
+    decision = {
       ...followerRow("req-sage", sageDonor, true),
       status: "approved",
     };
 
-    const body = (await (await approve()).json()) as {
-      request: Record<string, unknown>;
-    };
+    const body: unknown = await (await approve()).json();
 
-    expect(body.request).toEqual({
+    expect(body).toHaveProperty("request", {
       id: "req-sage",
       donor_id: SAGE,
       status: "approved",

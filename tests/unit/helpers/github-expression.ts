@@ -12,6 +12,8 @@
  * never silently evaluate an expression it does not understand.
  */
 
+import { isBoolean, isNumber, isObject, isString } from "./workflow-values";
+
 export type ExprValue =
   | string
   | number
@@ -64,7 +66,7 @@ function tokenize(source: string): Token[] {
   let i = 0;
 
   while (i < source.length) {
-    const ch = source[i]!;
+    const ch = source.charAt(i);
 
     if (/\s/.test(ch)) {
       i += 1;
@@ -117,7 +119,11 @@ function tokenize(source: string): Token[] {
       continue;
     }
 
-    const op = OPERATORS.find((candidate) => source.startsWith(candidate, i));
+    const start = i;
+
+    const op = OPERATORS.find((candidate) =>
+      source.startsWith(candidate, start),
+    );
 
     if (op) {
       tokens.push({ type: "op", value: op });
@@ -128,8 +134,6 @@ function tokenize(source: string): Token[] {
     throw new Error(`Unexpected character ${JSON.stringify(ch)} at ${i}`);
   }
 
-  tokens.push({ type: "end" });
-
   return tokens;
 }
 
@@ -138,8 +142,10 @@ export function unwrapExpression(source: string): string {
   const trimmed = source.trim();
   const match = /^\$\{\{([\s\S]*)\}\}$/.exec(trimmed);
 
-  if (match && !match[1]!.includes("${{")) {
-    return match[1]!.trim();
+  const inner = match?.[1];
+
+  if (inner !== undefined && !inner.includes("${{")) {
+    return inner.trim();
   }
 
   return trimmed;
@@ -148,7 +154,7 @@ export function unwrapExpression(source: string): string {
 export function parseExpression(source: string): ExprNode {
   const tokens = tokenize(unwrapExpression(source));
   let pos = 0;
-  const peek = (): Token => tokens[pos]!;
+  const peek = (): Token => tokens[pos] ?? { type: "end" };
 
   const isOp = (value: string): boolean => {
     const token = peek();
@@ -189,25 +195,45 @@ export function parseExpression(source: string): ExprNode {
   const parseEquality = (): ExprNode => {
     let left = parseComparison();
 
-    while (isOp("==") || isOp("!=")) {
-      const op = (peek() as { value: "==" | "!=" }).value;
-      pos += 1;
-      left = { kind: "binary", op, left, right: parseComparison() };
-    }
+    for (;;) {
+      const token = peek();
 
-    return left;
+      if (
+        token.type !== "op" ||
+        (token.value !== "==" && token.value !== "!=")
+      ) {
+        return left;
+      }
+
+      pos += 1;
+      left = {
+        kind: "binary",
+        op: token.value,
+        left,
+        right: parseComparison(),
+      };
+    }
   };
 
   const parseComparison = (): ExprNode => {
     let left = parseUnary();
 
-    while (isOp("<") || isOp("<=") || isOp(">") || isOp(">=")) {
-      const op = (peek() as { value: "<" | "<=" | ">" | ">=" }).value;
-      pos += 1;
-      left = { kind: "binary", op, left, right: parseUnary() };
-    }
+    for (;;) {
+      const token = peek();
 
-    return left;
+      if (
+        token.type !== "op" ||
+        (token.value !== "<" &&
+          token.value !== "<=" &&
+          token.value !== ">" &&
+          token.value !== ">=")
+      ) {
+        return left;
+      }
+
+      pos += 1;
+      left = { kind: "binary", op: token.value, left, right: parseUnary() };
+    }
   };
 
   const parseUnary = (): ExprNode => {
@@ -236,7 +262,7 @@ export function parseExpression(source: string): ExprNode {
         }
 
         pos += 1;
-        node = { kind: "member", object: node, property: String(token.value) };
+        node = { kind: "member", object: node, property: token.value };
         continue;
       }
 
@@ -319,58 +345,54 @@ export function parseExpression(source: string): ExprNode {
 
 /** Structural AST equality; `==` / `!=` operands compare order-insensitively. */
 export function exprEquals(a: ExprNode, b: ExprNode): boolean {
-  if (a.kind !== b.kind) {
-    return false;
-  }
-
   switch (a.kind) {
     case "literal": {
-      return a.value === (b as typeof a).value;
+      return b.kind === "literal" && a.value === b.value;
     }
 
     case "ident": {
-      return a.name === (b as typeof a).name;
+      return b.kind === "ident" && a.name === b.name;
     }
 
     case "member": {
-      const other = b as typeof a;
-
       return (
-        a.property === other.property && exprEquals(a.object, other.object)
+        b.kind === "member" &&
+        a.property === b.property &&
+        exprEquals(a.object, b.object)
       );
     }
 
     case "index": {
-      const other = b as typeof a;
-
       return (
-        exprEquals(a.object, other.object) && exprEquals(a.index, other.index)
+        b.kind === "index" &&
+        exprEquals(a.object, b.object) &&
+        exprEquals(a.index, b.index)
       );
     }
 
     case "call": {
-      const other = b as typeof a;
-
       return (
-        a.name === other.name &&
-        a.args.length === other.args.length &&
-        a.args.every((arg, i) => exprEquals(arg, other.args[i]!))
+        b.kind === "call" &&
+        a.name === b.name &&
+        a.args.length === b.args.length &&
+        a.args.every((arg, i) => {
+          const other = b.args[i];
+
+          return other !== undefined && exprEquals(arg, other);
+        })
       );
     }
 
     case "not": {
-      return exprEquals(a.operand, (b as typeof a).operand);
+      return b.kind === "not" && exprEquals(a.operand, b.operand);
     }
 
     case "binary": {
-      const other = b as typeof a;
-
-      if (a.op !== other.op) {
+      if (b.kind !== "binary" || a.op !== b.op) {
         return false;
       }
 
-      const direct =
-        exprEquals(a.left, other.left) && exprEquals(a.right, other.right);
+      const direct = exprEquals(a.left, b.left) && exprEquals(a.right, b.right);
 
       if (direct) {
         return true;
@@ -378,9 +400,13 @@ export function exprEquals(a: ExprNode, b: ExprNode): boolean {
 
       return (
         (a.op === "==" || a.op === "!=") &&
-        exprEquals(a.left, other.right) &&
-        exprEquals(a.right, other.left)
+        exprEquals(a.left, b.right) &&
+        exprEquals(a.right, b.left)
       );
+    }
+
+    default: {
+      return false;
     }
   }
 }
@@ -400,42 +426,19 @@ export function walkExpression(
 ): void {
   visit(node);
 
-  switch (node.kind) {
-    case "member": {
-      walkExpression(node.object, visit);
+  if (node.kind === "member" || node.kind === "index") {
+    walkExpression(node.object, visit);
 
-      return;
-    }
-
-    case "index": {
-      walkExpression(node.object, visit);
+    if (node.kind === "index") {
       walkExpression(node.index, visit);
-
-      return;
     }
-
-    case "call": {
-      node.args.forEach((arg) => walkExpression(arg, visit));
-
-      return;
-    }
-
-    case "not": {
-      walkExpression(node.operand, visit);
-
-      return;
-    }
-
-    case "binary": {
-      walkExpression(node.left, visit);
-      walkExpression(node.right, visit);
-
-      return;
-    }
-
-    default: {
-      return;
-    }
+  } else if (node.kind === "call") {
+    node.args.forEach((arg) => walkExpression(arg, visit));
+  } else if (node.kind === "not") {
+    walkExpression(node.operand, visit);
+  } else if (node.kind === "binary") {
+    walkExpression(node.left, visit);
+    walkExpression(node.right, visit);
   }
 }
 
@@ -463,7 +466,7 @@ export function truthy(value: ExprValue): boolean {
     return false;
   }
 
-  if (typeof value === "number" && Number.isNaN(value)) {
+  if (isNumber(value) && Number.isNaN(value)) {
     return false;
   }
 
@@ -475,15 +478,15 @@ function toNumber(value: ExprValue): number {
     return 0;
   }
 
-  if (typeof value === "boolean") {
+  if (isBoolean(value)) {
     return value ? 1 : 0;
   }
 
-  if (typeof value === "number") {
+  if (isNumber(value)) {
     return value;
   }
 
-  if (typeof value === "string") {
+  if (isString(value)) {
     if (value.trim() === "") {
       return 0;
     }
@@ -503,11 +506,15 @@ function kindOf(value: ExprValue): ValueKind {
     return "null";
   }
 
-  if (typeof value === "object") {
-    return "object";
+  if (isBoolean(value)) {
+    return "boolean";
   }
 
-  return typeof value as "boolean" | "number" | "string";
+  if (isNumber(value)) {
+    return "number";
+  }
+
+  return isString(value) ? "string" : "object";
 }
 
 /**
@@ -554,24 +561,23 @@ function coerceTypes(
  * callers that prove safety treat the expression as unproven (fail closed).
  */
 function foldOrdinalIgnoreCase(value: string): string {
-  let folded = "";
-
   for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
+    const unit = value.charAt(i);
 
-    if (code > 0x7f) {
+    if (unit > "\u007F") {
+      const code = unit
+        .codePointAt(0)
+        ?.toString(16)
+        .toUpperCase()
+        .padStart(4, "0");
+
       throw new Error(
-        `Non-ASCII string comparison is not modeled (U+${code.toString(16).toUpperCase().padStart(4, "0")} in ${JSON.stringify(value)})`,
+        `Non-ASCII string comparison is not modeled (U+${code} in ${JSON.stringify(value)})`,
       );
     }
-
-    folded +=
-      code >= 0x61 && code <= 0x7a
-        ? String.fromCharCode(code - 0x20)
-        : value[i];
   }
 
-  return folded;
+  return value.toUpperCase();
 }
 
 function compareOrdinalIgnoreCase(a: string, b: string): number {
@@ -588,54 +594,27 @@ function compareOrdinalIgnoreCase(a: string, b: string): number {
 /** actions/runner `EvaluationResult.AbstractEqual`. */
 function looseEquals(a: ExprValue, b: ExprValue): boolean {
   const [left, right] = coerceTypes(a, b);
-  const kind = kindOf(left);
 
-  if (kind !== kindOf(right)) {
-    return false;
+  if (isString(left) && isString(right)) {
+    return compareOrdinalIgnoreCase(left, right) === 0;
   }
 
-  switch (kind) {
-    case "null": {
-      return true;
-    }
-
-    case "string": {
-      return compareOrdinalIgnoreCase(left as string, right as string) === 0;
-    }
-
-    default: {
-      // Numbers (NaN never equals anything), booleans, and arrays/objects by reference.
-      return left === right;
-    }
-  }
+  return left === right;
 }
 
 /** actions/runner `EvaluationResult.AbstractGreaterThan`. */
 function looseGreaterThan(a: ExprValue, b: ExprValue): boolean {
   const [left, right] = coerceTypes(a, b);
-  const kind = kindOf(left);
 
-  if (kind !== kindOf(right)) {
-    return false;
+  if (isNumber(left) && isNumber(right)) {
+    return left > right;
   }
 
-  switch (kind) {
-    case "number": {
-      return (left as number) > (right as number);
-    }
-
-    case "string": {
-      return compareOrdinalIgnoreCase(left as string, right as string) > 0;
-    }
-
-    case "boolean": {
-      return left === true && right === false;
-    }
-
-    default: {
-      return false;
-    }
+  if (isString(left) && isString(right)) {
+    return compareOrdinalIgnoreCase(left, right) > 0;
   }
+
+  return left === true && right === false;
 }
 
 /** actions/runner `EvaluationResult.AbstractLessThan`. */
@@ -648,7 +627,7 @@ function stringify(value: ExprValue): string {
     return "";
   }
 
-  if (typeof value === "object") {
+  if (isObject(value)) {
     return JSON.stringify(value);
   }
 
@@ -657,25 +636,21 @@ function stringify(value: ExprValue): string {
 
 /** Render a member/index chain such as `github.event.pull_request.head` for errors. */
 function describeMember(node: ExprNode): string {
-  switch (node.kind) {
-    case "ident": {
-      return node.name;
-    }
-
-    case "member": {
-      return `${describeMember(node.object)}.${node.property}`;
-    }
-
-    case "index": {
-      return `${describeMember(node.object)}[${
-        node.index.kind === "literal" ? JSON.stringify(node.index.value) : "…"
-      }]`;
-    }
-
-    default: {
-      return "(expression)";
-    }
+  if (node.kind === "ident") {
+    return node.name;
   }
+
+  if (node.kind === "member") {
+    return `${describeMember(node.object)}.${node.property}`;
+  }
+
+  if (node.kind === "index") {
+    return `${describeMember(node.object)}[${
+      node.index.kind === "literal" ? JSON.stringify(node.index.value) : "…"
+    }]`;
+  }
+
+  return "(expression)";
 }
 
 /**
@@ -686,14 +661,14 @@ function describeMember(node: ExprNode): string {
  * member of a modelled null or primitive, or of an array, is null as on GitHub.
  */
 function lookup(object: ExprValue, key: string, node: ExprNode): ExprValue {
-  if (object === null || typeof object !== "object" || Array.isArray(object)) {
+  if (!isObject(object) || Array.isArray(object)) {
     return null;
   }
 
   const folded = foldOrdinalIgnoreCase(key);
 
-  const match = Object.keys(object).find(
-    (candidate) => foldOrdinalIgnoreCase(candidate) === folded,
+  const match = Object.entries(object).find(
+    ([candidate]) => foldOrdinalIgnoreCase(candidate) === folded,
   );
 
   if (match === undefined) {
@@ -702,7 +677,7 @@ function lookup(object: ExprValue, key: string, node: ExprNode): ExprValue {
     );
   }
 
-  return object[match]!;
+  return match[1];
 }
 
 const contextObjectCache = new WeakMap<EvalContext, WeakSet<object>>();
@@ -726,7 +701,7 @@ function contextObjects(ctx: EvalContext): WeakSet<object> {
   const seen = new WeakSet();
 
   const visit = (value: ExprValue) => {
-    if (value === null || typeof value !== "object" || seen.has(value)) {
+    if (!isObject(value) || seen.has(value)) {
       return;
     }
 
@@ -740,15 +715,37 @@ function contextObjects(ctx: EvalContext): WeakSet<object> {
   return seen;
 }
 
-const FUNCTIONS: Record<
-  string,
-  (args: ExprValue[], ctx: EvalContext) => ExprValue
-> = {
+type ExpressionFunction = (args: ExprValue[], ctx: EvalContext) => ExprValue;
+
+function isExpressionValue(value: unknown): value is ExprValue {
+  if (
+    value === null ||
+    isString(value) ||
+    isNumber(value) ||
+    isBoolean(value)
+  ) {
+    return true;
+  }
+
+  return isObject(value) && Object.values(value).every(isExpressionValue);
+}
+
+function fromJson(text: string): ExprValue {
+  const value: unknown = JSON.parse(text);
+
+  if (!isExpressionValue(value)) {
+    throw new Error("Unsupported expression JSON");
+  }
+
+  return value;
+}
+
+const FUNCTIONS = {
   always: () => true,
   success: (_args, ctx) => ctx.status?.success ?? true,
   failure: (_args, ctx) => ctx.status?.failure ?? false,
   cancelled: (_args, ctx) => ctx.status?.cancelled ?? false,
-  fromjson: ([value]) => JSON.parse(stringify(value ?? null)) as ExprValue,
+  fromjson: ([value]) => fromJson(stringify(value ?? null)),
   tojson: ([value]) => JSON.stringify(value ?? null),
   contains: ([haystack, needle]) =>
     Array.isArray(haystack)
@@ -764,7 +761,11 @@ const FUNCTIONS: Record<
     foldOrdinalIgnoreCase(stringify(s ?? null)).endsWith(
       foldOrdinalIgnoreCase(stringify(p ?? null)),
     ),
-};
+} satisfies Record<string, ExpressionFunction>;
+
+const functionsByName = new Map<string, ExpressionFunction>(
+  Object.entries(FUNCTIONS),
+);
 
 export function evaluateExpression(
   node: ExprNode,
@@ -778,8 +779,8 @@ export function evaluateExpression(
     case "ident": {
       const name = foldOrdinalIgnoreCase(node.name);
 
-      const root = Object.keys(ctx.contexts).find(
-        (key) => foldOrdinalIgnoreCase(key) === name,
+      const root = Object.entries(ctx.contexts).find(
+        ([key]) => foldOrdinalIgnoreCase(key) === name,
       );
 
       if (root === undefined) {
@@ -788,7 +789,7 @@ export function evaluateExpression(
         );
       }
 
-      return ctx.contexts[root]!;
+      return root[1];
     }
 
     case "member": {
@@ -799,7 +800,7 @@ export function evaluateExpression(
       const object = evaluateExpression(node.object, ctx);
       const index = evaluateExpression(node.index, ctx);
 
-      if (Array.isArray(object) && typeof index === "number") {
+      if (Array.isArray(object) && isNumber(index)) {
         return object[index] ?? null;
       }
 
@@ -807,7 +808,7 @@ export function evaluateExpression(
     }
 
     case "call": {
-      const fn = FUNCTIONS[node.name];
+      const fn = functionsByName.get(node.name);
 
       if (!fn) {
         throw new Error(
@@ -816,15 +817,16 @@ export function evaluateExpression(
       }
 
       const args = node.args.map((arg) => evaluateExpression(arg, ctx));
-      args.forEach((value, i) => {
-        if (value !== null && typeof value === "object") {
-          if (contextObjects(ctx).has(value)) {
-            throw new Error(
-              `Function '${node.name}()' on the non-leaf context value '${describeMember(node.args[i]!)}' is not modelled`,
-            );
-          }
+
+      for (const [i, argument] of node.args.entries()) {
+        const value = args[i];
+
+        if (isObject(value) && contextObjects(ctx).has(value)) {
+          throw new Error(
+            `Function '${node.name}()' on the non-leaf context value '${describeMember(argument)}' is not modelled`,
+          );
         }
-      });
+      }
 
       return fn(args, ctx);
     }
@@ -873,9 +875,15 @@ export function evaluateExpression(
         case ">=": {
           return looseGreaterThan(left, right) || looseEquals(left, right);
         }
+
+        default: {
+          throw new Error("Unreachable expression node");
+        }
       }
     }
-  }
 
-  throw new Error("Unreachable expression node");
+    default: {
+      throw new Error("Unreachable expression node");
+    }
+  }
 }

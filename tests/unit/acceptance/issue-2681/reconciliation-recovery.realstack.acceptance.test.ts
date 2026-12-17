@@ -1,13 +1,17 @@
+import type { JsonObject } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   ADMIN_URL,
+  readFailure,
+  compareText,
+  requiredFixture,
   IN_MIGRATE_JOB,
   ageIntake,
   asCaller,
@@ -26,8 +30,16 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Outcome, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -38,7 +50,10 @@ const now = () => STARTED_AT;
 const reversalId = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "")}`;
 
-type Listed = Record<string, unknown> & { id: string };
+const compareCase = (a: string[], b: string[]) =>
+  compareText(a.join(","), b.join(","));
+
+type Listed = JsonObject & { id: string };
 
 const refundOf = (pi: string, over: Partial<Listed> = {}): Listed => ({
   id: reversalId("re"),
@@ -63,7 +78,7 @@ const disputeOf = (pi: string, over: Partial<Listed> = {}): Listed => ({
   ...over,
 });
 
-const listedPayment = (pi: string, over: Record<string, unknown> = {}) => ({
+const listedPayment = (pi: string, over: JsonObject = {}) => ({
   id: pi,
   object: "payment_intent",
   status: "succeeded",
@@ -125,14 +140,16 @@ const migration = (name: string) =>
     .replace(/^\s*COMMIT;\s*$/m, "");
 
 const bodyOf = (file: string, fn: string) =>
-  new RegExp(
-    `FUNCTION private\\.${fn}\\([\\s\\S]*?AS \\$\\$([\\s\\S]*?)\\$\\$;`,
-  ).exec(migration(file))![1]!;
+  readText(
+    new RegExp(
+      `FUNCTION private\\.${fn}\\([\\s\\S]*?AS \\$\\$([\\s\\S]*?)\\$\\$;`,
+    ).exec(migration(file))?.[1],
+  );
 
 describe.skipIf(!ADMIN_URL)(
   "provider reconciliation recovery: settled refund attempts no longer hide a refund, a late event after a snapshot adoption is stale, each reversal keeps its own case and a dismissal holds, snapshot adoption waits for an account's event writes, and a reversal page names where it continues from",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -147,7 +164,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function asService(sql: string, params: unknown[]) {
+    async function asService(sql: string, params: unknown[]): Promise<Outcome> {
       await role(db, null);
       await db.query(
         "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
@@ -155,19 +172,21 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, "service_role");
       await db.query("SAVEPOINT recovery_service");
 
-      try {
-        const r = (await db.query(sql, params)).rows[0].r as Outcome;
-        await db.query("RELEASE SAVEPOINT recovery_service");
+      let result: unknown;
 
-        return r;
+      try {
+        result = (await db.query(sql, params)).rows[0];
+        await db.query("RELEASE SAVEPOINT recovery_service");
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT recovery_service");
-        const err = error as { code?: string; message?: string };
+        const err = readFailure(error);
 
-        return { refusal: `${err.code} ${err.message}` } as Outcome;
+        return { refusal: `${err.code} ${err.message}` };
       } finally {
         await role(db, null);
       }
+
+      return readCommand(result);
     }
 
     const compareReversals = (accountRow: string, page: unknown) =>
@@ -188,31 +207,35 @@ describe.skipIf(!ADMIN_URL)(
     async function accountRowOf(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false ORDER BY created_at LIMIT 1",
-          [tenant],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await db.query(
+            "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false ORDER BY created_at LIMIT 1",
+            [tenant],
+          )
+        ).rows[0],
+      );
     }
 
     async function casesOf(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT id, kind, provenance, payment_object_id, donation_id, provider_object, resolution, resolved_at
+      return readRows(
+        (
+          await db.query(
+            `SELECT id, kind, provenance, payment_object_id, donation_id, provider_object, resolution, resolved_at
              FROM public.payment_event_cases WHERE tenant_id = $1 ORDER BY created_at, id`,
-          [tenant],
-        )
-      ).rows as Record<string, unknown>[];
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     async function moneyOf(tenant: string, observations = true) {
       await role(db, null);
 
       const q = async (sql: string) =>
-        (await db.query(sql, [tenant])).rows as Record<string, unknown>[];
+        readRows((await db.query(sql, [tenant])).rows);
 
       return digest({
         donations: await q(
@@ -254,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       const q = async (sql: string) =>
-        (await db.query(sql, [tenant])).rows as Record<string, unknown>[];
+        readRows((await db.query(sql, [tenant])).rows);
 
       return digest({
         money: await moneyOf(tenant),
@@ -285,7 +308,7 @@ describe.skipIf(!ADMIN_URL)(
     async function reversalEvent(
       side: Side,
       type: string,
-      object: Record<string, unknown>,
+      object: JsonObject,
       status: { processing: string; spent?: boolean },
     ) {
       const stored = await storeEvent(db, side, {
@@ -350,9 +373,9 @@ describe.skipIf(!ADMIN_URL)(
       const found = (await casesOf(side.tenant)).find(
         (c) =>
           c.kind === "effect_missing_in_core" && c.payment_object_id === pi,
-      )!;
+      );
 
-      return { pi, caseId: found.id as string, donationId: intake.donationId };
+      return { pi, caseId: readRowId(found), donationId: intake.donationId };
     }
 
     async function snapshotAdopted(side: Side, admin: Staff) {
@@ -370,19 +393,21 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         pi: listed.pi,
-        donationId: adopted.rows[0].r.donationId as string,
+        donationId: readText(readCommand(adopted.rows[0]).donationId),
       };
     }
 
     async function donationRow(id: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "select status, amount, refund_amount, stripe_payment_intent_id from public.donations where id=$1",
-          [id],
-        )
-      ).rows[0] as Record<string, unknown>;
+      return readRows(
+        (
+          await db.query(
+            "select status, amount, refund_amount, stripe_payment_intent_id from public.donations where id=$1",
+            [id],
+          )
+        ).rows,
+      )[0];
     }
 
     async function localRefund(
@@ -412,11 +437,22 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    const opened = (r: Outcome) =>
-      (r.opened as Record<string, unknown>[] | undefined)?.map((c) => [
-        c.kind,
-        c.reversal_id ?? c.payment_object_id,
-      ]);
+    const opened = (r: Outcome) => {
+      const cases = r.opened;
+
+      if (cases !== undefined && cases !== null && !Array.isArray(cases)) {
+        throw new TypeError("Expected opened cases");
+      }
+
+      return cases?.map((item: unknown) => {
+        const c = readRow(item);
+
+        return [
+          readText(c.kind),
+          readText(c.reversal_id ?? c.payment_object_id),
+        ];
+      });
+    };
 
     it("a finalized failed or canceled refund attempt that names a refund the provider lists as succeeded no longer hides it; a claimed attempt or one finalized as local_update_failed or pending still does, and nothing else changes", () =>
       inTx(async () => {
@@ -460,11 +496,11 @@ describe.skipIf(!ADMIN_URL)(
           reversalPage("refund", listed),
         );
 
-        expect(opened(compared)?.sort()).toEqual(
+        expect(opened(compared)?.sort(compareCase)).toEqual(
           [
-            ["refund_missing_in_core", listed[0]!.id],
-            ["refund_missing_in_core", listed[1]!.id],
-          ].sort(),
+            ["refund_missing_in_core", readRowId(listed[0])],
+            ["refund_missing_in_core", readRowId(listed[1])],
+          ].sort(compareCase),
         );
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
         await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
@@ -529,8 +565,17 @@ describe.skipIf(!ADMIN_URL)(
         const { A, B } = await seedTwoTenants(db);
         const rowA = await accountRowOf(A.tenant);
         const gift = await paidGift(A, 70);
-        const refunds = [refundOf(gift.pi), refundOf(gift.pi)];
-        const disputes = [disputeOf(gift.pi), disputeOf(gift.pi)];
+
+        const refunds: [Listed, Listed] = [
+          refundOf(gift.pi),
+          refundOf(gift.pi),
+        ];
+
+        const disputes: [Listed, Listed] = [
+          disputeOf(gift.pi),
+          disputeOf(gift.pi),
+        ];
+
         const moneyA = await moneyOf(A.tenant);
         const stateB = await everythingOf(B.tenant);
 
@@ -544,14 +589,14 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual(disputes.map((d) => ["dispute_missing_in_core", d.id]));
         expect(
           opened(
-            await compareReversals(rowA, reversalPage("refund", [refunds[0]!])),
+            await compareReversals(rowA, reversalPage("refund", [refunds[0]])),
           ),
         ).toEqual([]);
         expect(
           opened(
             await compareReversals(
               rowA,
-              reversalPage("dispute", [disputes[0]!]),
+              reversalPage("dispute", [disputes[0]]),
             ),
           ),
         ).toEqual([]);
@@ -569,17 +614,17 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           cases
             .map((c) => [
-              c.kind,
-              (c.provider_object as { id: string }).id,
-              c.payment_object_id,
+              readText(c.kind),
+              readRowId(c.provider_object),
+              readText(c.payment_object_id),
             ])
-            .sort(),
+            .sort(compareCase),
         ).toEqual(
           [
             ...refunds.map((r) => ["refund_missing_in_core", r.id, gift.pi]),
             ...disputes.map((d) => ["dispute_missing_in_core", d.id, gift.pi]),
             ["unmatched_payment", unmatched, unmatched],
-          ].sort(),
+          ].sort(compareCase),
         );
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
         await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
@@ -621,11 +666,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const firstCase = (await casesOf(A.tenant)).find(
           (c) => c.kind === "refund_mismatch",
-        )!;
+        );
 
         const dismissed = await resolve(
           admin,
-          firstCase.id as string,
+          readRowId(firstCase),
           "abandon",
           "Refund reviewed at Stripe",
         );
@@ -680,9 +725,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ]);
         expect(
-          casesA.find(
-            (c) => (c.provider_object as { id: string }).id === second.id,
-          ),
+          casesA.find((c) => readRow(c.provider_object).id === second.id),
         ).toMatchObject({ resolved_at: null, resolution: null });
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
       }));
@@ -707,7 +750,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const dismissed = await resolve(
           admin,
-          open!.id as string,
+          readRowId(open),
           "abandon",
           "Dispute reviewed at Stripe",
         );
@@ -770,7 +813,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const dismissed = await resolve(
           admin,
-          open!.id as string,
+          readRowId(open),
           "abandon",
           "Payment reviewed at Stripe",
         );
@@ -836,7 +879,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const open of await casesOf(A.tenant)) {
           const dismissed = await resolve(
             admin,
-            open.id as string,
+            readRowId(open),
             "abandon",
             "Null-amount reversal reviewed at Stripe",
           );
@@ -912,7 +955,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const dismissed = await resolve(
           admin,
-          open!.id as string,
+          readRowId(open),
           "abandon",
           "Underpaid payment reviewed at Stripe",
         );
@@ -951,10 +994,15 @@ describe.skipIf(!ADMIN_URL)(
           "the dismissed case is unchanged; both cases share one created_at, so they are matched by id, not by row order",
         ).toEqual(casesA);
         expect(fresh, "exactly one case is new").toHaveLength(1);
+
+        const received: unknown = expect.objectContaining({
+          amount_received: 9500,
+        });
+
         expect(fresh[0]).toMatchObject({
           kind: "amount_mismatch",
           resolved_at: null,
-          provider_object: expect.objectContaining({ amount_received: 9500 }),
+          provider_object: received,
         });
 
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
@@ -974,8 +1022,12 @@ describe.skipIf(!ADMIN_URL)(
           first,
         ]);
 
+        const malformedPage: unknown = expect.stringMatching(
+          /^22023 comparison_page_malformed/,
+        );
+
         await expect(compareReversals(rowA, fresh)).resolves.toMatchObject({
-          refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
+          refusal: malformedPage,
         });
         await expect(casesOf(A.tenant)).resolves.toEqual([]);
 
@@ -992,8 +1044,12 @@ describe.skipIf(!ADMIN_URL)(
           [],
         );
 
+        const changedCursor: unknown = expect.stringMatching(
+          /^22023 comparison_cursor_changed/,
+        );
+
         await expect(compareReversals(rowA, resumed)).resolves.toMatchObject({
-          refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
+          refusal: malformedPage,
         });
         await expect(
           compareReversals(rowA, {
@@ -1001,7 +1057,7 @@ describe.skipIf(!ADMIN_URL)(
             starting_after: reversalId("re"),
           }),
         ).resolves.toMatchObject({
-          refusal: expect.stringMatching(/^22023 comparison_cursor_changed/),
+          refusal: changedCursor,
         });
         await expect(
           compareReversals(rowA, {
@@ -1119,12 +1175,12 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         );
 
-        expect(opened(compared)?.sort()).toEqual(
+        expect(opened(compared)?.sort(compareCase)).toEqual(
           [
             ["refund_missing_in_core", spentDeferred.id],
             ["refund_missing_in_core", spentFailed.id],
             ["refund_missing_in_core", other.id],
-          ].sort(),
+          ].sort(compareCase),
         );
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
         await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
@@ -1157,14 +1213,18 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(db, intake);
-      const stage = (await giftOf(db, intake.donationId))!;
+      const stage = readStagedGift(await giftOf(db, intake.donationId));
 
-      const rev = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [stage.id],
-        )
-      ).rows[0].rev;
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [stage.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const posted = await asCaller(
         db,
@@ -1175,7 +1235,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(posted.ok, posted.message).toBe(true);
 
-      return { pi, gift: posted.rows[0].r.posted_gift_id as string };
+      return { pi, gift: readText(readCommand(posted.rows[0]).posted_gift_id) };
     }
 
     async function reservation(
@@ -1196,7 +1256,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const updated = await db.query(
         "update private.posted_refund_reservations set refund_id=$2, state=$3 where operation_id=$1",
-        [asked.rows[0].r.id, refundId, state],
+        [readText(readCommand(asked.rows[0]).id), refundId, state],
       );
 
       expect(updated.rowCount).toBe(1);
@@ -1295,9 +1355,9 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("a snapshot adoption waits for an uncommitted event write of the same account and then refuses for signed evidence, an event write waits for an open adoption and then applies without a second staged gift, and the other organization's writes never wait", async () => {
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
-      const connected: pg.Client[] = [];
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
+      const connected: Client[] = [];
       let fx: Awaited<ReturnType<typeof seedTwoTenants>> | undefined;
       let adminUser: string | undefined;
 
@@ -1355,7 +1415,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(adopted.ok, adopted.message).toBe(true);
-        const donationId = adopted.rows[0].r.donationId as string;
+        const donationId = readText(readCommand(adopted.rows[0]).donationId);
 
         await s1.query("BEGIN");
 
@@ -1392,7 +1452,7 @@ describe.skipIf(!ADMIN_URL)(
             [A.tenant, donationId],
           );
 
-          expect(staged.rows[0].n).toBe(1);
+          expect(readRow(staged.rows[0]).n).toBe(1);
           await expect(donationRow(donationId)).resolves.toMatchObject({
             status: "completed",
           });
@@ -1434,7 +1494,7 @@ describe.skipIf(!ADMIN_URL)(
             [fn],
           );
 
-          expect(publicAcl.rows[0].granted, fn).toBe(false);
+          expect(readRow(publicAcl.rows[0]).granted, fn).toBe(false);
         }
 
         const admin = await staff(db, A, "admin");
@@ -1459,7 +1519,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const [open] = await casesOf(A.tenant);
         expect(open).toMatchObject({ kind: "refund_missing_in_core" });
-        const id = open!.id as string;
+        const id = readRowId(open);
 
         await expect(
           resolve(finance, id, "abandon", "Stripe holds none"),
@@ -1480,14 +1540,22 @@ describe.skipIf(!ADMIN_URL)(
     async function catalog() {
       await role(db, null);
 
-      return (
-        await db.query(
-          `select p.oid::regprocedure::text fn, pg_get_functiondef(p.oid) def, p.proacl::text acl,
+      return readRows(
+        (
+          await db.query(
+            `select p.oid::regprocedure::text fn, pg_get_functiondef(p.oid) def, p.proacl::text acl,
                   p.proowner::regrole::text owner, p.provolatile, p.proparallel, p.prosecdef, p.proconfig
              from pg_proc p where p.oid = any($1::regprocedure[]) order by 1`,
-          [[...PRIVATE_HELPERS, ...GUARDED]],
-        )
-      ).rows as { fn: string; def: string; acl: string; owner: string }[];
+            [[...PRIVATE_HELPERS, ...GUARDED]],
+          )
+        ).rows,
+      ).map((row) => ({
+        ...row,
+        fn: readText(row.fn),
+        def: readText(row.def),
+        acl: row.acl === null ? null : readText(row.acl),
+        owner: readText(row.owner),
+      }));
     }
 
     async function indexes() {
@@ -1495,7 +1563,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "select indexname from pg_indexes where schemaname='public' and tablename='payment_event_cases' and indexname like 'payment_event_cases_one_open_comparison%' order by 1",
         )
-      ).rows.map((r) => r.indexname as string);
+      ).rows.map((r) => readText(readRow(r).indexname));
     }
 
     it("the rollback restores each previous body, the previous open-case key and every owner, grant and mark, keeps every case and pass row, and the forward migration then restores the same catalog (D-18, AL-2681 reconciliation worker guards: the later worker-guards migration replaces compare_bound_reversal again, so it is rolled back first and applied again last)", () =>
@@ -1526,7 +1594,7 @@ describe.skipIf(!ADMIN_URL)(
         const restored = await catalog();
 
         const def = (name: string) =>
-          restored.find((r) => r.fn.startsWith(name))!.def;
+          requiredFixture(restored.find((r) => r.fn.startsWith(name))).def;
 
         expect(def("private.compare_bound_reversal(")).toContain(
           bodyOf(

@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
-it("keeps review actions and notices in separate suites with the same route stand-in", () => {
+test("keeps review actions and notices in separate suites with the same route stand-in", () => {
   const directory = new URL(".", import.meta.url);
 
   const suites = [

@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * Characterization tests for the shared `DataTable` component.
@@ -18,6 +18,7 @@ import {
   within,
 } from "@testing-library/react";
 import {
+  assert,
   afterAll,
   afterEach,
   beforeAll,
@@ -26,6 +27,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { isCallable } from "../../../../../../packages/ui/lib/guards";
 
 import { DataTable } from "../../../../../../packages/ui/components/shadcn/data-table/data-table";
 
@@ -102,18 +104,19 @@ function renderPeopleTable(overrides: Partial<PeopleTableProps> = {}) {
 
 /** Names visible in the table body, in row order. */
 function visibleNames(container: HTMLElement): string[] {
-  const rows = Array.from(container.querySelectorAll("tbody tr"));
+  const rows = [...container.querySelectorAll("tbody tr")];
 
-  return rows
-    .map(
-      (row) =>
-        people.find((person) => row.textContent?.includes(person.name))?.name,
-    )
-    .filter((name): name is string => name !== undefined);
+  return rows.flatMap((row) => {
+    const match = people.find((person) =>
+      row.textContent?.includes(person.name),
+    );
+
+    return match ? [match.name] : [];
+  });
 }
 
 function rowByName(container: HTMLElement, name: string): HTMLElement {
-  const row = Array.from(container.querySelectorAll("tbody tr")).find((tr) =>
+  const row = [...container.querySelectorAll("tbody tr")].find((tr) =>
     tr.textContent?.includes(name),
   );
 
@@ -121,7 +124,9 @@ function rowByName(container: HTMLElement, name: string): HTMLElement {
     throw new Error(`No rendered row contains "${name}"`);
   }
 
-  return row as HTMLElement;
+  assert.instanceOf(row, HTMLElement);
+
+  return row;
 }
 
 async function chooseRowsPerPage(pageSize: string) {
@@ -143,11 +148,13 @@ beforeAll(() => {
     },
   );
 
-  if (typeof Element.prototype.scrollIntoView !== "function") {
+  const elementMethods: { scrollIntoView?: unknown } = Element.prototype;
+
+  if (!isCallable(elementMethods.scrollIntoView)) {
     Element.prototype.scrollIntoView = () => {};
   }
 
-  if (typeof window.matchMedia !== "function") {
+  if (!isCallable(window.matchMedia)) {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
       writable: true,
@@ -165,12 +172,12 @@ beforeAll(() => {
   }
 });
 
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
-
 afterEach(() => {
   cleanup();
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("DataTable rendering", () => {
@@ -276,7 +283,8 @@ describe("DataTable searching", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
 
     expect(visibleNames(container)).toEqual(namesInDataOrder);
-    expect((searchInput as HTMLInputElement).value).toBe("");
+    assert.instanceOf(searchInput, HTMLInputElement);
+    expect(searchInput.value).toBe("");
   });
 
   it("returns the user to the first page when a search filter is applied", async () => {
@@ -342,14 +350,16 @@ describe("DataTable pagination", () => {
 
     expect(screen.getByText("Page 1 of 2")).toBeTruthy();
     expect(visibleNames(container)).toEqual(namesInDataOrder.slice(0, 5));
-    expect((previousButton as HTMLButtonElement).disabled).toBe(true);
+    assert.instanceOf(previousButton, HTMLButtonElement);
+    expect(previousButton.disabled).toBe(true);
 
     fireEvent.click(nextButton);
 
     expect(screen.getByText("Page 2 of 2")).toBeTruthy();
     expect(visibleNames(container)).toEqual(namesInDataOrder.slice(5, 10));
-    expect((nextButton as HTMLButtonElement).disabled).toBe(true);
-    expect((previousButton as HTMLButtonElement).disabled).toBe(false);
+    assert.instanceOf(nextButton, HTMLButtonElement);
+    expect(nextButton.disabled).toBe(true);
+    expect(previousButton.disabled).toBe(false);
 
     fireEvent.click(previousButton);
 
@@ -416,8 +426,9 @@ describe("DataTable row selection", () => {
     const actionBar = clearSelectionButton.parentElement;
 
     expect(actionBar).toBeTruthy();
-    expect(within(actionBar as HTMLElement).getByText("5")).toBeTruthy();
-    expect(within(actionBar as HTMLElement).getByText("selected")).toBeTruthy();
+    assert.isNotNull(actionBar);
+    expect(within(actionBar).getByText("5")).toBeTruthy();
+    expect(within(actionBar).getByText("selected")).toBeTruthy();
 
     fireEvent.click(clearSelectionButton);
 
@@ -426,7 +437,7 @@ describe("DataTable row selection", () => {
   });
 
   it("passes the selected original rows to action bar actions", () => {
-    const onArchive = vi.fn();
+    const onArchive = vi.fn<() => void>();
     renderPeopleTable({
       initialState: { pagination: { pageIndex: 0, pageSize: 5 } },
       actionBarActions: [{ label: "Archive", onClick: onArchive }],

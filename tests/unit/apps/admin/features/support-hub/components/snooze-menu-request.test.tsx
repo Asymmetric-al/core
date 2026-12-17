@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import {
   SupportSnoozeMenuRequestProvider,
   useSupportSnoozeMenuRequest,
@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 
 afterEach(cleanup);
 
-it("clears a snooze request when selection changes, including an unloaded detail", () => {
+test("clears a snooze request when selection changes, including an unloaded detail", () => {
   let selectedId = "conv-1";
 
   const wrapper = ({ children }: { children: ReactNode }) => (

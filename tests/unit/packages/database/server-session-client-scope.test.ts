@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 /**
  * The server's per-request session clients send the request's tenant and
@@ -10,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * never a header the caller sent.
  */
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The server-client factory reads the request host and cookies before the Data API transport can observe whether tenant and assignment headers were set.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({ getAll: () => [], set: () => {} }),
@@ -43,7 +52,8 @@ function lastRestHeaders(): Headers {
   );
 
   expect(call).toBeDefined();
-  const [input, init] = call!;
+  assert.isDefined(call);
+  const [input, init] = call;
 
   return new Headers(
     init?.headers ?? (input instanceof Request ? input.headers : undefined),

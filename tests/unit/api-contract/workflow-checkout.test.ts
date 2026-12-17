@@ -11,18 +11,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const WORKFLOW = ".github/workflows/api-contract.yml";
 
 /** The `with:` options of the first actions/checkout step of `job`. */
-export function checkoutOptions(
-  workflow: string,
-  job: string,
-): Record<string, string> {
+export function checkoutOptions(workflow: string, job: string) {
   const lines = workflow.replaceAll("\r\n", "\n").split("\n");
-  const start = lines.findIndex((line) => line === `  ${job}:`);
+  const start = lines.indexOf(`  ${job}:`);
 
   if (start === -1) {
     throw new Error(`no job ${job}`);
@@ -39,7 +36,9 @@ export function checkoutOptions(
     throw new Error(`job ${job} has no actions/checkout step`);
   }
 
-  const stepIndent = body[at]!.indexOf("-");
+  const body1 = body[at];
+  assert.isDefined(body1);
+  const stepIndent = body1.indexOf("-");
   const options: Record<string, string> = {};
 
   for (const line of body.slice(at + 1)) {
@@ -54,7 +53,10 @@ export function checkoutOptions(
     const option = /^\s+([\w-]+):\s*(\S.*?)\s*(?:#.*)?$/.exec(line);
 
     if (option) {
-      options[option[1]!] = option[2]!;
+      const [, key, value] = option;
+      assert.isDefined(key);
+      assert.isDefined(value);
+      options[key] = value;
     }
   }
 

@@ -1,13 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { runProviderOperation } from "../../../../../packages/api/src/donate/provider-operations/run";
-import type { ProviderOperationRpc } from "../../../../../packages/api/src/donate/provider-operations/run";
 import { createStripePaymentAdapter } from "../../../../../packages/api/src/donate/provider-operations/stripe-adapter";
 import {
   answer,
   createStripeProviderFake,
   succeed,
 } from "../../../../fixtures/stripe-provider-fake";
+import type { Json } from "@asym/database/types";
 
 const operation = "9c26777f-cd24-4440-abc0-9aa41af32afa";
 const intake = "e57f7d8e-5cf1-4e9f-8bc5-9385d2ad30b5";
@@ -34,8 +34,8 @@ const claim = {
 };
 
 async function run(
-  over: Record<string, unknown> = {},
-  response: Record<string, unknown> = {},
+  over: Record<string, Json | undefined> = {},
+  response: Record<string, Json> = {},
 ) {
   const fake = createStripeProviderFake();
   fake.script(
@@ -62,7 +62,7 @@ async function run(
   }));
 
   const result = await runProviderOperation({
-    rpc: rpc as ProviderOperationRpc,
+    rpc,
     adapter: createStripePaymentAdapter({
       secretKey: "sk_test_provider_fake",
       transport: fake.transport,
@@ -86,7 +86,9 @@ describe("connected refund dispatch", () => {
       key: claim.idempotency_key,
       body: { payment_intent: pi, amount: "7000", metadata },
     });
-    expect(requests[0]!.timeout).toBeLessThan(45_000);
+    const request1 = requests[0];
+    assert.isDefined(request1);
+    expect(request1.timeout).toBeLessThan(45_000);
     expect(rpc).toHaveBeenLastCalledWith("record_provider_operation_result", {
       p_operation_id: operation,
       p_attempt: 1,
@@ -110,10 +112,15 @@ describe("connected refund dispatch", () => {
 
   it("holds an ambiguous answer for the original operation", async () => {
     const { rpc } = await run({}, { payment_intent: "pi_other" });
+
+    const unknownResult: unknown = expect.objectContaining({
+      result: "unknown",
+    });
+
     expect(rpc).toHaveBeenLastCalledWith(
       "record_provider_operation_result",
       expect.objectContaining({
-        p_result: expect.objectContaining({ result: "unknown" }),
+        p_result: unknownResult,
       }),
     );
   });
@@ -156,9 +163,12 @@ describe("reading a connected payment's refunds", () => {
       transport: fake.transport,
     });
 
+    assert(adapter.listRefunds !== undefined, "the adapter lists refunds");
     await expect(
-      adapter.listRefunds!({ account, paymentIntent: pi, timeoutMs: 1000 }),
-    ).rejects.toThrow();
+      adapter.listRefunds({ account, paymentIntent: pi, timeoutMs: 1000 }),
+    ).rejects.toThrow(
+      /Inconsistent refund list|Incomplete refund list|Invalid input|Invalid option|Too small|Unrecognized key|Invalid string/iu,
+    );
     expect(fake.requests()).toHaveLength(1);
   });
 
@@ -182,7 +192,9 @@ describe("reading a connected payment's refunds", () => {
       transport: fake.transport,
     });
 
-    const rows = await adapter.listRefunds!({
+    assert(adapter.listRefunds !== undefined, "the adapter lists refunds");
+
+    const rows = await adapter.listRefunds({
       account,
       paymentIntent: pi,
       timeoutMs: 1000,
@@ -207,9 +219,10 @@ describe("reading a connected payment's refunds", () => {
       transport: fake.transport,
     });
 
+    assert(adapter.listRefunds !== undefined, "the adapter lists refunds");
     await expect(
-      adapter.listRefunds!({ account, paymentIntent: pi, timeoutMs: 1000 }),
-    ).rejects.toThrow();
+      adapter.listRefunds({ account, paymentIntent: pi, timeoutMs: 1000 }),
+    ).rejects.toThrow("Unexpected refund list response.");
   });
 
   it("times out a stalled second page without returning a partial answer", async () => {
@@ -229,13 +242,17 @@ describe("reading a connected payment's refunds", () => {
 
       let settled = false;
 
-      const pending = adapter.listRefunds!({
-        account,
-        paymentIntent: pi,
-        timeoutMs: 200,
-      }).finally(() => {
-        settled = true;
-      });
+      assert(adapter.listRefunds !== undefined, "the adapter lists refunds");
+
+      const pending = adapter
+        .listRefunds({
+          account,
+          paymentIntent: pi,
+          timeoutMs: 200,
+        })
+        .finally(() => {
+          settled = true;
+        });
 
       const advanceThroughDeadline = async () => {
         await vi.advanceTimersByTimeAsync(199);

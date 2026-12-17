@@ -1,10 +1,16 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
-import { expect, test } from "./test";
+import { expect, test, taskActionCounts } from "./test";
 
 import type { Page } from "@playwright/test";
 
-async function control(page: Page, detail: object) {
+async function control(
+  page: Page,
+  detail:
+    | { command: "loading"; loading: boolean }
+    | { command: "mode"; mode: "deferred" }
+    | { command: "settle"; success: boolean },
+) {
   await page.evaluate(
     (payload) =>
       document.dispatchEvent(
@@ -139,13 +145,11 @@ for (const width of [320, 1440]) {
       page.getByRole("button", { name: "Add task", exact: true }),
     ).toBeFocused();
 
-    const counts = JSON.parse(
-      (await page
-        .getByRole("status", {
-          name: "Task action counts",
-          includeHidden: true,
-        })
-        .textContent()) || "{}",
+    const counts = await taskActionCounts(
+      page.getByRole("status", {
+        name: "Task action counts",
+        includeHidden: true,
+      }),
     );
 
     expect(counts.delete).toBe(2);

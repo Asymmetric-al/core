@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ChartCard,
@@ -25,8 +25,14 @@ describe("ChartCard for area builders", () => {
     const figure = screen.getByRole("figure", { name: "Gifts by month" });
     expect(figure.getAttribute("aria-describedby")).toBeTruthy();
 
-    const description = document.getElementById(
-      figure.getAttribute("aria-describedby")!.split(" ")[0]!,
+    const descriptionId = figure
+      .getAttribute("aria-describedby")
+      ?.split(" ")[0];
+
+    assert.isDefined(descriptionId);
+
+    const description = document.querySelector(
+      `[id="${CSS.escape(descriptionId)}"]`,
     );
 
     expect(description?.textContent).toBe(
@@ -65,7 +71,7 @@ describe("ChartCard for area builders", () => {
   });
 
   it("offers a retry when the data failed to load", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     render(
       <ChartCard title="Gifts by month" isError onRetry={onRetry}>
         <svg aria-hidden />

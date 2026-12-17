@@ -98,9 +98,9 @@ describe("React Doctor supported CLI report boundary", () => {
         },
       },
     ]) {
-      expect(() =>
-        parseReactDoctorReport(invalid, "apps/admin", root),
-      ).toThrow();
+      expect(() => parseReactDoctorReport(invalid, "apps/admin", root)).toThrow(
+        /^React Doctor /,
+      );
     }
   });
 });
@@ -118,7 +118,7 @@ describe("React Doctor diagnostic identity and severity", () => {
     column: 1,
   };
 
-  function reportWith(diagnostic: Record<string, unknown>) {
+  function reportWith(diagnostic: Partial<typeof valid>) {
     return {
       schemaVersion: 3,
       version: REACT_DOCTOR_VERSION,

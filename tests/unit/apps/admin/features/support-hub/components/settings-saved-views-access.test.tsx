@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { toast } from "sonner";
 import {
   cleanup,
   fireEvent,
@@ -8,85 +9,17 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SavedViewsList } from "../../../../../../../apps/admin/features/support-hub/components/settings/saved-views/SavedViewsList";
 
 import type { SupportSavedView } from "../../../../../../../apps/admin/features/support-hub/types";
 
-const hooks = vi.hoisted(() => ({
-  views: [] as SupportSavedView[],
-  access: { agentId: null as string | null, canManageAll: false },
-  isLoading: false,
-  isError: false,
-  confirm: (() => Promise.resolve(false)) as (
-    options: unknown,
-  ) => Promise<boolean>,
-}));
+import { pendingSupportResponse, supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
-const toasts = vi.hoisted(() => ({
-  success: vi.fn(),
-  error: vi.fn(),
-}));
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-saved-views",
-  () => ({
-    useSupportSavedViews: () => ({
-      data: hooks.views,
-      access: hooks.access,
-      isLoading: hooks.isLoading,
-      isError: hooks.isError,
-      isReady: !hooks.isLoading && !hooks.isError,
-      refetch: vi.fn(),
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useDeleteSupportSavedView: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({
-      data: [
-        {
-          id: "agent-david",
-          name: "David",
-          email: "david@example.org",
-          avatarUrl: null,
-          title: null,
-        },
-        {
-          id: "agent-emily",
-          name: "Emily",
-          email: "emily@example.org",
-          avatarUrl: null,
-          title: null,
-        },
-      ],
-      isLoading: false,
-      isError: false,
-      isReady: true,
-      refetch: vi.fn(),
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
-  () => ({ useConfirm: () => hooks.confirm }),
-);
-
-vi.mock("sonner", () => ({ toast: toasts }));
+import { ConfirmProvider } from "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider";
+import type { SupportSettingsAccess } from "../../../../../../../apps/admin/features/support-hub/lib/settings-access";
 
 function view(
   id: string,
@@ -111,24 +44,57 @@ function view(
     },
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
-  } as SupportSavedView;
+  };
 }
 
 const MY_OPEN_HREF = "/support?view=mine&layout=table&status=open";
 
-beforeEach(() => {
-  hooks.isLoading = false;
-  hooks.isError = false;
-  hooks.access = { agentId: "agent-david", canManageAll: false };
-  Object.assign(hooks, { confirm: vi.fn().mockResolvedValue(false) });
-  toasts.success.mockReset();
-  toasts.error.mockReset();
-  hooks.views = [
-    view("mine", "My open", "personal", "agent-david"),
-    view("theirs", "Emily only", "personal", "agent-emily"),
-    view("shared", "Team queue", "workspace", null),
-  ];
-});
+function savedViews() {
+  const queries = supportQueries();
+  queries.client.setQueryData(keys.agents, [
+    {
+      id: "agent-david",
+      name: "David",
+      email: "david@example.org",
+      avatarUrl: null,
+      title: null,
+    },
+    {
+      id: "agent-emily",
+      name: "Emily",
+      email: "emily@example.org",
+      avatarUrl: null,
+      title: null,
+    },
+  ]);
+
+  return queries;
+}
+
+const personalAccess: SupportSettingsAccess = {
+  agentId: "agent-david",
+  canManageAll: false,
+};
+
+function renderList(access: SupportSettingsAccess = personalAccess) {
+  const { client, wrapper, fetchSupport } = savedViews();
+  client.setQueryData(keys.savedViews, {
+    access,
+    savedViews: [
+      view("mine", "My open", "personal", "agent-david"),
+      view("theirs", "Emily only", "personal", "agent-emily"),
+      view("shared", "Team queue", "workspace", null),
+    ],
+  });
+  render(
+    <ConfirmProvider>
+      <SavedViewsList />
+    </ConfirmProvider>,
+    { wrapper },
+  );
+
+  return fetchSupport;
+}
 
 afterEach(cleanup);
 
@@ -148,7 +114,7 @@ async function menuItemsFor(name: string): Promise<string[]> {
 
 describe("Saved views settings access", () => {
   it("offers Delete only on the agent's own personal view", async () => {
-    render(<SavedViewsList />);
+    renderList();
     expect(screen.getByRole("button", { name: "Delete My open" })).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Delete Emily only" }),
@@ -171,8 +137,7 @@ describe("Saved views settings access", () => {
   });
 
   it("lets a support admin delete any view", async () => {
-    hooks.access = { agentId: null, canManageAll: true };
-    render(<SavedViewsList />);
+    renderList({ agentId: null, canManageAll: true });
 
     for (const name of ["My open", "Emily only", "Team queue"]) {
       expect(
@@ -182,18 +147,20 @@ describe("Saved views settings access", () => {
   });
 
   it("asks before deleting, naming the view", async () => {
-    render(<SavedViewsList />);
+    const fetchSupport = renderList();
     fireEvent.click(screen.getByRole("button", { name: "Delete My open" }));
-    await waitFor(() => expect(hooks.confirm).toHaveBeenCalledOnce());
-    expect(vi.mocked(hooks.confirm).mock.calls[0]?.[0]).toMatchObject({
-      title: "Delete the My open view?",
-    });
+    const dialogs = await screen.findAllByRole("alertdialog");
+    expect(dialogs).toHaveLength(1);
+    expect(
+      screen.getByRole("alertdialog", { name: "Delete the My open view?" }),
+    ).toBe(dialogs[0]);
+    expect(fetchSupport).not.toHaveBeenCalled();
   });
 });
 
 describe("Saved views settings list", () => {
   it("links each view name, and Open in inbox, to the inbox with its filters", async () => {
-    render(<SavedViewsList />);
+    renderList();
     expect(
       screen.getByRole("link", { name: "My open" }).getAttribute("href"),
     ).toBe(MY_OPEN_HREF);
@@ -205,7 +172,7 @@ describe("Saved views settings list", () => {
   });
 
   it("describes filters in plain words, never raw keys", () => {
-    render(<SavedViewsList />);
+    renderList();
     expect(
       screen.getAllByText("My conversations · Open · Table layout"),
     ).toHaveLength(3);
@@ -213,25 +180,26 @@ describe("Saved views settings list", () => {
   });
 
   it("names the scope, and the owner of someone else's personal view", () => {
-    hooks.access = { agentId: "agent-david", canManageAll: true };
-    render(<SavedViewsList />);
+    renderList({ agentId: "agent-david", canManageAll: true });
     expect(screen.getByText("Personal")).toBeTruthy();
     expect(screen.getByText("Personal · Emily")).toBeTruthy();
     expect(screen.getByText("Workspace")).toBeTruthy();
   });
 
   it("doesn't call personal views shared across the team", () => {
-    render(<SavedViewsList />);
+    renderList();
     expect(screen.queryByText(/shared across the team/)).toBeNull();
   });
 
   it("copies the view's full link", async () => {
+    const toastStart = toast.getHistory().length;
+    const notificationId: unknown = expect.any(Number);
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText },
     });
-    render(<SavedViewsList />);
+    renderList();
     fireEvent.click(
       screen.getByRole("button", { name: "Actions for My open" }),
     );
@@ -241,32 +209,48 @@ describe("Saved views settings list", () => {
         `${window.location.origin}${MY_OPEN_HREF}`,
       ),
     );
-    expect(toasts.success).toHaveBeenCalledWith("Link copied.");
+    expect(toast.getHistory().slice(toastStart)).toContainEqual({
+      type: "success",
+      title: "Link copied.",
+      dismissible: true,
+      id: notificationId,
+    });
   });
 
   it("says when the link couldn't be copied", async () => {
+    const toastStart = toast.getHistory().length;
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
     });
-    render(<SavedViewsList />);
+    renderList();
     fireEvent.click(
       screen.getByRole("button", { name: "Actions for My open" }),
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
-    await waitFor(() => expect(toasts.error).toHaveBeenCalledOnce());
-    expect(toasts.success).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        toast
+          .getHistory()
+          .slice(toastStart)
+          .filter((entry) => "type" in entry && entry.type === "error"),
+      ).toHaveLength(1),
+    );
+    expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+      expect.objectContaining({ type: "success" }),
+    );
   });
 
-  it("doesn't say there are no views while they load or after a failure", () => {
-    hooks.views = [];
-    hooks.isLoading = true;
-    const { rerender } = render(<SavedViewsList />);
+  it("doesn't say there are no views while they load or after a failure", async () => {
+    const { wrapper, fetchSupport } = savedViews();
+    const request = pendingSupportResponse();
+    fetchSupport.mockReturnValueOnce(request.promise);
+    render(<SavedViewsList />, { wrapper });
     expect(screen.queryByText("No saved views yet")).toBeNull();
-    hooks.isLoading = false;
-    hooks.isError = true;
-    rerender(<SavedViewsList />);
+    request.resolve(Response.json({ error: "Unavailable" }, { status: 500 }));
+    await expect(
+      screen.findByText("Couldn’t load saved views"),
+    ).resolves.toBeTruthy();
     expect(screen.queryByText("No saved views yet")).toBeNull();
-    expect(screen.getByText("Couldn’t load saved views")).toBeTruthy();
   });
 });

@@ -1,9 +1,9 @@
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import {
   createE2EAuthCookieValue,
-  E2E_AUTH_COOKIE_NAME,
   E2E_AUTH_COOKIE_NAMES,
 } from "../../../packages/auth/e2e-auth";
 
@@ -26,28 +26,22 @@ function membershipFor(role: "donor" | "staff" | "missionary"): AuthMembership {
 type MockCookieToSet = {
   name: string;
   value: string;
-  options?: Record<string, unknown>;
+  options?: Partial<
+    import("next/dist/compiled/@edge-runtime/cookies").ResponseCookie
+  >;
 };
 
 // Stable object identity for hoisted mock factory (reassigning `let` can desync the mock).
-const mockSupabaseConfig = {
-  url: null as string | null,
-  key: null as string | null,
-  keyType: null as "anon" | "publishable" | null,
-};
 
 const { supabaseCookiesToSetRef, supabaseSessionRef } = vi.hoisted(() => ({
   supabaseCookiesToSetRef: {
     cookies: [] as MockCookieToSet[],
-    headers: {} as Record<string, string>,
+    headers: {},
   },
   supabaseSessionRef: { userId: null as string | null },
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => mockSupabaseConfig,
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The middleware must forward refresh writes and response headers supplied through setAll during getUser, which an empty local session cannot trigger.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -86,7 +80,6 @@ const { createAuthMiddleware } =
   await import("../../../packages/auth/middleware");
 
 const originalE2EAuthBypass = process.env.E2E_AUTH_BYPASS;
-const originalNodeEnv = process.env.NODE_ENV;
 const originalE2ESecret = process.env.E2E_AUTH_SECRET;
 const originalE2EAllowlist = process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS;
 
@@ -95,61 +88,48 @@ function createRequest(
   cookieMap?: Record<string, string>,
   hostHeader?: string,
 ) {
-  const nextUrl = new URL(`https://example.org${pathname}`);
-  (nextUrl as URL & { clone: () => URL }).clone = () =>
-    new URL(nextUrl.toString());
-
   const headers = new Headers();
 
   if (hostHeader) {
     headers.set("host", hostHeader);
   }
 
-  return {
-    url: nextUrl.href,
-    method: "GET",
-    nextUrl,
+  const request = new NextRequest(new URL(`https://example.org${pathname}`), {
     headers,
-    cookies: {
-      get: vi.fn((name: string) =>
-        cookieMap && name in cookieMap
-          ? { name, value: cookieMap[name]! }
-          : undefined,
-      ),
-      getAll: vi.fn(() => []),
-      set: vi.fn(),
-    },
-  } as never;
+  });
+
+  for (const [name, value] of Object.entries(cookieMap ?? {})) {
+    request.cookies.set(name, value);
+  }
+
+  return request;
 }
 
 function mockNoConfig() {
-  mockSupabaseConfig.url = null;
-  mockSupabaseConfig.key = null;
-  mockSupabaseConfig.keyType = null;
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
   supabaseCookiesToSetRef.cookies = [];
   supabaseCookiesToSetRef.headers = {};
   supabaseSessionRef.userId = null;
 }
 
 function mockConfigWithUser(userId: string | null = "user_123") {
-  mockSupabaseConfig.url = "https://example.supabase.co";
-  mockSupabaseConfig.key = "anon-key";
-  mockSupabaseConfig.keyType = "anon";
+  stubSupabasePublicEnv();
   supabaseSessionRef.userId = userId;
 }
 
 describe("createAuthMiddleware", () => {
   beforeEach(() => {
     process.env.E2E_AUTH_BYPASS = originalE2EAuthBypass;
-    process.env.NODE_ENV = originalNodeEnv;
     process.env.E2E_AUTH_SECRET = "middleware-test-secret";
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockNoConfig();
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     process.env.E2E_AUTH_BYPASS = originalE2EAuthBypass;
-    process.env.NODE_ENV = originalNodeEnv;
     process.env.E2E_AUTH_SECRET = originalE2ESecret;
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = originalE2EAllowlist;
   });
@@ -204,13 +184,10 @@ describe("createAuthMiddleware", () => {
         response.headers.get("x-middleware-request-x-asym-role-class"),
       ).toBe("donor");
 
-      if (pathname.startsWith("/api/")) {
-        expect(resolveUserRole).not.toHaveBeenCalled();
-      } else {
-        expect(resolveUserRole).toHaveBeenCalledWith(
-          expect.objectContaining({ roleClass: "donor" }),
-        );
-      }
+      const donorCall = [expect.objectContaining({ roleClass: "donor" })];
+      expect(resolveUserRole.mock.calls).toEqual(
+        pathname.startsWith("/api/") ? [] : [donorCall],
+      );
     },
   );
 
@@ -310,7 +287,7 @@ describe("createAuthMiddleware", () => {
 
     const response = await middleware(
       createRequest("/donor-dashboard/settings", {
-        [E2E_AUTH_COOKIE_NAME]: cookieValue,
+        asym_e2e_auth: cookieValue,
       }),
     );
 
@@ -350,7 +327,7 @@ describe("createAuthMiddleware", () => {
 
   it("redirects valid surface E2E auth cookie when bypass is unset in development", async () => {
     delete process.env.E2E_AUTH_BYPASS;
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     mockConfigWithUser(null);
 
     const cookieValue = await createE2EAuthCookieValue({
@@ -385,10 +362,10 @@ describe("createAuthMiddleware", () => {
 
   it("redirects valid surface E2E auth cookie when bypass is false against a non-allowlisted datasource", async () => {
     process.env.E2E_AUTH_BYPASS = "false";
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockConfigWithUser(null);
-    mockSupabaseConfig.url = "https://prodxxxx.supabase.co";
+    stubSupabasePublicEnv("https://prodxxxx.supabase.co");
 
     const cookieValue = await createE2EAuthCookieValue({
       userId: "e2e-donor-user",
@@ -440,7 +417,7 @@ describe("createAuthMiddleware", () => {
 
     const response = await middleware(
       createRequest("/donor-dashboard/settings", {
-        [E2E_AUTH_COOKIE_NAME]: cookieValue,
+        asym_e2e_auth: cookieValue,
       }),
     );
 
@@ -631,16 +608,15 @@ describe("createAuthMiddleware", () => {
     const request = createRequest("/reports");
     const response = await middleware(request);
 
-    if (response.status === 307) {
-      const location = response.headers.get("location") ?? "";
-      expect(location).toMatch(/^https:\/\/example\.org\/login/);
-      expect(location).not.toMatch(/^https:\/\/evil\.com/);
-    }
+    expect(response.status).toBe(307);
+    const location = response.headers.get("location");
+    expect(location).toMatch(/^https:\/\/example\.org\/login/);
+    expect(location).not.toMatch(/^https:\/\/evil\.com/);
   });
 
   it("allows protected routes when E2E bypass cookie is present (no Supabase user)", async () => {
     process.env.E2E_AUTH_BYPASS = "true";
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     mockConfigWithUser(null);
 
     const e2eValue = await createE2EAuthCookieValue({
@@ -657,7 +633,7 @@ describe("createAuthMiddleware", () => {
 
     const response = await middleware(
       createRequest("/donor-dashboard/settings", {
-        [E2E_AUTH_COOKIE_NAME]: e2eValue,
+        asym_e2e_auth: e2eValue,
       }),
     );
 
@@ -666,11 +642,11 @@ describe("createAuthMiddleware", () => {
 
   it("throws before serving when bypass is enabled against a non-allowlisted datasource", async () => {
     process.env.E2E_AUTH_BYPASS = "1";
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockConfigWithUser(null);
     // Point at a production-looking ref that is NOT in the allowlist.
-    mockSupabaseConfig.url = "https://prodxxxx.supabase.co";
+    stubSupabasePublicEnv("https://prodxxxx.supabase.co");
 
     const errorSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 

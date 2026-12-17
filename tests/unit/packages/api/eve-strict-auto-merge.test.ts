@@ -24,6 +24,20 @@ const identity = createGithubBotEveAuditIdentity({
   tenantId: "22222222-2222-4222-8222-222222222222",
 });
 
+function protection() {
+  return {
+    bypassAllowanceCount: 0,
+    dismissStaleReviews: true,
+    enforceAdmins: true,
+    requireCodeOwnerReviews: false,
+    requireLastPushApproval: false,
+    requiredApprovingReviewCount: 1,
+    requiredChecks: [{ appId: 15_368, context: "ci-gate" }],
+    requiredConversationResolution: true,
+    strictStatusChecks: true,
+  };
+}
+
 function evidence(
   overrides: Partial<EveStrictAutoMergeEvidence> = {},
 ): EveStrictAutoMergeEvidence {
@@ -59,17 +73,7 @@ function evidence(
     ],
     open: true,
     protectedAreas: [],
-    protection: {
-      bypassAllowanceCount: 0,
-      dismissStaleReviews: true,
-      enforceAdmins: true,
-      requireCodeOwnerReviews: false,
-      requireLastPushApproval: false,
-      requiredApprovingReviewCount: 1,
-      requiredChecks: [{ appId: 15_368, context: "ci-gate" }],
-      requiredConversationResolution: true,
-      strictStatusChecks: true,
-    },
+    protection: protection(),
     pullRequestNumber: 900,
     pullRequestUrl: "https://github.com/Asymmetric-al/core/pull/900",
     ...overrides,
@@ -134,7 +138,7 @@ describe("Eve strict auto-merge policy", () => {
             },
           ],
           protection: {
-            ...evidence().protection!,
+            ...protection(),
             dismissStaleReviews: false,
           },
         }),
@@ -177,7 +181,7 @@ describe("Eve strict auto-merge policy", () => {
           },
         ],
         protection: {
-          ...evidence().protection!,
+          ...protection(),
           bypassAllowanceCount: 1,
           enforceAdmins: false,
           requireCodeOwnerReviews: true,
@@ -213,7 +217,11 @@ describe("Eve strict auto-merge policy", () => {
     const escalate = vi.fn(async () => undefined);
 
     const result = await executeEveStrictAutoMerge(mergeInput(), {
-      auditStore: { append: async (record) => void audit.push(record) },
+      auditStore: {
+        append: async (record) => {
+          audit.push(record);
+        },
+      },
       consultPolicy: vi.fn(async () => ({
         actionId: "engineering.github_merge.execute" as const,
         decision: "allow" as const,
@@ -251,7 +259,11 @@ describe("Eve strict auto-merge policy", () => {
     });
 
     const result = await executeEveStrictAutoMerge(mergeInput(), {
-      auditStore: { append: async (record) => void audit.push(record) },
+      auditStore: {
+        append: async (record) => {
+          audit.push(record);
+        },
+      },
       consultPolicy: vi.fn(async () => ({
         actionId: "engineering.github_merge.execute" as const,
         decision: "allow" as const,

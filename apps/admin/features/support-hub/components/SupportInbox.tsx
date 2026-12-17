@@ -341,9 +341,12 @@ function SupportInboxBody({
     filter: { ...baseFilter, view: state.view },
   });
 
-  const handleSelectConversation = (id: string) => {
-    setState({ selectedConversationId: id });
-  };
+  const handleSelectConversation = React.useCallback(
+    (id: string) => {
+      setState({ selectedConversationId: id });
+    },
+    [setState],
+  );
 
   const handleCloseDetail = () => {
     setState({ selectedConversationId: null });

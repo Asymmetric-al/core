@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 /**
  * Each CRM route names its browser tab from the same constant as its
  * PageShell heading, so the two cannot drift apart.
  */
-it.each([
+test.each([
   ["crm", "CRM_PAGE_META"],
   ["crm/notes", "CRM_NOTES_PAGE_META"],
   ["crm/relationships", "CRM_RELATIONSHIPS_PAGE_META"],

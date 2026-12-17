@@ -1,3 +1,4 @@
+import { readColumn } from "../../../fixtures/pg-results";
 import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -41,11 +42,10 @@ describe("WP7 2a: the missionary's editor uploads move to custody and its update
     ).toBe(
       'export { finalizePOST as POST } from "@asym/api/media/own-upload";\n',
     );
-    expect(
-      JSON.parse(read("packages/api/package.json")).exports[
-        "./media/own-upload"
-      ],
-    ).toBe("./src/media/own-upload.ts");
+    const manifest: unknown = JSON.parse(read("packages/api/package.json"));
+    expect(readColumn(manifest, "exports", "./media/own-upload")).toBe(
+      "./src/media/own-upload.ts",
+    );
   });
 
   it("the runtime map names only the custody routes for missionary images", () => {

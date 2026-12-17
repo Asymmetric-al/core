@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
 
 import { SUPPORT_HUB_DEMO_TENANT_ID } from "../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
 import {
@@ -45,10 +45,10 @@ describe("support-hub in-memory tenant isolation", () => {
   it("allows mutations under the demo tenant scope", async () => {
     await runWithSupportHubTenant(SUPPORT_HUB_DEMO_TENANT_ID, async () => {
       const [c] = await inMemorySupportHubAdapter.conversations.list({});
-      expect(c).toBeDefined();
+      assert.isDefined(c);
 
       const updated = await inMemorySupportHubAdapter.conversations.assign({
-        conversationId: c!.id,
+        conversationId: c.id,
         assigneeAgentId: "agent-emily-thompson",
       });
 

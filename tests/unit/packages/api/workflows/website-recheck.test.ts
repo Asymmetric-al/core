@@ -1,8 +1,8 @@
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { recheckPage } from "../../../../../packages/api/src/workflows/functions/website-recheck";
 import { registrationExpiry } from "../../../../../packages/api/src/domains/registration-expiry";
 
-it("persists both website generations when one registration is unavailable", async () => {
+test("persists both website generations when one registration is unavailable", async () => {
   const rows = ["1", "2"].map((generation) => ({
     generation,
     host: `ministry${generation}.org`,

@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { fixtureSessionId } from "../shared/provider-session";
 import {
   ADMIN_URL,
+  compareText,
+  explainPlan,
   IN_MIGRATE_JOB,
   inTx,
   person,
@@ -15,6 +17,7 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Side } from "./wp8a-rest1-harness";
 import { findLockHazards } from "../../../../scripts/lib/migration-locks.mjs";
+import { readText } from "./postgres-result";
 
 const FORWARD =
   "supabase/migrations/20270207010000_al2681_posted_gifts_date_index.sql";
@@ -90,7 +93,7 @@ describe("AL-2681 posted gifts date index migration files", () => {
   });
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -98,7 +101,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 posted gifts index on organization and gift date",
   { timeout: 240_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -146,8 +149,8 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const finance = await staff(db, A, "finance");
-        const donorA = (await person(db, A, { donor: true })).donor!;
-        const donorB = (await person(db, B, { donor: true })).donor!;
+        const donorA = readText((await person(db, A, { donor: true })).donor);
+        const donorB = readText((await person(db, B, { donor: true })).donor);
 
         async function seedGifts(
           side: Side,
@@ -157,7 +160,7 @@ describe.skipIf(!ADMIN_URL)(
         ) {
           await role(db, null);
 
-          const { rows } = await db.query(
+          const { rows } = await db.query<{ id: string; gift_date: string }>(
             `WITH gifts AS (
                INSERT INTO public.posted_gifts(tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,
                  amount,currency,gift_date,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
@@ -175,7 +178,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(`SET CONSTRAINTS ${BALANCE} IMMEDIATE`);
           await db.query(`SET CONSTRAINTS ${BALANCE} DEFERRED`);
 
-          return rows as { id: string; gift_date: string }[];
+          return rows;
         }
 
         const outsideWindow =
@@ -191,8 +194,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        const descending = (a: string, b: string) =>
-          a === b ? 0 : a < b ? 1 : -1;
+        const descending = (a: string, b: string) => compareText(b, a);
 
         const inWindow = (
           await seedGifts(A, donorA, 24, "DATE '2026-05-01' + (n % 12)")
@@ -203,7 +205,11 @@ describe.skipIf(!ADMIN_URL)(
 
         await seedDecoys(1024);
 
-        const cursor = inWindow[7]!;
+        const cursor = inWindow[7];
+
+        if (!cursor) {
+          throw new TypeError("Expected an in-window gift");
+        }
 
         const argSets = [
           ["2026-05-01", "2026-05-31", null, null, null],
@@ -223,11 +229,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const collect = ({ message }: { message?: string }) => {
             if (message?.includes('"Query Text"')) {
-              current.push(
-                ...nodes(
-                  JSON.parse(message.slice(message.indexOf("{"))).Plan as Plan,
-                ),
-              );
+              current.push(...nodes(explainPlan(message)));
             }
           };
 
@@ -269,15 +271,18 @@ describe.skipIf(!ADMIN_URL)(
               current = [];
               await role(db, "authenticated");
 
-              const { rows } = await db.query({
+              const { rows } = await db.query<{
+                posted_gift_id: string;
+                tenant_id: string;
+              }>({
                 name,
                 text: "SELECT tenant_id, posted_gift_id FROM public.staff_posted_lines_page(NULL, NULL, NULL, $1::date, $2::date, $3::date, $4::uuid, $5::int, 10)",
-                values: [...argSets[n % 2]!],
+                values: [...argSets[n % 2 === 0 ? 0 : 1]],
               });
 
               calls.push({
-                ids: rows.map((row) => row.posted_gift_id as string),
-                tenants: rows.map((row) => row.tenant_id as string),
+                ids: rows.map((row) => row.posted_gift_id),
+                tenants: rows.map((row) => row.tenant_id),
                 plans: current,
               });
             }
@@ -296,7 +301,10 @@ describe.skipIf(!ADMIN_URL)(
           return calls;
         }
 
-        const inWindowAtOrBelow = [inWindow.length, inWindow.length - 7];
+        const inWindowAtOrBelow = [
+          inWindow.length,
+          inWindow.length - 7,
+        ] as const;
 
         function expectKeyedCalls(
           calls: Awaited<ReturnType<typeof preparedCalls>>,
@@ -336,7 +344,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(
               dated.reduce((sum, scan) => sum + examined(scan), 0),
               `${label} examines at most the organization's gifts inside the window at or below the cursor, however many gifts lie elsewhere: ${described}`,
-            ).toBeLessThanOrEqual(inWindowAtOrBelow[index % 2]!);
+            ).toBeLessThanOrEqual(inWindowAtOrBelow[index % 2 === 0 ? 0 : 1]);
             expect(call.ids, `${label} rows`).toEqual(expected[index % 2]);
             expect(new Set(call.tenants), `${label} organization`).toEqual(
               new Set([A.tenant]),

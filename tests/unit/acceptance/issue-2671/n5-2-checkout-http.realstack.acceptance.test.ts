@@ -1,11 +1,21 @@
+import { z } from "zod";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { createGivingConfigHandler } from "../../../../packages/api/src/donate/guest/config-handler";
 import { createGuestIntakeHandler } from "../../../../packages/api/src/donate/guest/intake-handler";
-import type { GuestActor } from "../../../../packages/api/src/donate/guest/intake-handler";
+import type {
+  GuestActor,
+  GuestIntakeRpc,
+} from "../../../../packages/api/src/donate/guest/intake-handler";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -24,14 +34,19 @@ import {
   writes,
 } from "./n5-2-signed-in-checkout-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
+const checkoutBody = z.looseObject({
+  intakeId: z.string().optional(),
+  clientSecret: z.string().optional(),
+});
+
 const CORE = "give.asymmetric.al";
 
-const WRAPPERS: Record<string, string> = {
+const WRAPPERS = {
   signed_in_gift_for_fund:
     "SELECT public.signed_in_gift_for_fund(p_fund_id => $1::uuid, p_step => $2, p_request => $3::jsonb) AS r",
   signed_in_gift_for_worker:
@@ -45,19 +60,25 @@ type Wire = {
 
 type Line = { fundId?: string; missionaryId?: string; amountCents: number };
 
-function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
+function checkoutSession(actor: GuestActor | null) {
+  return { actor };
+}
+
+function onDatabase(db: Client, who: { actor: GuestActor | null }) {
   const wire: Wire = { calls: [] };
   const counts = { readPayment: 0, sendFirst: 0, clientSecret: 0 };
   const sent = new Map<string, string>();
 
-  const rpc = async (fn: string, args: Record<string, unknown>) => {
-    const sql = WRAPPERS[fn];
+  const rpc = async (fn: string, args: Parameters<GuestIntakeRpc>[1]) => {
+    const sql = Object.entries(WRAPPERS).find(
+      ([command]) => command === fn,
+    )?.[1];
 
     if (!sql) {
       return { data: null, error: { code: "XX000", message: `unwired ${fn}` } };
     }
 
-    const name = String(args.p_step);
+    const name = readText(args.p_step);
     wire.calls.push(name);
     await role(db, null);
     await db.query(
@@ -75,7 +96,7 @@ function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
     await wire.after?.(name, wire.calls.filter((c) => c === name).length);
 
     return a.ok
-      ? { data: a.rows[0]!.r, error: null }
+      ? { data: readRow(a.rows[0]).r, error: null }
       : { data: null, error: { code: a.code, message: a.message ?? "" } };
   };
 
@@ -83,7 +104,7 @@ function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
     verifyChallenge: async () => ({ ok: true as const }),
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     resolveActor: async () => who.actor,
     readPayment: async () => {
       counts.readPayment += 1;
@@ -92,11 +113,13 @@ function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
     sendFirst: async (operationId: string) => {
       counts.sendFirst += 1;
 
-      if (!sent.has(operationId)) {
-        sent.set(operationId, `pi_http${sent.size + 1}`);
+      let paymentIntentId = sent.get(operationId);
+
+      if (paymentIntentId === undefined) {
+        paymentIntentId = `pi_http${sent.size + 1}`;
+        sent.set(operationId, paymentIntentId);
       }
 
-      const paymentIntentId = sent.get(operationId)!;
       await role(db, null);
       await db.query(
         `UPDATE public.donations SET stripe_payment_intent_id = $2
@@ -116,7 +139,7 @@ function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
   const config = createGivingConfigHandler({
     enabled: () => true,
     publishableKey: () => "pk_test_http0001",
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     resolveActor: async () => who.actor,
   });
 
@@ -135,20 +158,24 @@ function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
     wire,
     counts,
     sent,
-    give: async (body: Record<string, unknown>) => {
+    give: async (body: ReturnType<typeof giftBody>) => {
       const res = await intake(post("/api/donate/guest", body));
 
-      return { status: res.status, body: await res.json() };
+      return { status: res.status, body: checkoutBody.parse(await res.json()) };
     },
-    read: async (body: Record<string, unknown>) => {
+    read: async (body: {
+      targets: Omit<Line, "amountCents">[];
+      surface: string;
+      sourceSiteId?: string;
+    }) => {
       const res = await config(post("/api/checkout/config", body));
 
-      return { status: res.status, body: await res.json() };
+      return { status: res.status, body: checkoutBody.parse(await res.json()) };
     },
   };
 }
 
-const giftBody = (lines: Line[], over: Record<string, unknown> = {}) => ({
+const giftBody = (lines: Line[], over: { sourceSiteId?: string } = {}) => ({
   key: randomUUID(),
   mode: "signed_in",
   surface: "donor_account",
@@ -173,7 +200,7 @@ const without = (counts: Record<string, number>, key: string) =>
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 N5 part 2, PR 2, fix round: the signed-in checkout through HTTP against the database (real stack; the intake and config handlers call the wrappers as service_role; every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -183,7 +210,7 @@ describe.skipIf(!ADMIN_URL)(
         const w = await world(db);
         const g = await giver(db, [w.A]);
         const other = await giver(db, [w.A]);
-        const who: { actor: GuestActor | null } = { actor: actorOf(g) };
+        const who = checkoutSession(actorOf(g));
         const http = onDatabase(db, who);
         const body = giftBody([{ fundId: w.A.fund, amountCents: 2500 }]);
         const first = await http.give(body);
@@ -192,7 +219,9 @@ describe.skipIf(!ADMIN_URL)(
         const second = await http.give(body);
         expect(second).toMatchObject({ status: 200 });
         expect(second.body.intakeId).not.toBe(first.body.intakeId);
-        await expect(giftRow(db, second.body.intakeId)).resolves.toMatchObject({
+        await expect(
+          giftRow(db, z.string().parse(second.body.intakeId)),
+        ).resolves.toMatchObject({
           tenant_id: w.A.tenant,
           actor_user_id: other.user,
         });
@@ -225,10 +254,10 @@ describe.skipIf(!ADMIN_URL)(
 
         await recordReference(
           db,
-          earlier.donation_id as string,
+          readText(earlier.donation_id),
           paymentIntent(),
         );
-        const who: { actor: GuestActor | null } = { actor: actorOf(g) };
+        const who = checkoutSession(actorOf(g));
         const http = onDatabase(db, who);
         const body = giftBody([{ fundId: w.A.fund, amountCents: 2500 }]);
         await expect(http.give(body)).resolves.toEqual({
@@ -240,12 +269,14 @@ describe.skipIf(!ADMIN_URL)(
         const pauses = async () => {
           await role(db, null);
 
-          return (
-            await db.query(
-              "SELECT key_digest, actor_user_id, terms_digest, outcome, expires_at FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
-              [w.A.tenant],
-            )
-          ).rows;
+          return readRows(
+            (
+              await db.query(
+                "SELECT key_digest, actor_user_id, terms_digest, outcome, expires_at FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
+                [w.A.tenant],
+              )
+            ).rows,
+          );
         };
 
         const held = await pauses();
@@ -254,7 +285,9 @@ describe.skipIf(!ADMIN_URL)(
         who.actor = actorOf(other);
         const theirs = await http.give(decided);
         expect(theirs.status).toBe(200);
-        await expect(giftRow(db, theirs.body.intakeId)).resolves.toMatchObject({
+        await expect(
+          giftRow(db, z.string().parse(theirs.body.intakeId)),
+        ).resolves.toMatchObject({
           actor_user_id: other.user,
         });
         await expect(pauses()).resolves.toEqual(held);
@@ -262,7 +295,9 @@ describe.skipIf(!ADMIN_URL)(
         const mine = await http.give(decided);
         expect(mine.status).toBe(200);
         expect(mine.body.intakeId).not.toBe(theirs.body.intakeId);
-        await expect(giftRow(db, mine.body.intakeId)).resolves.toMatchObject({
+        await expect(
+          giftRow(db, z.string().parse(mine.body.intakeId)),
+        ).resolves.toMatchObject({
           actor_user_id: g.user,
         });
       }));
@@ -271,7 +306,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const w = await world(db);
         const both = await giver(db, [w.A, w.B]);
-        const who: { actor: GuestActor | null } = { actor: actorOf(both) };
+        const who = checkoutSession(actorOf(both));
         const http = onDatabase(db, who);
 
         const toA = await http.give(
@@ -284,7 +319,9 @@ describe.skipIf(!ADMIN_URL)(
           status: 200,
           body: { connectedAccountId: w.A.account },
         });
-        await expect(giftRow(db, toA.body.intakeId)).resolves.toMatchObject({
+        await expect(
+          giftRow(db, z.string().parse(toA.body.intakeId)),
+        ).resolves.toMatchObject({
           tenant_id: w.A.tenant,
           site_id: null,
         });
@@ -299,7 +336,9 @@ describe.skipIf(!ADMIN_URL)(
           status: 200,
           body: { connectedAccountId: w.B.account },
         });
-        await expect(giftRow(db, toB.body.intakeId)).resolves.toMatchObject({
+        await expect(
+          giftRow(db, z.string().parse(toB.body.intakeId)),
+        ).resolves.toMatchObject({
           tenant_id: w.B.tenant,
           site_id: null,
         });
@@ -322,7 +361,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(staffToA.status).toBe(200);
         await expect(
-          giftRow(db, staffToA.body.intakeId),
+          giftRow(db, z.string().parse(staffToA.body.intakeId)),
         ).resolves.toMatchObject({
           tenant_id: w.A.tenant,
         });
@@ -375,17 +414,19 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const fund = async (column: string, value: string | boolean) =>
-          (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, ${column})
+          readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, ${column})
                VALUES ($1, $2, 'Unlisted', $3) RETURNING id`,
-              [w.A.tenant, w.A.entity, value],
-            )
-          ).rows[0].id as string;
+                [w.A.tenant, w.A.entity, value],
+              )
+            ).rows[0],
+          );
 
         const hidden = await fund("public_visibility", "hidden");
         const inactive = await fund("is_active", false);
-        const who: { actor: GuestActor | null } = { actor: null };
+        const who = checkoutSession(null);
         const http = onDatabase(db, who);
 
         for (const g of [await giver(db, [w.A]), await giver(db, [w.B])]) {
@@ -426,14 +467,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await recordReference(
           db,
-          earlier.donation_id as string,
+          readText(earlier.donation_id),
           paymentIntent(),
         );
-        const who: { actor: GuestActor | null } = { actor: actorOf(g) };
+        const who = checkoutSession(actorOf(g));
         const http = onDatabase(db, who);
         http.wire.after = async (name, nth) => {
           if (name === "check" && nth === 1) {
-            await revoke(db, g.assignments[w.A.tenant]!);
+            await revoke(db, g.assignments[w.A.tenant]);
           }
         };
 

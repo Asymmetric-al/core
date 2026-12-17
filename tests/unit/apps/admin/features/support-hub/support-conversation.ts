@@ -1,0 +1,35 @@
+import type { SupportConversation } from "../../../../../../apps/admin/features/support-hub/types";
+
+const NOW = "2026-04-15T12:00:00.000Z";
+
+export const supportConversation: SupportConversation = {
+  id: "conv-1",
+  tenantId: "tenant-1",
+  inboxId: "inbox-1",
+  subject: "Receipt question",
+  status: "open",
+  priority: "normal",
+  channel: "email",
+  assignee: null,
+  team: null,
+  externalContactName: "Anita Gonzalez",
+  externalContactEmail: "anita@example.com",
+  contact: null,
+  labels: [],
+  unreadCount: 0,
+  messageCount: 1,
+  firstMessageAt: NOW,
+  lastMessageAt: NOW,
+  lastCustomerMessageAt: NOW,
+  lastMessageDirection: "inbound",
+  firstRespondedAt: null,
+  firstResponseDueAt: null,
+  nextResponseDueAt: null,
+  resolvedAt: null,
+  snoozedUntil: null,
+  escalatedAt: null,
+  boardOrder: 0,
+  slaPolicyId: null,
+  createdAt: NOW,
+  updatedAt: NOW,
+};

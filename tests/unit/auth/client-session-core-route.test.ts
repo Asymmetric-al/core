@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+declare const jsdom: {
+  cookieJar: {
+    setCookieSync: (
+      cookie: string,
+      url: string,
+      options: { http: boolean; ignoreError: boolean },
+    ) => void;
+  };
+};
+
 const signalOf = (person: string) => `session-of-${person}`;
 
-const h = vi.hoisted(() => ({
-  ownApiFetch: vi.fn(),
-}));
-
-vi.mock("@asym/database/own-api", () => ({ ownApiFetch: h.ownApiFetch }));
+const send = vi.fn<typeof fetch>();
 
 const PERSON_A = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -40,27 +46,43 @@ const PROFILE_B = {
 };
 
 async function signal(userId: string | null) {
-  document.cookie = "asym-session=; max-age=0; path=/";
+  jsdom.cookieJar.setCookieSync(
+    "asym-session=; max-age=0; path=/",
+    document.URL,
+    { http: false, ignoreError: true },
+  );
 
   if (userId === null) {
     return;
   }
 
-  document.cookie = `asym-session=${signalOf(userId)}; path=/`;
+  jsdom.cookieJar.setCookieSync(
+    `asym-session=${signalOf(userId)}; path=/`,
+    document.URL,
+    { http: false, ignoreError: true },
+  );
 }
 
 function answer(person: typeof PERSON_A | null, profile: unknown) {
-  h.ownApiFetch.mockImplementation(async () =>
-    Response.json({ user: person, profile: person ? profile : null }),
-  );
+  send.mockImplementation(async (path) => {
+    if (
+      path !== "/api/auth/session" &&
+      path !== "/api/auth/session?profile=1"
+    ) {
+      throw new Error("Unexpected session request");
+    }
+
+    return Response.json({ user: person, profile: person ? profile : null });
+  });
 }
 
 beforeEach(() => {
   vi.resetModules();
-  h.ownApiFetch.mockReset();
+  vi.stubGlobal("fetch", send.mockReset());
 });
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await signal(null);
 });
 
@@ -73,7 +95,11 @@ describe("AL-2671 N6 PR 1, invariant 3: the person and the profile come from Cor
       await import("../../../packages/auth/client-session");
 
     const states: unknown[] = [];
-    const stop = subscribeToClientAuthState((state) => states.push(state));
+
+    const stop = subscribeToClientAuthState((state) => {
+      states.push(state);
+    });
+
     await vi.waitFor(() =>
       expect(states.at(-1)).toEqual({
         user: PERSON_A,
@@ -81,8 +107,11 @@ describe("AL-2671 N6 PR 1, invariant 3: the person and the profile come from Cor
         loading: false,
       }),
     );
-    expect(h.ownApiFetch).toHaveBeenCalledWith("/api/auth/session?profile=1", {
+    expect(send).toHaveBeenCalledWith("/api/auth/session?profile=1", {
       method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: new Headers(),
     });
     stop();
   });
@@ -95,14 +124,22 @@ describe("AL-2671 N6 PR 1, invariant 3: the person and the profile come from Cor
 
     const states: { user: unknown; profile: unknown }[] = [];
 
-    const stop = subscribeToClientAuthState((state) => states.push(state), {
-      includeProfile: false,
-    });
+    const stop = subscribeToClientAuthState(
+      (state) => {
+        states.push(state);
+      },
+      {
+        includeProfile: false,
+      },
+    );
 
     await vi.waitFor(() => expect(states.at(-1)?.user).toEqual(PERSON_A));
     expect(states.at(-1)?.profile).toBeNull();
-    expect(h.ownApiFetch).toHaveBeenCalledWith("/api/auth/session", {
+    expect(send).toHaveBeenCalledWith("/api/auth/session", {
       method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: new Headers(),
     });
     stop();
   });
@@ -117,11 +154,15 @@ describe("AL-2671 N6 PR 1, invariant 3: the auth state follows the route and the
       await import("../../../packages/auth/client-session");
 
     const states: { user: unknown; profile: unknown }[] = [];
-    const stop = subscribeToClientAuthState((state) => states.push(state));
+
+    const stop = subscribeToClientAuthState((state) => {
+      states.push(state);
+    });
+
     await vi.waitFor(() => expect(states.at(-1)?.user).toEqual(PERSON_A));
 
     window.dispatchEvent(new Event("focus"));
-    expect(h.ownApiFetch).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledOnce();
 
     await signal(PERSON_B.id);
     answer(PERSON_B, PROFILE_B);
@@ -145,12 +186,12 @@ describe("AL-2671 N6 PR 1, invariant 3: the auth state follows the route and the
     const { signOutClientSession } =
       await import("../../../packages/auth/client-session");
 
-    const redirect = vi.fn();
+    const redirect = vi.fn<() => void>();
 
     const result = await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
       redirect,
-      logger: { warn: vi.fn() },
+      logger: { warn: vi.fn<() => void>() },
     });
 
     expect(result).toEqual({ ok: true, redirected: true });

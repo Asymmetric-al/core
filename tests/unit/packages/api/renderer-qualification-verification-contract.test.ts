@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { buildFixtureContestInput } from "./renderer-qualification-test-fixture";
 import {
@@ -12,43 +12,42 @@ import {
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 import type { FrozenRendererQualificationCharter } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
-type MutableRecord = Record<string, unknown>;
-
-function malformedCharter(
-  mutate: (draft: MutableRecord) => void,
-): FrozenRendererQualificationCharter {
-  const charter = structuredClone(
+function charterDraft() {
+  return structuredClone(
     freezeRendererQualificationCharter(buildFixtureContestInput()),
-  ) as unknown as MutableRecord;
-
-  mutate(charter);
-
-  return charter as unknown as FrozenRendererQualificationCharter;
+  );
 }
 
 describe("renderer qualification verification boundary", () => {
   it.each([
     [
       "a null candidate",
-      (draft: MutableRecord) => {
-        draft.candidates = [null];
-      },
+      (draft: FrozenRendererQualificationCharter) => ({
+        ...draft,
+        candidates: [null],
+      }),
     ],
     [
       "an empty roles object",
-      (draft: MutableRecord) => {
-        draft.roles = {};
-      },
+      (draft: FrozenRendererQualificationCharter) => ({
+        ...draft,
+        roles: {},
+      }),
     ],
     [
       "a candidate missing its finalizer",
-      (draft: MutableRecord) => {
-        const candidates = draft.candidates as MutableRecord[];
-        delete candidates[0]!.finalizer;
+      (draft: FrozenRendererQualificationCharter) => {
+        const [first, ...rest] = draft.candidates;
+        assert.isDefined(first);
+        const { finalizer, ...withoutFinalizer } = first;
+        assert.isDefined(finalizer);
+        assert.notProperty(withoutFinalizer, "finalizer");
+
+        return { ...draft, candidates: [withoutFinalizer, ...rest] };
       },
     ],
-  ])("returns structure_invalid for %s", (_label, mutate) => {
-    const charter = malformedCharter(mutate);
+  ])("returns structure_invalid for %s", (_label, malformed) => {
+    const charter = malformed(charterDraft());
 
     expect(() => verifyRendererQualificationCharter(charter)).not.toThrow();
 
@@ -58,16 +57,23 @@ describe("renderer qualification verification boundary", () => {
       "structure_invalid",
     );
 
-    expect(() =>
-      loadCandidateWorkPacket(charter, "P18-R-P", "operator-prince"),
-    ).toThrow(QualificationHarnessError);
+    const load = () =>
+      // @ts-expect-error The packet loader requires complete candidates and roles.
+      loadCandidateWorkPacket(charter, "P18-R-P", "operator-prince");
+
+    expect(load).toThrow(QualificationHarnessError);
+
+    let caught: unknown;
 
     try {
-      loadCandidateWorkPacket(charter, "P18-R-P", "operator-prince");
+      load();
       expect.unreachable("a malformed charter must fail closed");
     } catch (error) {
-      expect((error as QualificationHarnessError).code).toBe("charter_invalid");
+      caught = error;
     }
+
+    assert.instanceOf(caught, QualificationHarnessError);
+    expect(caught.code).toBe("charter_invalid");
   });
 
   it("binds serializer provenance into the frozen charter, digest, and manifest", () => {
@@ -98,9 +104,8 @@ describe("renderer qualification verification boundary", () => {
   });
 
   it("rejects an unsupported serializer version before verification", () => {
-    const charter = malformedCharter((draft) => {
-      draft.serializer_version = "999";
-    });
+    const charter = charterDraft();
+    charter.serializer_version = "999";
 
     const result = verifyRendererQualificationCharter(charter);
     expect(result.valid).toBe(false);
@@ -110,9 +115,8 @@ describe("renderer qualification verification boundary", () => {
   });
 
   it("does not project a manifest from a charter that fails verification", () => {
-    const charter = malformedCharter((draft) => {
-      draft.charter_id = "tampered-charter-id";
-    });
+    const charter = charterDraft();
+    charter.charter_id = "tampered-charter-id";
 
     expect(verifyRendererQualificationCharter(charter).valid).toBe(false);
     expect(() => buildRendererQualificationManifest(charter)).toThrow(

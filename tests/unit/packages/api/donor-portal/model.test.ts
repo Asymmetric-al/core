@@ -1,8 +1,32 @@
 import { describe, expect, it } from "vitest";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 
 import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
 
 type SnapshotInput = Parameters<typeof buildDonorPortalSnapshot>[0];
+
+const donorDetails = {
+  name: null,
+  email: null,
+  phone: null,
+  mobile: null,
+  preferred_contact: null,
+  avatar_url: null,
+  location: null,
+  total_given: null,
+  first_gift_date: null,
+  last_gift_date: null,
+  last_gift_amount: null,
+  gift_count: null,
+  frequency: null,
+  joined_date: null,
+  receipt_email_frequency: null,
+  default_update_frequency: null,
+  preferred_language: null,
+  do_not_contact: null,
+  do_not_email: null,
+  has_active_pledge: null,
+};
 
 function donationRow(id: string, status: string, amount: number) {
   return {
@@ -27,7 +51,7 @@ function donationRow(id: string, status: string, amount: number) {
 
 describe("donor portal gift status", () => {
   it("names each gift Paid, Processing, Failed or Refunded, and counts only paid gifts this year", () => {
-    const snapshot = buildDonorPortalSnapshot({
+    const input = {
       now: new Date("2026-05-15T00:00:00.000Z"),
       profile: {
         id: "profile-1",
@@ -40,6 +64,7 @@ describe("donor portal gift status", () => {
         avatar_url: null,
       },
       donor: {
+        ...donorDetails,
         id: "donor-1",
         tenant_id: "tenant-1",
         profile_id: "profile-1",
@@ -54,7 +79,9 @@ describe("donor portal gift status", () => {
       ],
       pledges: [],
       feedPreferences: null,
-    } as unknown as SnapshotInput);
+    };
+
+    const snapshot = buildDonorPortalSnapshot(input);
 
     expect(snapshot.donations.map((gift) => [gift.id, gift.status])).toEqual([
       ["paid", "Paid"],
@@ -68,7 +95,7 @@ describe("donor portal gift status", () => {
 
 describe("donor portal gift recipient", () => {
   it("names an unnamed missionary by the fund the gift went to", () => {
-    const snapshot = buildDonorPortalSnapshot({
+    const input = {
       now: new Date("2026-05-15T00:00:00.000Z"),
       profile: {
         id: "p",
@@ -81,6 +108,7 @@ describe("donor portal gift recipient", () => {
         avatar_url: null,
       },
       donor: {
+        ...donorDetails,
         id: "donor-1",
         tenant_id: "tenant-1",
         profile_id: "p",
@@ -96,7 +124,9 @@ describe("donor portal gift recipient", () => {
       ],
       pledges: [],
       feedPreferences: null,
-    } as unknown as SnapshotInput);
+    };
+
+    const snapshot = buildDonorPortalSnapshot(input);
 
     expect(snapshot.donations[0]?.missionary).toEqual({
       id: "m",
@@ -135,7 +165,7 @@ describe("donor portal worker names (AL-2678 r1)", () => {
   });
 
   it("names a gift's and a recurring gift's worker by worker_public_name only, and a worker with none as Missionary support, or by the gift's fund", () => {
-    const snapshot = buildDonorPortalSnapshot({
+    const input = {
       now: new Date("2026-05-15T00:00:00.000Z"),
       profile: {
         id: "p",
@@ -148,6 +178,7 @@ describe("donor portal worker names (AL-2678 r1)", () => {
         avatar_url: null,
       },
       donor: {
+        ...donorDetails,
         id: "donor-1",
         tenant_id: "tenant-1",
         profile_id: "p",
@@ -174,7 +205,9 @@ describe("donor portal worker names (AL-2678 r1)", () => {
         pledgeRow("pn", worker(null)),
       ],
       feedPreferences: null,
-    } as unknown as SnapshotInput);
+    };
+
+    const snapshot = buildDonorPortalSnapshot(input);
 
     expect(
       snapshot.donations.map((g) => [
@@ -202,7 +235,7 @@ describe("donor portal worker names (AL-2678 r1)", () => {
 
 describe("donor portal model", () => {
   it("builds a self-service snapshot from owned donor data only", () => {
-    const snapshot = buildDonorPortalSnapshot({
+    const input = {
       now: new Date("2026-05-15T00:00:00.000Z"),
       profile: {
         id: "profile-1",
@@ -313,7 +346,9 @@ describe("donor portal model", () => {
         },
       ],
       feedPreferences: null,
-    });
+    };
+
+    const snapshot = buildDonorPortalSnapshot(input);
 
     expect(snapshot.profile.displayName).toBe("Ada Lovelace");
     expect(snapshot.summary.yearToDateCents).toBe(10_000);
@@ -329,7 +364,7 @@ describe("donor portal model", () => {
         type: "missionary",
       },
     });
-    expect("receiptUrl" in snapshot.donations[0]!).toBe(false);
+    expect("receiptUrl" in defined(snapshot.donations[0])).toBe(false);
     expect(snapshot.donations[1]?.status).toBe("Processing");
     expect(snapshot.donations.map((gift) => gift.method)).toEqual([
       "Saved payment method",

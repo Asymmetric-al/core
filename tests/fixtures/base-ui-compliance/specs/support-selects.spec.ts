@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { expect, test } from "@playwright/test";
 
 import type { ConsoleMessage, Route } from "@playwright/test";
@@ -165,8 +166,9 @@ test.describe("Support controls at narrow widths", () => {
     await expect(menu).toBeVisible();
     const bounds = await menu.boundingBox();
     expect(bounds).not.toBeNull();
-    expect(bounds!.x).toBeGreaterThanOrEqual(0);
-    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
+    assert.ok(bounds);
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
     await menu.getByRole("menuitemradio", { name: /Lastname/ }).click();
     await expect(page.locator("#support-layout-result")).toHaveText(
       "Assigned agent-a",
@@ -182,13 +184,18 @@ test.describe("Support controls at narrow widths", () => {
     await expect(agent).toBeVisible();
 
     const fits = await agent.evaluate((control) => {
-      const card = document.querySelector("#report-layout > div")!;
+      const card = document.querySelector("#report-layout > div");
+
+      if (!card) {
+        throw new Error("Missing report card");
+      }
+
       const style = getComputedStyle(card);
 
       const contentRight =
         card.getBoundingClientRect().right -
-        parseFloat(style.paddingRight) -
-        parseFloat(style.borderRightWidth);
+        Number.parseFloat(style.paddingRight) -
+        Number.parseFloat(style.borderRightWidth);
 
       return control.getBoundingClientRect().right <= contentRight + 1;
     });
@@ -218,11 +225,12 @@ test.describe("Support controls at narrow widths", () => {
     await expect(trigger).toBeVisible();
     const bounds = await trigger.boundingBox();
     expect(bounds).not.toBeNull();
-    expect(bounds!.width).toBeGreaterThanOrEqual(44);
-    expect(bounds!.height).toBeGreaterThanOrEqual(44);
+    assert.ok(bounds);
+    expect(bounds.width).toBeGreaterThanOrEqual(44);
+    expect(bounds.height).toBeGreaterThanOrEqual(44);
     await page.touchscreen.tap(
-      bounds!.x + bounds!.width / 2,
-      bounds!.y + bounds!.height - 2,
+      bounds.x + bounds.width / 2,
+      bounds.y + bounds.height - 2,
     );
     await page
       .getByRole("menuitem", { name: "Rename or change scope", exact: true })
@@ -245,17 +253,22 @@ test.describe("Support controls at narrow widths", () => {
       const label = list.getByText(name);
 
       const dimensions = await label.evaluate((node) => {
-        const listbox = node.closest("[role=listbox]")!;
+        const listbox = node.closest("[role=listbox]");
+        const indicator = node.previousElementSibling;
+
+        if (!listbox || !indicator) {
+          throw new Error("Missing listbox or indicator");
+        }
+
         const bounds = listbox.getBoundingClientRect();
         const range = document.createRange();
         range.selectNodeContents(node);
 
         return {
-          textFits: Array.from(range.getClientRects()).every(
+          textFits: [...range.getClientRects()].every(
             (rect) => rect.left >= bounds.left && rect.right <= bounds.right,
           ),
-          indicatorWidth:
-            node.previousElementSibling!.getBoundingClientRect().width,
+          indicatorWidth: indicator.getBoundingClientRect().width,
         };
       });
 
@@ -271,10 +284,9 @@ test.describe("Support controls at narrow widths", () => {
     await expect(list.getByRole("option")).toHaveCount(1);
     const beta = list.getByRole("option", { name: /TierBeta$/ });
     await search.press("ArrowDown");
-    await expect(search).toHaveAttribute(
-      "aria-activedescendant",
-      (await beta.getAttribute("id"))!,
-    );
+    const betaId = await beta.getAttribute("id");
+    assert.ok(betaId !== null);
+    await expect(search).toHaveAttribute("aria-activedescendant", betaId);
     await search.press("Enter");
     await expect(page.locator("#support-layout-result")).toHaveText(
       "escalation-beta",
@@ -292,14 +304,18 @@ test.describe("Support controls at narrow widths", () => {
 
     for (const name of [/PendingAlpha$/, /PendingBeta$/, /Omega$/]) {
       const fits = await popup.getByText(name).evaluate((label) => {
-        const bounds = label
-          .closest("[data-slot=command-item]")!
-          .getBoundingClientRect();
+        const item = label.closest("[data-slot=command-item]");
+
+        if (!item) {
+          throw new Error("Missing command item");
+        }
+
+        const bounds = item.getBoundingClientRect();
 
         const text = document.createRange();
         text.selectNodeContents(label);
 
-        return Array.from(text.getClientRects()).every(
+        return [...text.getClientRects()].every(
           (rect) => rect.left >= bounds.left && rect.right <= bounds.right,
         );
       });

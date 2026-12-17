@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET } from "../../../packages/api/src/auth/password-recovery";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
@@ -9,13 +11,7 @@ const fixture = vi.hoisted(() => ({
   }[],
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://recovery-fixture.supabase.co",
-    key: "fixture-anon-key",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The recovery callback needs a request cookie jar that records exactly which session writes follow a valid or expired email code.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -27,8 +23,6 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
-
-import { GET } from "../../../packages/api/src/auth/password-recovery";
 
 const USER = {
   id: "0f8fa7b5-2d8a-4c9e-9a51-2a4b7d0e8c11",
@@ -73,12 +67,19 @@ function expectPrivate(response: Response) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://recovery-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   fixture.cookies.clear();
   fixture.writes.length = 0;
   fixture.cookies.set(
     "sb-recovery-fixture-auth-token-code-verifier",
     JSON.stringify("fixture-code-verifier"),
   );
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
@@ -102,12 +103,13 @@ describe("password recovery callback", () => {
     // Relative: the browser stays on the host the email link returned to,
     // whatever host the server's request URL names.
     expect(response.headers.get("location")).toBe("/forgot-password/reset");
-    expect(fixture.writes).toContainEqual(
-      expect.objectContaining({
-        name: "sb-recovery-fixture-auth-token",
-        value: expect.stringContaining("base64-"),
-      }),
-    );
+    expect(
+      fixture.writes.some(
+        ({ name, value }) =>
+          name === "sb-recovery-fixture-auth-token" &&
+          value.includes("base64-"),
+      ),
+    ).toBe(true);
     expect(fetch).toHaveBeenCalledOnce();
     expectPrivate(response);
   });

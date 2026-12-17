@@ -12,6 +12,11 @@ import {
 } from "./task-toolbar-hooks-stub";
 import TasksPage from "../../../apps/missionary/app/tasks/page-client";
 import { DonorTasks } from "../../../apps/missionary/app/donors/donor-tasks";
+import {
+  isString,
+  isBoolean,
+  isObjectValue,
+} from "../../../apps/admin/lib/value-guards";
 import { MotionProvider } from "../../../packages/lib/motion-provider";
 import { ThemeProvider } from "../../../packages/ui/lib/theme-provider";
 
@@ -35,7 +40,7 @@ function TaskToolbarContracts() {
 
       const action: unknown = event.detail;
 
-      if (typeof action !== "string" || !(action in initialCounts)) {
+      if (!isString(action) || !(action in initialCounts)) {
         return;
       }
 
@@ -57,7 +62,7 @@ function TaskToolbarContracts() {
 
       const detail: unknown = event.detail;
 
-      if (!detail || typeof detail !== "object" || !("command" in detail)) {
+      if (!isObjectValue(detail) || !("command" in detail)) {
         return;
       }
 
@@ -75,7 +80,7 @@ function TaskToolbarContracts() {
       } else if (
         detail.command === "settle" &&
         "success" in detail &&
-        typeof detail.success === "boolean"
+        isBoolean(detail.success)
       ) {
         settleTaskDeleteFixture(detail.success);
       } else if (detail.command === "complete-from-refresh") {
@@ -83,7 +88,7 @@ function TaskToolbarContracts() {
       } else if (
         detail.command === "loading" &&
         "loading" in detail &&
-        typeof detail.loading === "boolean"
+        isBoolean(detail.loading)
       ) {
         setTaskLoadingFixture(detail.loading);
       }
@@ -127,7 +132,13 @@ setTaskLoadingFixture(
   new URLSearchParams(location.search).get("loading") === "true",
 );
 
-createRoot(document.getElementById("root")!).render(
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Fixture root is missing");
+}
+
+createRoot(root).render(
   <ThemeProvider
     attribute="class"
     forcedTheme="light"

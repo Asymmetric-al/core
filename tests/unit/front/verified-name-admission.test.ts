@@ -1,8 +1,17 @@
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { resetFrontConfigLogForTests } from "../../../packages/auth/front";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
@@ -54,14 +63,7 @@ const state = vi.hoisted(() => ({
   ) => { data: unknown; error: unknown },
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The switch-off control compares refreshed cookies with and without a supplied name header for both staff and missionary requests.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -98,6 +100,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Switch-off behavior forbids constructing the name lookup client at all, including a client that never sends an RPC.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (state.offMode) {
@@ -124,10 +127,7 @@ vi.mock("@supabase/supabase-js", () => ({
 const adminModule = await import("../../../apps/admin/proxy");
 const missionaryModule = await import("../../../apps/missionary/proxy");
 
-function home(
-  tenantId: string,
-  overrides: Record<string, unknown> = {},
-): Answer {
+function home(tenantId: string): Answer {
   return {
     data: [
       {
@@ -137,7 +137,6 @@ function home(
         surfaces: ["website", "donor_account", "staff", "missionary"],
         state: "active",
         is_home: true,
-        ...overrides,
       },
     ],
     error: null,
@@ -158,6 +157,7 @@ function forwarded(response: Response, name: string) {
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetFrontConfigLogForTests();
   adminKey = freshKey();
   state.userId = USER;
@@ -250,9 +250,9 @@ describe.each([
       without.headers.get("set-cookie"),
     );
     expect(response.status).toBe(307);
-    expect(new URL(response.headers.get("location")!).pathname).toBe(
-      "/choose-organization",
-    );
+    const redirect = response.headers.get("location");
+    assert.isNotNull(redirect);
+    expect(new URL(redirect).pathname).toBe("/choose-organization");
     expect(state.lookupClients).toBe(0);
   });
 });

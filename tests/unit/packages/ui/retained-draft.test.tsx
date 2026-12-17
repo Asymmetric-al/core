@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   registerClientSessionCleanup,
@@ -25,7 +25,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@asym/ui/components/shadcn/dropdown-menu";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   RetainedDraftProvider,
@@ -36,15 +36,47 @@ import {
 
 import type { RetainedDraftSave } from "../../../../packages/ui/hooks/retained-draft";
 
-vi.mock("@asym/auth/use-auth", () => ({
-  useAuth: () => ({
-    user: { id: "user-one" },
-    // The profile's own tenant column is no authority since AL-2675 and
-    // must not scope drafts: the page's tenant does.
-    profile: { id: "profile-one", tenant_id: "profile-column", role: "admin" },
-    loading: false,
-  }),
-}));
+const sessionRead = () => {
+  const pending = Promise.withResolvers<Response>();
+
+  const transport = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input !== "/api/auth/session?profile=1" || init?.method !== "GET") {
+        throw new Error("Unexpected retained draft request");
+      }
+
+      return await pending.promise;
+    },
+  );
+
+  vi.stubGlobal("fetch", transport);
+
+  return async () => {
+    expect(transport).toHaveBeenCalledExactlyOnceWith(
+      "/api/auth/session?profile=1",
+      expect.objectContaining({ method: "GET" }),
+    );
+    await act(async () => {
+      pending.resolve(
+        Response.json({
+          user: { id: "user-one", email: null },
+          profile: {
+            id: "profile-one",
+            user_id: "user-one",
+            email: null,
+            first_name: null,
+            last_name: null,
+            display_name: null,
+            avatar_url: null,
+            tenant_id: "profile-column",
+            role: "admin",
+          },
+        }),
+      );
+    });
+    expect(transport).toHaveBeenCalledOnce();
+  };
+};
 
 const owner = {
   userId: "user-one",
@@ -134,25 +166,30 @@ function beforeUnload() {
   return event.defaultPrevented;
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("provider-owned retained drafts", () => {
   // The page's tenant for drafts is the document scope (AL-2675); the
   // portal's published copy, RetainedDraftPageTenant, is gone (JB10). With a
   // fixed scope, ownership is retained-draft-document-scope.test.tsx's case.
-  it("leaves session drafts unowned without a document scope", () => {
+  it("leaves session drafts unowned without a document scope", async () => {
+    const settleSession = sessionRead();
     render(
       <SessionRetainedDraftProvider>
         <Editor />
       </SessionRetainedDraftProvider>,
     );
+    await settleSession();
     act(() => draft.update({ text: "Unscoped" }));
     expect(beforeUnload()).toBe(false);
   });
 
   it("preserves the editor, focus and effects when the initial owner resolves", () => {
-    const mounted = vi.fn();
-    const effect = vi.fn();
+    const mounted = vi.fn<() => void>();
+    const effect = vi.fn<() => void>();
     const editor = <LocalEditor mounted={mounted} effect={effect} />;
 
     const view = render(
@@ -193,9 +230,9 @@ describe("provider-owned retained drafts", () => {
     ["sign-out", null],
   ] as const)(
     "clears local state and fences pending saves at a known owner change: %s",
-    (_change, next) => {
-      const mounted = vi.fn();
-      const effect = vi.fn();
+    async (_change, next) => {
+      const mounted = vi.fn<() => void>();
+      const effect = vi.fn<() => void>();
       const editor = <LocalEditor mounted={mounted} effect={effect} />;
 
       const view = render(
@@ -207,12 +244,15 @@ describe("provider-owned retained drafts", () => {
         target: { value: "Private to original owner" },
       });
       const old = draft;
-      let save: RetainedDraftSave<{ text: string }> | null = null;
-      act(() => {
+
+      const save = await act(() => {
         old.update({ text: input.value });
-        save = old.beginSave();
+
+        return old.beginSave();
       });
+
       expect(save).not.toBeNull();
+      assert.isNotNull(save);
       expect(beforeUnload()).toBe(true);
       view.rerender(
         <RetainedDraftProvider owner={next}>{editor}</RetainedDraftProvider>,
@@ -221,10 +261,11 @@ describe("provider-owned retained drafts", () => {
       expect(mounted).toHaveBeenCalledTimes(2);
       expect(effect).toHaveBeenCalledTimes(2);
       expect(old.read()).toBeNull();
-      expect(save!.canDispatch()).toBe(false);
+      expect(save.canDispatch()).toBe(false);
       act(() => {
         old.update({ text: "late" });
-        expect(old.finishSave(save!, true)).toBe(false);
+        assert.isNotNull(save);
+        expect(old.finishSave(save, true)).toBe(false);
       });
       expect(draft.read()).toBeNull();
       expect(draft.active).toBe(next !== null);
@@ -334,7 +375,10 @@ describe("provider-owned retained drafts", () => {
     });
     view.rerender(<View hidden />);
     expect(beforeUnload()).toBe(true);
-    act(() => draft.finishSave(save!, false));
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, false);
+    });
     expect(beforeUnload()).toBe(false);
   });
 
@@ -352,7 +396,8 @@ describe("provider-owned retained drafts", () => {
       act(() => draft.update({ text: "New owner" }));
       act(() => {
         oldDraft.update({ text: "Late" });
-        oldDraft.finishSave(save!, true);
+        assert.isNotNull(save);
+        oldDraft.finishSave(save, true);
       });
       expect(screen.getByLabelText("Draft")).toHaveProperty(
         "value",
@@ -387,24 +432,34 @@ describe("provider-owned retained drafts", () => {
       save = draft.beginSave({ automatic: true });
     });
     expect(save).not.toBeNull();
-    act(() => draft.finishSave(save!, true, undefined, { retain: true }));
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, true, undefined, { retain: true });
+    });
     expect(draft.value).toEqual({ text: "Explicit edit" });
     expect(draft.dirty).toBe(false);
     expect(beforeUnload()).toBe(false);
   });
 
-  it("clears read-revoked content and refuses late responses", () => {
+  it("clears read-revoked content and refuses late responses", async () => {
     render(<View />);
     act(() => draft.update({ text: "Private" }));
-    let save: RetainedDraftSave<{ text: string }> | null = null;
-    act(() => {
-      save = draft.beginSave();
+
+    const save = await act(() => {
+      const started = draft.beginSave();
       draft.revokeRead();
+
+      return started;
     });
+
+    assert.isNotNull(save);
     expect(draft.canRead).toBe(false);
     expect(draft.value).toBeNull();
-    expect(save!.isCurrent()).toBe(false);
-    act(() => draft.finishSave(save!, true));
+    expect(save.isCurrent()).toBe(false);
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, true);
+    });
     expect(beforeUnload()).toBe(false);
   });
 
@@ -429,8 +484,8 @@ describe("provider-owned retained drafts", () => {
     await act(async () => {
       await signOutClientSession({
         signOutOnServer: async () => ({ ok: true }),
-        logger: { warn: vi.fn() },
-        redirect: vi.fn(),
+        logger: { warn: vi.fn<() => void>() },
+        redirect: vi.fn<() => void>(),
       });
     });
     expect(draft.active).toBe(false);
@@ -450,8 +505,10 @@ describe("provider-owned retained drafts", () => {
     view.rerender(<View />);
     expect(draft.beginSave()).toBeNull();
     act(() => {
-      draft.finishSave(autosave!, false);
-      draft.finishSave(manual!, false);
+      assert.isNotNull(autosave);
+      draft.finishSave(autosave, false);
+      assert.isNotNull(manual);
+      draft.finishSave(manual, false);
     });
   });
 
@@ -462,7 +519,10 @@ describe("provider-owned retained drafts", () => {
     act(() => {
       save = draft.beginSave();
     });
-    act(() => draft.finishSave(save!, false));
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, false);
+    });
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Conflict");
     expect(beforeUnload()).toBe(true);
   });
@@ -475,11 +535,15 @@ describe("provider-owned retained drafts", () => {
       save = draft.beginSave();
       draft.update({ text: "Two" });
     });
-    act(() => draft.finishSave(save!, true));
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, true);
+    });
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Two");
     act(() => {
       const latest = draft.beginSave();
-      draft.finishSave(latest!, true);
+      assert.isNotNull(latest);
+      draft.finishSave(latest, true);
     });
     expect(beforeUnload()).toBe(false);
   });
@@ -492,44 +556,52 @@ describe("provider-owned retained drafts", () => {
       save = draft.beginSave();
       draft.update({ text: "Original" }, { dirty: false });
     });
-    act(() => draft.finishSave(save!, true));
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, true);
+    });
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Original");
     expect(draft.dirty).toBe(true);
     expect(beforeUnload()).toBe(true);
   });
 
-  it("fences explicit discard and replacement from late save completion", () => {
+  it("fences explicit discard and replacement from late save completion", async () => {
     render(<View />);
     act(() => draft.update({ text: "Discarded" }));
-    let save: RetainedDraftSave<{ text: string }> | null = null;
-    act(() => {
-      save = draft.beginSave();
+
+    const save = await act(() => {
+      const started = draft.beginSave();
       draft.discard();
       draft.update({ text: "Replacement" });
+
+      return started;
     });
-    expect(save!.isCurrent()).toBe(false);
-    act(() => draft.finishSave(save!, true));
+
+    assert.isNotNull(save);
+    expect(save.isCurrent()).toBe(false);
+    act(() => {
+      assert.isNotNull(save);
+      draft.finishSave(save, true);
+    });
     expect(screen.getByLabelText("Draft")).toHaveProperty(
       "value",
       "Replacement",
     );
   });
 
-  it("disables submission on lost rights without submitting on regain", () => {
+  it("disables submission on lost rights without submitting on regain", async () => {
     const view = render(<View />);
     act(() => draft.update({ text: "Readable" }));
-    let pending: RetainedDraftSave<{ text: string }> | null = null;
-    act(() => {
-      pending = draft.beginSave();
-    });
-    expect(pending!.canDispatch()).toBe(true);
+    const pending = await act(() => draft.beginSave());
+    assert.isNotNull(pending);
+    expect(pending.canDispatch()).toBe(true);
     view.rerender(<View writable={false} />);
-    expect(pending!.canDispatch()).toBe(false);
+    expect(pending.canDispatch()).toBe(false);
     expect(draft.canWrite).toBe(false);
     expect(draft.beginSave()).toBeNull();
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Readable");
     view.rerender(<View />);
-    expect(pending!.canDispatch()).toBe(false);
+    expect(pending.canDispatch()).toBe(false);
     expect(draft.isSaving).toBe(false);
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Readable");
   });
@@ -546,7 +618,7 @@ describe("provider-owned retained drafts", () => {
     await act(async () => {
       await signOutClientSession({
         signOutOnServer: async () => ({ ok: true }),
-        logger: { warn: vi.fn() },
+        logger: { warn: vi.fn<() => void>() },
         redirect,
       });
     });
@@ -558,7 +630,7 @@ describe("provider-owned retained drafts", () => {
   it("does not let a previous owner logout purge the new owner", async () => {
     const view = render(<View />);
     let resolveSignOut!: (result: { ok: true }) => void;
-    const redirect = vi.fn();
+    const redirect = vi.fn<() => void>();
 
     const pending = signOutClientSession({
       signOutOnServer: () =>
@@ -566,7 +638,7 @@ describe("provider-owned retained drafts", () => {
           resolveSignOut = resolve;
         }),
       redirect,
-      logger: { warn: vi.fn() },
+      logger: { warn: vi.fn<() => void>() },
     });
 
     view.rerender(<View user={{ ...owner, userId: "new-user" }} />);
@@ -586,7 +658,7 @@ describe("provider-owned retained drafts", () => {
     try {
       const view = render(<View />);
       let resolveSignOut!: (result: { ok: true }) => void;
-      const redirect = vi.fn();
+      const redirect = vi.fn<() => void>();
 
       const pending = signOutClientSession({
         signOutOnServer: () =>
@@ -594,7 +666,7 @@ describe("provider-owned retained drafts", () => {
             resolveSignOut = resolve;
           }),
         redirect,
-        logger: { warn: vi.fn() },
+        logger: { warn: vi.fn<() => void>() },
       });
 
       view.rerender(<View user={{ ...owner, userId: "new-user" }} />);
@@ -619,7 +691,7 @@ describe("provider-owned retained drafts", () => {
     await act(async () => {
       await signOutClientSession({
         signOutOnServer: async () => ({ ok: false }),
-        notify: vi.fn(),
+        notify: vi.fn<() => void>(),
       });
     });
     expect(screen.getByLabelText("Draft")).toHaveProperty(

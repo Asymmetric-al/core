@@ -1,17 +1,35 @@
+import { createClient } from "@supabase/supabase-js";
+import { rpcArgs } from "@asym/database/types";
+import type { Database } from "@asym/database/types";
+import {
+  readBlockingPids,
+  readColumn,
+  readInteger,
+  readRow,
+  readRowId,
+  readStrings,
+} from "../../../fixtures/pg-results";
+import { z } from "zod";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
-import pg from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  test,
+} from "vitest";
 
 import {
   dispatchLedgerRequest,
   mapWorkflowDispatchRequestRow,
 } from "../../../../packages/api/src/workflows/ledger";
-import type {
-  RequestWorkflowDispatchDeps,
-  WorkflowDispatchRequestRow,
-} from "../../../../packages/api/src/workflows/ledger";
+import type { FixtureRow } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import { WorkflowLedgerTable } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import {
   ADMIN_URL,
@@ -57,7 +75,7 @@ const NOT_FOUND = {
     "tenant_guard: workflow dispatch request not found in entered tenant",
 };
 
-const MIGRATIONS = join(process.cwd(), "supabase", "migrations");
+const MIGRATIONS = path.join(process.cwd(), "supabase", "migrations");
 
 type Status =
   | "pending"
@@ -75,17 +93,49 @@ type Outcome = {
   attemptAlreadyCounted?: boolean | null;
 };
 
-type Stored = WorkflowDispatchRequestRow & {
-  lease_expires_at: string | null;
-  max_attempts: number;
-};
+const requestSchema = z.looseObject({
+  id: z.string(),
+  tenant_id: z.string(),
+  product_area: z.string(),
+  workflow_name: z.string(),
+  subject_type: z.string(),
+  subject_id: z.string(),
+  idempotency_key: z.string(),
+  schema_version: z.int(),
+  status: z.enum([
+    "pending",
+    "processing",
+    "dispatched",
+    "failed",
+    "dead_letter",
+  ]),
+  dispatch_attempts: z.int(),
+  next_attempt_at: z.string(),
+  last_error_code: z.string().nullable(),
+  last_error_message: z.string().nullable(),
+  event_ids: z.array(z.string()),
+  context: z.record(
+    z.string(),
+    z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  ),
+  dispatched_at: z.string().nullable(),
+  dead_letter_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  lease_expires_at: z.string().nullable(),
+  max_attempts: z.int(),
+});
 
-type Answer = {
-  outcome: "recorded" | "unchanged" | "unknown_anchor";
-  request?: Stored;
-  tenant_id?: string;
-  request_id?: string | null;
-};
+type Stored = z.infer<typeof requestSchema>;
+
+const answerSchema = z.looseObject({
+  outcome: z.enum(["recorded", "unchanged", "unknown_anchor"]),
+  request: requestSchema.optional(),
+  tenant_id: z.string().optional(),
+  request_id: z.string().nullable().optional(),
+});
+
+type Answer = z.infer<typeof answerSchema>;
 
 type Start = { status: Status; attempts: number; eventIds?: string[] };
 
@@ -119,12 +169,14 @@ const argsOf = (id: string | null, outcome: Outcome) => [
 ];
 
 const failureOf = (error: unknown): Failure => {
-  const { code, message } = error as Failure;
+  const { code, message } = z
+    .object({ code: z.string().optional(), message: z.string().optional() })
+    .parse(error);
 
   return { code, message };
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -132,13 +184,13 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "the dispatch outcome command counts every outcome once (real stack, #3013)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const opened: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const opened: Client[] = [];
     let fx: Fixture;
     let key = 0;
 
     async function session() {
-      const client = new pg.Client({ connectionString: ADMIN_URL });
+      const client = new Client({ connectionString: ADMIN_URL });
       await client.connect();
       opened.push(client);
 
@@ -158,7 +210,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function asRole<T>(
-      client: pg.Client,
+      client: Client,
       name: string,
       run: () => Promise<T>,
       isolation = "READ COMMITTED",
@@ -178,41 +230,55 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const record = (id: string | null, outcome: Outcome, client = db) =>
-      asRole(
-        client,
-        "service_role",
-        async () =>
-          (await client.query(CALL, argsOf(id, outcome))).rows[0]
-            .answer as Answer,
+      asRole(client, "service_role", async () =>
+        answerSchema.parse(
+          readColumn(
+            (await client.query(CALL, argsOf(id, outcome))).rows[0],
+            "answer",
+          ),
+        ),
       );
 
-    const refusal = (run: () => Promise<unknown>) =>
-      run().then(
-        () => ({ code: "none", message: "the call was accepted" }),
-        failureOf,
-      );
+    const refusal = async <T>(run: () => Promise<T>) => {
+      const pending = run();
+
+      try {
+        await pending;
+
+        return { code: "none", message: "the call was accepted" };
+      } catch (error) {
+        return failureOf(error);
+      }
+    };
 
     async function stored(id: string) {
-      return (
-        await db.query(
-          `SELECT to_jsonb(r) AS row FROM ${TABLE} AS r WHERE id = $1`,
-          [id],
-        )
-      ).rows[0].row as Stored;
+      return requestSchema.parse(
+        readColumn(
+          (
+            await db.query(
+              `SELECT to_jsonb(r) AS row FROM ${TABLE} AS r WHERE id = $1`,
+              [id],
+            )
+          ).rows[0],
+          "row",
+        ),
+      );
     }
 
     async function seedRequest(start: Start, tenant = fx.A.tenant) {
       key += 1;
 
-      const id = (
-        await db.query(
-          `INSERT INTO ${TABLE}
+      const id = readRowId(
+        (
+          await db.query(
+            `INSERT INTO ${TABLE}
              (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key)
            VALUES ($1, 'giving', 'issue-3013/outcome', 'dispatch_outcome_fixture', $2, $3)
            RETURNING id`,
-          [tenant, `subject-${key}`, `issue-3013-${process.pid}-${key}`],
-        )
-      ).rows[0].id as string;
+            [tenant, `subject-${key}`, `issue-3013-${process.pid}-${key}`],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         `UPDATE ${TABLE}
@@ -233,29 +299,45 @@ describe.skipIf(!ADMIN_URL)(
 
     const databaseClock = async () =>
       Date.parse(
-        (
-          await db.query("SELECT clock_timestamp() AS at")
-        ).rows[0].at.toISOString(),
+        z
+          .date()
+          .parse(
+            readColumn(
+              (await db.query("SELECT clock_timestamp() AS at")).rows[0],
+              "at",
+            ),
+          )
+          .toISOString(),
       );
 
-    const pidOf = async (client: pg.Client) =>
-      (await client.query("SELECT pg_backend_pid() AS pid")).rows[0]
-        .pid as number;
+    const pidOf = async (client: Client) =>
+      readInteger(
+        readColumn(
+          (await client.query("SELECT pg_backend_pid() AS pid")).rows[0],
+          "pid",
+        ),
+      );
 
-    async function waitsOnALock(client: pg.Client) {
+    async function waitsOnALock(client: Client) {
       const pid = await pidOf(client);
 
       return async () => {
         for (let tries = 0; tries < 200; tries += 1) {
-          const blockers = (
-            await db.query("SELECT pg_blocking_pids($1) AS pids", [pid])
-          ).rows[0].pids as number[];
+          const blockers = readBlockingPids(
+            readColumn(
+              (await db.query("SELECT pg_blocking_pids($1) AS pids", [pid]))
+                .rows[0],
+              "pids",
+            ),
+          );
 
           if (blockers.length > 0) {
             return true;
           }
 
-          await new Promise((resolve) => setTimeout(resolve, 25));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 25);
+          });
         }
 
         return false;
@@ -299,7 +381,7 @@ describe.skipIf(!ADMIN_URL)(
         await closeSessions();
         await db.query("ROLLBACK").catch(() => undefined);
 
-        if (fx) {
+        if (fx !== undefined) {
           await db.query(
             `DELETE FROM ${TABLE} WHERE tenant_id = ANY($1::uuid[])`,
             [[fx.A.tenant, fx.B.tenant]],
@@ -410,9 +492,10 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it("lets the guard update the ten columns a ledger command writes and no other", async () => {
-        const privileges = (
-          await db.query(
-            `SELECT has_table_privilege('tenant_guard', $1, 'UPDATE') AS whole_table,
+        const privileges = readRow(
+          (
+            await db.query(
+              `SELECT has_table_privilege('tenant_guard', $1, 'UPDATE') AS whole_table,
                     has_table_privilege('tenant_guard', $1, 'SELECT') AS reads,
                     has_table_privilege('tenant_guard', $1, 'INSERT') AS inserts,
                     has_table_privilege('tenant_guard', $1, 'DELETE') AS deletes,
@@ -422,9 +505,10 @@ describe.skipIf(!ADMIN_URL)(
                         AND a.attnum > 0
                         AND NOT a.attisdropped
                         AND has_column_privilege('tenant_guard', $1, a.attname, 'UPDATE')) AS columns`,
-            [TABLE],
-          )
-        ).rows[0];
+              [TABLE],
+            )
+          ).rows[0],
+        );
 
         expect(privileges).toEqual({
           whole_table: false,
@@ -510,7 +594,12 @@ describe.skipIf(!ADMIN_URL)(
           context: {},
         });
 
-        const row = table.rows[0]!;
+        const row = table.rows[0];
+
+        if (row === undefined) {
+          throw new TypeError("Missing row");
+        }
+
         const earlier = "2026-12-05T00:00:00.000Z";
 
         const refusedBefore =
@@ -559,7 +648,7 @@ describe.skipIf(!ADMIN_URL)(
           dispatched_at: string | null;
           dead_letter_at: string | null;
         },
-        after: Stored | (typeof before & Record<string, unknown>),
+        after: Stored | FixtureRow,
       ) {
         return {
           status: after.status,
@@ -590,30 +679,40 @@ describe.skipIf(!ADMIN_URL)(
           expect(answer.outcome).toBe(model.answer.data?.outcome);
           expect(answer.tenant_id).toBe(fx.A.tenant);
           expect(answer.request).toEqual(after);
-          expect(effect(before, after)).toEqual(
-            effect(model.before as never, model.after as never),
+          const expectedEffect = effect(model.before, model.after);
+          expect(effect(before, after)).toEqual(expectedEffect);
+
+          const dispatchTime = (value: string | null) =>
+            value === null ? Number.NEGATIVE_INFINITY : Date.parse(value);
+
+          const stamped = dispatchTime(after.dispatched_at);
+          const previousStamp = dispatchTime(before.dispatched_at);
+
+          expect(stamped).toBeGreaterThanOrEqual(
+            expectedEffect.delivery_stamped ? calledAt : previousStamp,
+          );
+          expect(stamped).toBeLessThanOrEqual(
+            expectedEffect.delivery_stamped ? returnedAt : previousStamp,
           );
 
-          if (answer.outcome === "unchanged") {
-            expect(after).toEqual(before);
-          }
+          const expectedBackoffMs =
+            Date.parse(model.after.next_attempt_at) - model.calledAt;
 
-          if (after.dispatched_at !== before.dispatched_at) {
-            const stamped = Date.parse(after.dispatched_at ?? "");
-            expect(stamped).toBeGreaterThanOrEqual(calledAt);
-            expect(stamped).toBeLessThanOrEqual(returnedAt);
-          }
+          const due = Date.parse(after.next_attempt_at);
+          const previousDue = Date.parse(before.next_attempt_at);
 
-          if (after.next_attempt_at !== before.next_attempt_at) {
-            const expectedBackoffMs =
-              Date.parse(model.after.next_attempt_at) - model.calledAt;
+          expect(due).toBeGreaterThanOrEqual(
+            expectedEffect.backoff_moved
+              ? calledAt + expectedBackoffMs
+              : previousDue,
+          );
+          expect(due).toBeLessThanOrEqual(
+            expectedEffect.backoff_moved
+              ? returnedAt + expectedBackoffMs
+              : previousDue,
+          );
 
-            const due = Date.parse(after.next_attempt_at);
-            expect(due).toBeGreaterThanOrEqual(calledAt + expectedBackoffMs);
-            expect(due).toBeLessThanOrEqual(returnedAt + expectedBackoffMs);
-          }
-
-          expect(after).toMatchObject({
+          const unchanged = {
             id: before.id,
             tenant_id: before.tenant_id,
             idempotency_key: before.idempotency_key,
@@ -622,7 +721,22 @@ describe.skipIf(!ADMIN_URL)(
             created_at: before.created_at,
             lease_expires_at: before.lease_expires_at,
             max_attempts: before.max_attempts,
-          });
+          };
+
+          expect(after).toMatchObject(unchanged);
+          expect(after).toEqual(
+            answer.outcome === "unchanged"
+              ? before
+              : {
+                  ...answer.request,
+                  ...unchanged,
+                  status: model.after.status,
+                  dispatch_attempts: model.after.dispatch_attempts,
+                  event_ids: model.after.event_ids,
+                  last_error_code: model.after.last_error_code,
+                  last_error_message: model.after.last_error_message,
+                },
+          );
         },
       );
 
@@ -692,9 +806,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it("answers unknown_anchor for a request that does not exist, before it reads the outcome", async () => {
-        const model = new WorkflowLedgerTable().client() as unknown as {
-          rpc(name: string, args: Record<string, unknown>): { data: Answer };
-        };
+        const model = new WorkflowLedgerTable().client();
 
         await expect(record(UNKNOWN_REQUEST, accepted())).resolves.toEqual({
           outcome: "unknown_anchor",
@@ -710,16 +822,23 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "unknown_anchor",
           request_id: null,
         });
-        expect(
-          model.rpc(COMMAND, {
+
+        const answer = await model.rpc(
+          COMMAND,
+          rpcArgs(COMMAND, {
             p_request_id: UNKNOWN_REQUEST,
             p_dispatched: null,
             p_event_ids: null,
             p_error_code: null,
             p_error_message: null,
             p_retry_backoff_seconds: null,
-          }).data,
-        ).toEqual({ outcome: "unknown_anchor", request_id: UNKNOWN_REQUEST });
+          }),
+        );
+
+        expect(answer.data).toEqual({
+          outcome: "unknown_anchor",
+          request_id: UNKNOWN_REQUEST,
+        });
       });
 
       it.each([
@@ -825,16 +944,18 @@ describe.skipIf(!ADMIN_URL)(
 
         const defaultId = await seedRequest({ status: "pending", attempts: 0 });
 
-        const sixArgAnswer = await asRole(
-          db,
-          "service_role",
-          async () =>
-            (
-              await db.query(
-                `SELECT public.${COMMAND}($1::uuid, true, ARRAY['evt-six'], NULL, NULL, NULL) AS answer`,
-                [defaultId],
-              )
-            ).rows[0].answer as Answer,
+        const sixArgAnswer = await asRole(db, "service_role", async () =>
+          answerSchema.parse(
+            readColumn(
+              (
+                await db.query(
+                  `SELECT public.${COMMAND}($1::uuid, true, ARRAY['evt-six'], NULL, NULL, NULL) AS answer`,
+                  [defaultId],
+                )
+              ).rows[0],
+              "answer",
+            ),
+          ),
         );
 
         expect(sixArgAnswer.outcome).toBe("recorded");
@@ -1078,12 +1199,17 @@ describe.skipIf(!ADMIN_URL)(
         expect(waited).toBe(true);
         await expect(pending).resolves.toEqual(NOT_FOUND);
         expect(
-          (
-            await db.query(
-              `SELECT count(*)::int AS n FROM ${TABLE} WHERE id = $1`,
-              [id],
-            )
-          ).rows[0].n,
+          readInteger(
+            readColumn(
+              (
+                await db.query(
+                  `SELECT count(*)::int AS n FROM ${TABLE} WHERE id = $1`,
+                  [id],
+                )
+              ).rows[0],
+              "n",
+            ),
+          ),
         ).toBe(0);
       });
 
@@ -1242,9 +1368,13 @@ describe.skipIf(!ADMIN_URL)(
         await sender.query("BEGIN");
         await sender.query("SET LOCAL ROLE service_role");
 
-        const early = (
-          await sender.query(CALL, argsOf(second, accepted(["evt-late"])))
-        ).rows[0].answer as Answer;
+        const early = answerSchema.parse(
+          readColumn(
+            (await sender.query(CALL, argsOf(second, accepted(["evt-late"]))))
+              .rows[0],
+            "answer",
+          ),
+        );
 
         const third = await seedRequest({ status: "failed", attempts: 10 });
         const parking = scan.query(scanWrite, [[third, second]]);
@@ -1273,14 +1403,8 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("the lease commands on the narrowed grant (#2776)", () => {
       const lease = async (sql: string, params: unknown[]) =>
-        await asRole(
-          db,
-          "service_role",
-          async () =>
-            (await db.query(sql, params)).rows[0].answer as Record<
-              string,
-              unknown
-            >,
+        await asRole(db, "service_role", async () =>
+          readRow(readColumn((await db.query(sql, params)).rows[0], "answer")),
         );
 
       it("still claims a request, completes it, and records a failure on another", async () => {
@@ -1364,7 +1488,7 @@ describe.skipIf(!ADMIN_URL)(
           file.endsWith("_al2973_dispatch_outcome_command.sql"),
         );
 
-        const text = readFileSync(join(MIGRATIONS, name ?? ""), "utf-8");
+        const text = readFileSync(path.join(MIGRATIONS, name ?? ""), "utf-8");
         const lines = text.split("\n");
 
         return { text, lines: lines.slice(0, lines.indexOf("BEGIN;")) };
@@ -1373,13 +1497,13 @@ describe.skipIf(!ADMIN_URL)(
       const written = (lines: string[], after: RegExp) =>
         lines
           .slice(lines.findIndex((line) => after.test(line)) + 1)
-          .filter((line) => line.startsWith("--   "))
-          .map((line) => line.slice(5));
+          .flatMap((line) => (line.startsWith("--   ") ? [line.slice(5)] : []));
 
       const catalog = async () =>
-        (
-          await db.query(
-            `SELECT to_regprocedure($1) IS NOT NULL AS wrapper,
+        readRow(
+          (
+            await db.query(
+              `SELECT to_regprocedure($1) IS NOT NULL AS wrapper,
                     to_regprocedure($2) IS NOT NULL AS guarded,
                     has_table_privilege('tenant_guard', $3, 'UPDATE') AS whole_table,
                     (SELECT count(*)::int
@@ -1390,9 +1514,10 @@ describe.skipIf(!ADMIN_URL)(
                         AND NOT a.attisdropped
                         AND x.grantee = 'tenant_guard'::regrole
                         AND x.privilege_type = 'UPDATE') AS column_grants`,
-            [WRAPPER, GUARDED, TABLE],
-          )
-        ).rows[0];
+              [WRAPPER, GUARDED, TABLE],
+            )
+          ).rows[0],
+        );
 
       const applied = {
         wrapper: true,
@@ -1415,15 +1540,16 @@ describe.skipIf(!ADMIN_URL)(
 
         const check = written(header().lines, /^-- it has\):$/)[0] ?? "";
 
-        const committed = (await db.query(check)).rows[0];
+        const committed = readRow((await db.query(check)).rows[0]);
+
         let after: Awaited<ReturnType<typeof catalog>>;
-        let undone: Record<string, unknown>;
+        let undone: typeof committed;
         await db.query("BEGIN");
 
         try {
           await db.query(down.join("\n"));
           after = await catalog();
-          undone = (await db.query(check)).rows[0];
+          undone = readRow((await db.query(check)).rows[0]);
         } finally {
           await db.query("ROLLBACK").catch(() => undefined);
         }
@@ -1454,52 +1580,89 @@ describe.skipIf(!ADMIN_URL)(
       function commandClient(isolation = "READ COMMITTED") {
         const named: string[] = [];
 
-        const client = {
-          rpc: async (name: string, args: Record<string, unknown>) => {
-            const names = Object.keys(args);
-            named.push(...names);
+        const origin = "https://commands.example.test";
+        const unexpected: unknown[] = [];
+        onTestFinished(() => {
+          if (unexpected.length > 0) {
+            throw new AggregateError(
+              unexpected,
+              "Unexpected dispatch command request",
+            );
+          }
+        });
 
-            try {
-              const data = await asRole(
-                db,
-                "service_role",
-                async () =>
-                  (
-                    await db.query(
-                      `SELECT public.${name}(${names
-                        .map(
-                          (argument, index) => `${argument} => $${index + 1}`,
+        const client = createClient<Database>(origin, "command-test-key", {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: {
+            fetch: async (input, init) => {
+              const request = new Request(input, init);
+              const name = COMMAND;
+
+              if (
+                request.method !== "POST" ||
+                request.url !== `${origin}/rest/v1/rpc/${name}`
+              ) {
+                const error = new Error(
+                  `Unexpected command: ${request.method} ${request.url}`,
+                );
+
+                unexpected.push(error);
+
+                throw error;
+              }
+
+              const args = readRow(await request.json());
+              const names = Object.keys(args);
+              named.push(...names);
+
+              try {
+                const data = await asRole(
+                  db,
+                  "service_role",
+                  async () =>
+                    readColumn(
+                      (
+                        await db.query(
+                          `SELECT public.${name}(${names
+                            .map(
+                              (argument, index) =>
+                                `${argument} => $${index + 1}`,
+                            )
+                            .join(", ")}) AS data`,
+                          names.map((argument) => args[argument]),
                         )
-                        .join(", ")}) AS data`,
-                      names.map((argument) => args[argument]),
-                    )
-                  ).rows[0].data as unknown,
-                isolation,
-              );
+                      ).rows[0],
+                      "data",
+                    ),
+                  isolation,
+                );
 
-              return { data, error: null };
-            } catch (error) {
-              return { data: null, error: failureOf(error) };
-            }
+                return Response.json(data);
+              } catch (error) {
+                return Response.json(failureOf(error), { status: 400 });
+              }
+            },
           },
-        };
+        });
 
-        return {
-          named,
-          client: client as unknown as RequestWorkflowDispatchDeps["client"],
-        };
+        return { named, client };
       }
 
       const requestOf = async (id: string) =>
         mapWorkflowDispatchRequestRow(await stored(id));
 
       it("sends the command the argument names it declares", async () => {
-        const declared = (
-          await db.query(
-            "SELECT proargnames AS names FROM pg_proc WHERE oid = $1::regprocedure",
-            [WRAPPER],
-          )
-        ).rows[0].names as string[];
+        const declared = readStrings(
+          readColumn(
+            (
+              await db.query(
+                "SELECT proargnames AS names FROM pg_proc WHERE oid = $1::regprocedure",
+                [WRAPPER],
+              )
+            ).rows[0],
+            "names",
+          ),
+        );
 
         const id = await seedRequest({ status: "pending", attempts: 0 });
         const { client, named } = commandClient();

@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * Council round 1, A2 (AL-2675, WP2b slice A): the proxy's rewrite of a tenant
@@ -22,14 +23,9 @@ const state = vi.hoisted(() => ({
   rows: [] as unknown[],
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+beforeEach(() => stubSupabasePublicEnv());
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Keep the literal cookie and unusual inner path on each rewrite probe while giving both proxies a tenant member. A real provider would reject the placeholder cookie before reaching the rewrite.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -92,24 +88,25 @@ describe.each([
       const response = await proxy(request);
 
       const rewrite = response.headers.get("x-middleware-rewrite");
-
-      if (rewrite !== null) {
-        expect(new URL(rewrite, ORIGIN).origin, rewrite).toBe(ORIGIN);
-      }
-
       const location = response.headers.get("location");
 
-      if (location !== null) {
-        expect(new URL(location, ORIGIN).origin, location).toBe(ORIGIN);
+      for (const target of [rewrite, location]) {
+        if (target === null) {
+          continue;
+        }
+
+        expect(new URL(target, ORIGIN).origin, target).toBe(ORIGIN);
       }
 
       // A response that forwards the caller's cookies does so only to a
       // rewrite on this origin.
-      if (response.headers.get("x-middleware-request-cookie") !== null) {
-        expect(
-          rewrite === null || new URL(rewrite, ORIGIN).origin === ORIGIN,
-        ).toBe(true);
+      if (response.headers.get("x-middleware-request-cookie") === null) {
+        return;
       }
+
+      expect(
+        rewrite === null || new URL(rewrite, ORIGIN).origin === ORIGIN,
+      ).toBe(true);
     },
   );
 });

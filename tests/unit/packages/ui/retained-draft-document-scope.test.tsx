@@ -1,6 +1,12 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -10,13 +16,47 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * scope too (`PortalDocument`), so nothing publishes a copy (JB10).
  */
 
-vi.mock("@asym/auth/use-auth", () => ({
-  useAuth: () => ({
-    user: { id: "user-one" },
-    profile: { id: "profile-one", tenant_id: "profile-column", role: "x" },
-    loading: false,
-  }),
-}));
+const sessionRead = () => {
+  const pending = Promise.withResolvers<Response>();
+
+  const transport = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input !== "/api/auth/session?profile=1" || init?.method !== "GET") {
+        throw new Error("Unexpected retained draft request");
+      }
+
+      return await pending.promise;
+    },
+  );
+
+  vi.stubGlobal("fetch", transport);
+
+  return async () => {
+    expect(transport).toHaveBeenCalledExactlyOnceWith(
+      "/api/auth/session?profile=1",
+      expect.objectContaining({ method: "GET" }),
+    );
+    await act(async () => {
+      pending.resolve(
+        Response.json({
+          user: { id: "user-one", email: null },
+          profile: {
+            id: "profile-one",
+            user_id: "user-one",
+            email: null,
+            first_name: null,
+            last_name: null,
+            display_name: null,
+            avatar_url: null,
+            tenant_id: "profile-column",
+            role: "x",
+          },
+        }),
+      );
+    });
+    expect(transport).toHaveBeenCalledOnce();
+  };
+};
 
 const SCOPE = {
   userId: "user-one",
@@ -40,7 +80,10 @@ function beforeUnload() {
   return event.defaultPrevented;
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("retained drafts in a document with a scope", () => {
   it("are owned by the document scope's tenant, with no page tenant published", async () => {
@@ -65,6 +108,7 @@ describe("retained drafts in a document with a scope", () => {
       );
     }
 
+    const settleSession = sessionRead();
     render(
       <SessionRetainedDraftProvider>
         <DocumentScopeProvider scope={SCOPE}>
@@ -72,6 +116,7 @@ describe("retained drafts in a document with a scope", () => {
         </DocumentScopeProvider>
       </SessionRetainedDraftProvider>,
     );
+    await settleSession();
     fireEvent.change(screen.getByLabelText("Draft"), {
       target: { value: "In the document's tenant" },
     });
@@ -101,6 +146,7 @@ describe("retained drafts in a document with a scope", () => {
       );
     }
 
+    const settleSession = sessionRead();
     render(
       <SessionRetainedDraftProvider>
         <DocumentScopeProvider scope={{ ...SCOPE, userId: "someone-else" }}>
@@ -108,6 +154,7 @@ describe("retained drafts in a document with a scope", () => {
         </DocumentScopeProvider>
       </SessionRetainedDraftProvider>,
     );
+    await settleSession();
     fireEvent.change(screen.getByLabelText("Draft"), {
       target: { value: "Not this person's" },
     });

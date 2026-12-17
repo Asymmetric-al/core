@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   EXPECTED_PROJECTS,
@@ -11,7 +12,11 @@ import {
   validateVercelProjectSettings,
 } from "../../../scripts/verify/vercel-build-controls.mjs";
 
-const adminProject = EXPECTED_PROJECTS[0]!;
+const adminProject = EXPECTED_PROJECTS[0];
+
+assert.isDefined(adminProject);
+
+const passingChecks = z.array(z.object({ ok: z.literal(true) })).min(1);
 
 const localConfig = {
   $schema: "https://openapi.vercel.sh/vercel.json",
@@ -81,9 +86,13 @@ describe("Vercel build controls verifier", () => {
       config: localConfig,
     });
 
-    expect(checks.every((item) => item.ok)).toBe(true);
-    expect(validateLocalVercelConfigs().every((item) => item.ok)).toBe(true);
-    expect(validateTurboIgnoreFiles().every((item) => item.ok)).toBe(true);
+    expect(passingChecks.safeParse(checks).success).toBe(true);
+    expect(passingChecks.safeParse(validateLocalVercelConfigs()).success).toBe(
+      true,
+    );
+    expect(passingChecks.safeParse(validateTurboIgnoreFiles()).success).toBe(
+      true,
+    );
   });
 
   it("fails local config checks when build controls drift", () => {
@@ -169,9 +178,9 @@ describe("Vercel build controls verifier", () => {
   });
 
   it("validates the ignored-build decision matrix", () => {
-    expect(validateIgnoredBuildDecisionMatrix().every((item) => item.ok)).toBe(
-      true,
-    );
+    expect(
+      passingChecks.safeParse(validateIgnoredBuildDecisionMatrix()).success,
+    ).toBe(true);
   });
 
   it.each(["22.x", undefined, null])(
@@ -212,10 +221,12 @@ describe("Vercel build controls verifier", () => {
     "accepts an unset live Bun runtime: %s",
     (bunVersion) => {
       expect(
-        validateVercelProjectSettings({
-          project: adminProject,
-          settings: { ...runtimeSettings, bunVersion },
-        }).every((check) => check.ok),
+        passingChecks.safeParse(
+          validateVercelProjectSettings({
+            project: adminProject,
+            settings: { ...runtimeSettings, bunVersion },
+          }),
+        ).success,
       ).toBe(true);
     },
   );
@@ -241,7 +252,7 @@ describe("Vercel build controls verifier", () => {
       },
     });
 
-    expect(checks.every((item) => item.ok)).toBe(true);
+    expect(passingChecks.safeParse(checks).success).toBe(true);
   });
 
   it("reports disabled affected-project deployments and remote cache drift", () => {

@@ -1,46 +1,72 @@
+import {
+  readBlockingPids,
+  readColumn,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+} from "../../../fixtures/pg-results";
+import { z } from "zod";
+import { isString } from "../../helpers/workflow-values";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
+const invitationSchema = z.looseObject({
+  selector: z.string(),
+  verifier: z.string(),
+  invitation_id: z.string(),
+});
+
 type Outcome =
-  | { ok: true; r: Record<string, unknown> }
+  | { ok: true; r: ReturnType<typeof answerRow> }
   | { ok: false; code?: string };
 
-function answerRow(result: pg.QueryResult): Record<string, unknown> {
-  const answer: unknown = result.rows.length === 1 ? result.rows[0].r : null;
+function answerRow(result: { rows: unknown[] }) {
+  const answer = result.rows.length === 1 ? readRow(result.rows[0]).r : null;
 
-  if (typeof answer !== "object" || answer === null || Array.isArray(answer)) {
+  if (!isRecord(answer)) {
     throw new Error(
       `expected one object answer, got ${JSON.stringify(result.rows)}`,
     );
   }
 
-  return answer as Record<string, unknown>;
+  return answer;
 }
 
-const outcome = (call: Promise<pg.QueryResult>): Promise<Outcome> =>
-  call.then(
-    (r) => ({ ok: true as const, r: answerRow(r) }),
-    (error: { code?: string }) => ({ ok: false as const, code: error.code }),
-  );
+async function outcome(call: Promise<{ rows: unknown[] }>): Promise<Outcome> {
+  let result;
+
+  try {
+    result = await call;
+  } catch (error) {
+    return {
+      ok: false,
+      code: isRecord(error) && isString(error.code) ? error.code : undefined,
+    };
+  }
+
+  return { ok: true, r: answerRow(result) };
+}
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 N4 1b (issue 2877 item 1, with issue 2835 items 3, 6 and 11): an invitation is accepted only on its own organization's name, a retry by the login that accepted is answered as the first, an active missionary is tied to the worker it was invited as, and the isolation check comes before the organization's lock (real stack)",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const tenant = randomUUID();
     const otherName = randomUUID();
     const users: string[] = [];
-    const opened = new Set<pg.Client>();
+    const opened = new Set<Client>();
 
     async function login() {
       const user = randomUUID();
@@ -76,7 +102,7 @@ describe.skipIf(!ADMIN_URL)(
       headers: Record<string, string> | null,
       isolation: "read committed" | "repeatable read" = "read committed",
     ) {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
       opened.add(c);
       await c.query(`begin isolation level ${isolation}`);
@@ -99,7 +125,7 @@ describe.skipIf(!ADMIN_URL)(
       return c;
     }
 
-    async function finish(c: pg.Client) {
+    async function finish(c: Client) {
       await c.query("rollback").catch(() => undefined);
       await c.end().catch(() => undefined);
       opened.delete(c);
@@ -108,7 +134,7 @@ describe.skipIf(!ADMIN_URL)(
     async function committed(
       user: string,
       headers: Record<string, string> | null,
-      run: (c: pg.Client) => Promise<Outcome>,
+      run: (c: Client) => Promise<Outcome>,
     ) {
       const c = await session(user, headers);
 
@@ -140,23 +166,28 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      const issued = (answer as { r: Record<string, unknown> }).r;
-      expect(issued).toMatchObject({
-        selector: expect.any(String),
-        verifier: expect.any(String),
-        invitation_id: expect.any(String),
-      });
+
+      if (!answer.ok) {
+        throw new Error(JSON.stringify(answer));
+      }
+
+      const issued = invitationSchema.parse(answer.r);
+      expect(issued.selector).toEqual(expect.any(String));
+      expect(issued.verifier).toEqual(expect.any(String));
+      expect(issued.invitation_id).toEqual(expect.any(String));
 
       return issued;
     }
 
     async function workerInvitation(email: string) {
-      const party = (
-        await admin.query(
-          "insert into public.parties (tenant_id, display_name) values ($1, 'Worker Kestrel') returning id",
-          [tenant],
-        )
-      ).rows[0].id as string;
+      const party = readRowId(
+        (
+          await admin.query(
+            "insert into public.parties (tenant_id, display_name) values ($1, 'Worker Kestrel') returning id",
+            [tenant],
+          )
+        ).rows[0],
+      );
 
       await admin.query(
         "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, null, $1)",
@@ -174,17 +205,20 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
-      const issued = (answer as { r: Record<string, unknown> }).r;
-      expect(issued).toMatchObject({
-        selector: expect.any(String),
-        verifier: expect.any(String),
-        invitation_id: expect.any(String),
-      });
+
+      if (!answer.ok) {
+        throw new Error(JSON.stringify(answer));
+      }
+
+      const issued = invitationSchema.parse(answer.r);
+      expect(issued.selector).toEqual(expect.any(String));
+      expect(issued.verifier).toEqual(expect.any(String));
+      expect(issued.invitation_id).toEqual(expect.any(String));
 
       return { party, ...issued };
     }
 
-    const accept = (c: pg.Client, link: Record<string, unknown>) =>
+    const accept = (c: Client, link: z.infer<typeof invitationSchema>) =>
       outcome(
         c.query("select public.accept_membership_invitation($1, $2) as r", [
           link.selector,
@@ -193,7 +227,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const q = async (sql: string, args: unknown[]) =>
-      (await admin.query(sql, args)).rows;
+      readRows((await admin.query(sql, args)).rows);
 
     const memberships = (user: string) =>
       q(
@@ -369,7 +403,12 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(issued.ok, JSON.stringify(issued)).toBe(true);
-      const link = (issued as { r: Record<string, unknown> }).r;
+
+      if (!issued.ok) {
+        throw new Error(JSON.stringify(issued));
+      }
+
+      const link = invitationSchema.parse(issued.r);
       const first = await committed(user, onThisName, (c) => accept(c, link));
       expect(first).toMatchObject({ ok: true, r: { is_tenant_admin: true } });
       await expect(
@@ -419,19 +458,28 @@ describe.skipIf(!ADMIN_URL)(
         const firstAnswer = await accept(a, link);
         expect(firstAnswer.ok, JSON.stringify(firstAnswer)).toBe(true);
 
-        const pidOf = async (c: pg.Client) =>
-          Number((await c.query("select pg_backend_pid() as pid")).rows[0].pid);
+        const pidOf = async (c: Client) =>
+          readInteger(
+            readColumn(
+              (await c.query("select pg_backend_pid() as pid")).rows[0],
+              "pid",
+            ),
+          );
 
         const [pidA, pidB] = [await pidOf(a), await pidOf(b)];
         const waiting = accept(b, link);
         const deadline = Date.now() + 30_000;
 
         for (;;) {
-          const blockers = (
-            await admin.query("select pg_blocking_pids($1) as pids", [pidB])
-          ).rows[0].pids as number[];
+          const blockers = readBlockingPids(
+            readColumn(
+              (await admin.query("select pg_blocking_pids($1) as pids", [pidB]))
+                .rows[0],
+              "pids",
+            ),
+          );
 
-          if (blockers.map(Number).includes(pidA)) {
+          if (blockers.includes(pidA)) {
             break;
           }
 
@@ -439,7 +487,9 @@ describe.skipIf(!ADMIN_URL)(
             throw new Error("session B was never blocked by session A");
           }
 
-          await new Promise((resolve) => setTimeout(resolve, 50));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 50);
+          });
         }
 
         await a.query("commit");

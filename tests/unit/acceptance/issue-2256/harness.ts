@@ -102,7 +102,7 @@ export const NEW_ROWS = SEAMS.flatMap(([record_type]) =>
  * nor `role`, so Release 12 can drop both; it leaves the set and criterion 6
  * proves by name that its source names neither column.
  */
-export const READER_FUNCTIONS: Record<string, boolean> = {
+export const READER_FUNCTIONS = {
   tenant_member_directory: true,
   tenant_member_profiles: false,
   profile_in_tenant: false,
@@ -129,7 +129,7 @@ export const READER_FUNCTIONS: Record<string, boolean> = {
   member_care_directory_rows: true,
   admin_missionary_directory_rows: true,
   admin_comment_authors: true,
-};
+} satisfies Record<string, boolean>;
 
 /** §1.3 policy rows ("schema.table policy", sorted): #2256's profiles policy,
  * #2406's profiles-bucket folder policies, and #2407a's editor-image folder
@@ -189,7 +189,7 @@ export function profileQueryFilterHits(file: string, text: string): string[] {
     );
 
   for (const m of text.matchAll(/\.from\(\s*["'`]profiles["'`]\s*\)/g)) {
-    const rest = text.slice(m.index! + m[0].length);
+    const rest = text.slice(m.index + m[0].length);
 
     // The chain ends at its statement's end or at the next query, whichever
     // comes first (a Promise.all or a ternary holds several queries).
@@ -200,14 +200,18 @@ export function profileQueryFilterHits(file: string, text: string): string[] {
     const chain = ends.length > 0 ? rest.slice(0, Math.min(...ends)) : rest;
 
     if (FILTER.test(chain)) {
-      report(m.index!, m[0] + chain);
+      report(m.index, m[0] + chain);
     }
 
-    const before = text.slice(0, m.index!);
+    const before = text.slice(0, m.index);
     const assigned = /(?:let|const|var)\s+(\w+)\s*=\s*[\w.\s]*$/.exec(before);
 
     if (assigned) {
-      const name = assigned[1]!;
+      const name = assigned[1];
+
+      if (name === undefined) {
+        throw new TypeError("Missing profile query variable");
+      }
 
       const later = new RegExp(
         String.raw`\b${name}\s*(?:=\s*${name}\s*)?\.(?:eq|neq|in|is|filter|not)\(\s*["'\`](?:tenant_id|role)["'\`]`,
@@ -215,7 +219,7 @@ export function profileQueryFilterHits(file: string, text: string): string[] {
       );
 
       for (const l of text.matchAll(later)) {
-        report(l.index!, l[0]);
+        report(l.index, l[0]);
       }
     }
   }
@@ -223,20 +227,20 @@ export function profileQueryFilterHits(file: string, text: string): string[] {
   for (const m of text.matchAll(
     /\b\w*[Tt]enant\w*\(\s*[^,()]+,\s*["'`]profiles["'`]/g,
   )) {
-    report(m.index!, m[0]);
+    report(m.index, m[0]);
   }
 
   // A filter on profiles joined from another table.
   for (const m of text.matchAll(
     /\.(?:eq|neq|in|is|filter|not)\(\s*["'`]profiles\.(?:tenant_id|role)["'`]/g,
   )) {
-    report(m.index!, m[0]);
+    report(m.index, m[0]);
   }
 
   for (const m of text.matchAll(
     /\.or\(\s*(["'`])[^"'`]*\b(?:tenant_id|role)\.[^"'`]*\1\s*,\s*\{[^}]*\b(?:referencedTable|foreignTable)\s*:\s*["'`]profiles["'`]/g,
   )) {
-    report(m.index!, m[0]);
+    report(m.index, m[0]);
   }
 
   return hits;

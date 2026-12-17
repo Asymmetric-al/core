@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { useAsymForm } from "@asym/ui/components/shadcn/tanstack-form";
 import {
@@ -42,7 +42,7 @@ async function shownRefusal(refusal: unknown) {
   const input = container.querySelector('input[name="name"]');
 
   if (!(input instanceof HTMLInputElement)) {
-    throw new Error("The name input did not render.");
+    throw new TypeError("The name input did not render.");
   }
 
   fireEvent.blur(input);

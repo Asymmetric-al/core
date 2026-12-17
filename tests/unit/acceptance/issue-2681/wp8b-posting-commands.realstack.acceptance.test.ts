@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 
@@ -33,8 +33,16 @@ import {
   worker,
 } from "./wp8a-rest1-harness";
 import type { Contact, Line, Side } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -42,7 +50,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 2a: tax ID, auto-posting setting, review, relink, approve & post commands (real stack, single-session rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -59,12 +67,16 @@ describe.skipIf(!ADMIN_URL)(
     async function stagedUpdatedAt(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0]!.updated_at as string;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [giftId],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
     }
 
     async function attributedGiftIntake(
@@ -211,29 +223,32 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const stored = (
-          await db.query(
-            "SELECT tax_id FROM public.legal_entities WHERE id = $1",
-            [fx.A.entity],
-          )
-        ).rows[0] as { tax_id: string };
+        const stored = readRow(
+          (
+            await db.query(
+              "SELECT tax_id FROM public.legal_entities WHERE id = $1",
+              [fx.A.entity],
+            )
+          ).rows[0],
+        );
 
         expect(stored.tax_id).toBe("98-7654321");
 
-        const logs = (
-          await db.query(
-            "SELECT command_payload, result_summary FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'payments.legal_entity.set_tax_id'",
-            [fx.A.tenant],
-          )
-        ).rows as {
-          command_payload: Record<string, unknown>;
-          result_summary: Record<string, unknown>;
-        }[];
+        const logs = readRows(
+          (
+            await db.query(
+              "SELECT command_payload, result_summary FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'payments.legal_entity.set_tax_id'",
+              [fx.A.tenant],
+            )
+          ).rows,
+        );
 
         expect(logs).toHaveLength(1);
-        expect(Object.keys(logs[0]!.command_payload)).toEqual(["sha256"]);
-        expect(JSON.stringify(logs[0]!)).not.toContain("98-7654321");
-        expect(JSON.stringify(logs[0]!)).not.toContain("determination");
+        expect(Object.keys(readRow(readRow(logs[0]).command_payload))).toEqual([
+          "sha256",
+        ]);
+        expect(JSON.stringify(logs[0])).not.toContain("98-7654321");
+        expect(JSON.stringify(logs[0])).not.toContain("determination");
 
         const audits = (
           await db.query(
@@ -243,7 +258,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows;
 
         expect(audits).toHaveLength(1);
-        expect(JSON.stringify(audits[0]!)).not.toContain("98-7654321");
+        expect(JSON.stringify(audits[0])).not.toContain("98-7654321");
       }));
 
     it("manages auto-posting setting (default OFF, monotonic version, contributions.manage_settings, digest-only log)", () =>
@@ -320,17 +335,19 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const logs = (
-          await db.query(
-            "SELECT command_payload FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'contributions.auto_posting.set_enabled'",
-            [fx.A.tenant],
-          )
-        ).rows as { command_payload: Record<string, unknown> }[];
+        const logs = readRows(
+          (
+            await db.query(
+              "SELECT command_payload FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'contributions.auto_posting.set_enabled'",
+              [fx.A.tenant],
+            )
+          ).rows,
+        );
 
         expect(logs).toHaveLength(3);
 
         for (const l of logs) {
-          expect(Object.keys(l.command_payload)).toEqual(["sha256"]);
+          expect(Object.keys(readRow(l.command_payload))).toEqual(["sha256"]);
           expect(JSON.stringify(l.command_payload)).not.toContain("quarter");
         }
       }));
@@ -359,8 +376,8 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!;
-        const rev0 = await stagedUpdatedAt(gift.id as string);
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
+        const rev0 = await stagedUpdatedAt(gift.id);
 
         const badSum = await asCaller(
           db,
@@ -431,16 +448,20 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const reviewLogs = (
-          await db.query(
-            "SELECT command_payload FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'contributions.staged_gift.review_allocations'",
-            [fx.A.tenant],
-          )
-        ).rows as { command_payload: Record<string, unknown> }[];
+        const reviewLogs = readRows(
+          (
+            await db.query(
+              "SELECT command_payload FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'contributions.staged_gift.review_allocations'",
+              [fx.A.tenant],
+            )
+          ).rows,
+        );
 
         expect(reviewLogs).toHaveLength(1);
-        expect(Object.keys(reviewLogs[0]!.command_payload)).toEqual(["sha256"]);
-        expect(JSON.stringify(reviewLogs[0]!)).not.toContain(
+        expect(
+          Object.keys(readRow(readRow(reviewLogs[0]).command_payload)),
+        ).toEqual(["sha256"]);
+        expect(JSON.stringify(reviewLogs[0])).not.toContain(
           "Private review memo",
         );
 
@@ -463,7 +484,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(staleReview.ok).toBe(false);
         expect(staleReview.code).toBe("40001");
 
-        const rev1 = await stagedUpdatedAt(gift.id as string);
+        const rev1 = await stagedUpdatedAt(gift.id);
 
         const relinkNoCap = await asCaller(
           db,
@@ -518,19 +539,23 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const donationDonor = (
-          await db.query(
-            "SELECT donor_id FROM public.donations WHERE id = $1",
-            [intake.donationId],
-          )
-        ).rows[0]!.donor_id;
+        const donationDonor = readRow(
+          (
+            await db.query(
+              "SELECT donor_id FROM public.donations WHERE id = $1",
+              [intake.donationId],
+            )
+          ).rows[0],
+        ).donor_id;
 
-        const stagedDonor = (
-          await db.query(
-            "SELECT donor_id, donor_match_status FROM public.staged_gifts WHERE id = $1",
-            [gift.id],
-          )
-        ).rows[0]!;
+        const stagedDonor = readRow(
+          (
+            await db.query(
+              "SELECT donor_id, donor_match_status FROM public.staged_gifts WHERE id = $1",
+              [gift.id],
+            )
+          ).rows[0],
+        );
 
         expect(donationDonor).toBe(targetDonorA);
         expect(stagedDonor).toEqual({
@@ -578,28 +603,36 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const siteId = (
-          await db.query(
-            "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Main Site') RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0]!.id as string;
+        const siteId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Main Site') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
-        const sourceCodeId = (
-          await db.query(
-            "INSERT INTO public.giving_source_codes (tenant_id, code, label, is_active) VALUES ($1, 'spring26', 'Spring Appeal', true) RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0]!.id as string;
+        const sourceCodeId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.giving_source_codes (tenant_id, code, label, is_active) VALUES ($1, 'spring26', 'Spring Appeal', true) RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         const restrictedWorker = await worker(db, fx.A, "restricted");
 
-        const restrictedParty = (
-          await db.query(
-            "SELECT party_id FROM public.missionaries WHERE id = $1",
-            [restrictedWorker],
-          )
-        ).rows[0]!.party_id as string;
+        const restrictedParty = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT party_id FROM public.missionaries WHERE id = $1",
+                [restrictedWorker],
+              )
+            ).rows[0],
+          ).party_id,
+        );
 
         await db.query(
           "INSERT INTO private.party_restricted (party_id, tenant_id, legal_name, real_country, precise_location) VALUES ($1, $2, 'Classified Real Name', 'RedactedLand', 'Secret City')",
@@ -612,11 +645,15 @@ describe.skipIf(!ADMIN_URL)(
           address: { street: "10 Engine Ln", city: "London", zip: "SW1A" },
         });
 
-        const donorEmail = (
-          await db.query("SELECT email FROM public.donors WHERE id = $1", [
-            donorId,
-          ])
-        ).rows[0]!.email as string;
+        const donorEmail = readText(
+          readRow(
+            (
+              await db.query("SELECT email FROM public.donors WHERE id = $1", [
+                donorId,
+              ])
+            ).rows[0],
+          ).email,
+        );
 
         const intake = await attributedGiftIntake(fx.A, {
           lines: [
@@ -635,11 +672,11 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!;
-        const holds = await holdsOf(db, gift.id as string);
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
+        const holds = await holdsOf(db, gift.id);
         expect(holds.map((h) => h.reason)).toEqual(["restricted_worker"]);
 
-        const revHeld = await stagedUpdatedAt(gift.id as string);
+        const revHeld = await stagedUpdatedAt(gift.id);
 
         const blockedByHold = await asCaller(
           db,
@@ -664,13 +701,13 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
             [
               fx.A.tenant,
-              holds[0]!.id,
+              readRow(holds[0]).id,
               "Security cleared restricted worker gift",
             ],
           ),
         );
 
-        const revAfterHold = await stagedUpdatedAt(gift.id as string);
+        const revAfterHold = await stagedUpdatedAt(gift.id);
         outcomeOf(
           await asCaller(
             db,
@@ -693,7 +730,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        const reheldHolds = (await holdsOf(db, gift.id as string)).filter(
+        const reheldHolds = (await holdsOf(db, gift.id)).filter(
           (h) => h.resolved_at === null,
         );
 
@@ -703,7 +740,7 @@ describe.skipIf(!ADMIN_URL)(
           details: { missionary_ids: [restrictedWorker] },
         });
 
-        const revReheld = await stagedUpdatedAt(gift.id as string);
+        const revReheld = await stagedUpdatedAt(gift.id);
 
         const blockedByRehold = await asCaller(
           db,
@@ -729,13 +766,13 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
             [
               fx.A.tenant,
-              reheldHolds[0]!.id,
+              readRow(reheldHolds[0]).id,
               "Security cleared post-review restricted worker split",
             ],
           ),
         );
 
-        const revReady = await stagedUpdatedAt(gift.id as string);
+        const revReady = await stagedUpdatedAt(gift.id);
         const idemKey = randomUUID();
 
         const posted = outcomeOf(
@@ -787,15 +824,17 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const pgRow = (
-          await db.query(
-            `SELECT donation_id, staged_gift_id, donor_id, amount, fee_cover_amount_cents,
+        const pgRow = readRow(
+          (
+            await db.query(
+              `SELECT donation_id, staged_gift_id, donor_id, amount, fee_cover_amount_cents,
                     site_id, entry_surface, source_code_id, recorded_outside_asym,
                     receipt_eligibility, receipt_ineligibility_reason, posted_by_mode
                FROM public.posted_gifts WHERE id = $1`,
-            [posted.posted_gift_id],
-          )
-        ).rows[0]!;
+              [posted.posted_gift_id],
+            )
+          ).rows[0],
+        );
 
         expect(pgRow).toEqual({
           donation_id: intake.donationId,
@@ -836,15 +875,17 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
-        const fact = (
-          await db.query(
-            `SELECT receipt_number, facts_version, fact_reason, donor_legal_name, donor_address,
+        const fact = readRow(
+          (
+            await db.query(
+              `SELECT receipt_number, facts_version, fact_reason, donor_legal_name, donor_address,
                     issuer_legal_name, issuer_country_code, issuer_tax_id,
                     total_amount_cents, tax_deductible_amount_cents, lines_snapshot
                FROM public.gift_receipt_facts WHERE id = $1`,
-            [posted.receipt_fact_id],
-          )
-        ).rows[0]!;
+              [posted.receipt_fact_id],
+            )
+          ).rows[0],
+        );
 
         expect(fact).toMatchObject({
           receipt_number: "1",
@@ -881,15 +922,20 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT unlisted_source_code FROM public.donations WHERE id = $1",
-              [unlistedIntake.donationId],
-            )
-          ).rows[0]!.unlisted_source_code,
+          readRow(
+            (
+              await db.query(
+                "SELECT unlisted_source_code FROM public.donations WHERE id = $1",
+                [unlistedIntake.donationId],
+              )
+            ).rows[0],
+          ).unlisted_source_code,
         ).toBe(unlistedCode);
         await pay(db, unlistedIntake);
-        const unlistedGift = (await giftOf(db, unlistedIntake.donationId))!;
+
+        const unlistedGift = readStagedGift(
+          await giftOf(db, unlistedIntake.donationId),
+        );
 
         const postedUnlisted = outcomeOf(
           await asCaller(
@@ -899,7 +945,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               unlistedGift.id,
-              await stagedUpdatedAt(unlistedGift.id as string),
+              await stagedUpdatedAt(unlistedGift.id),
               randomUUID(),
               "Eligible gift with unlisted code",
             ],
@@ -908,12 +954,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const unlistedFact = (
-          await db.query(
-            "SELECT * FROM public.gift_receipt_facts WHERE id = $1",
-            [postedUnlisted.receipt_fact_id],
-          )
-        ).rows[0]!;
+        const unlistedFact = readRow(
+          (
+            await db.query(
+              "SELECT * FROM public.gift_receipt_facts WHERE id = $1",
+              [postedUnlisted.receipt_fact_id],
+            )
+          ).rows[0],
+        );
 
         expect(unlistedFact.receipt_number).toBe("2");
         expect(JSON.stringify(unlistedFact)).not.toContain(unlistedCode);
@@ -926,7 +974,7 @@ describe.skipIf(!ADMIN_URL)(
             fx.A.tenant,
             gift.id,
             donorId,
-            await stagedUpdatedAt(gift.id as string),
+            await stagedUpdatedAt(gift.id),
             "Too late relink",
           ],
         );
@@ -950,7 +998,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intakeNoTax);
-        const giftNoTax = (await giftOf(db, intakeNoTax.donationId))!;
+
+        const giftNoTax = readStagedGift(
+          await giftOf(db, intakeNoTax.donationId),
+        );
 
         const postedNoTax = outcomeOf(
           await asCaller(
@@ -960,7 +1011,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               giftNoTax.id,
-              await stagedUpdatedAt(giftNoTax.id as string),
+              await stagedUpdatedAt(giftNoTax.id),
               randomUUID(),
               "Posting without issuer tax id",
             ],
@@ -975,12 +1026,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const noTaxPg = (
-          await db.query(
-            "SELECT entry_surface, source_code_id, receipt_eligibility, receipt_ineligibility_reason FROM public.posted_gifts WHERE id = $1",
-            [postedNoTax.posted_gift_id],
-          )
-        ).rows[0]!;
+        const noTaxPg = readRow(
+          (
+            await db.query(
+              "SELECT entry_surface, source_code_id, receipt_eligibility, receipt_ineligibility_reason FROM public.posted_gifts WHERE id = $1",
+              [postedNoTax.posted_gift_id],
+            )
+          ).rows[0],
+        );
 
         expect(noTaxPg).toEqual({
           entry_surface: "donor_account",
@@ -995,10 +1048,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await pay(db, intakeNullSurface);
 
-        const giftNullSurface = (await giftOf(
-          db,
-          intakeNullSurface.donationId,
-        ))!;
+        const giftNullSurface = readStagedGift(
+          await giftOf(db, intakeNullSurface.donationId),
+        );
 
         const postedNullSurface = outcomeOf(
           await asCaller(
@@ -1008,7 +1060,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               giftNullSurface.id,
-              await stagedUpdatedAt(giftNullSurface.id as string),
+              await stagedUpdatedAt(giftNullSurface.id),
               randomUUID(),
               "Posting null surface gift",
             ],
@@ -1017,12 +1069,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const nullSurfRow = (
-          await db.query(
-            "SELECT entry_surface, source_code_id FROM public.posted_gifts WHERE id = $1",
-            [postedNullSurface.posted_gift_id],
-          )
-        ).rows[0]!;
+        const nullSurfRow = readRow(
+          (
+            await db.query(
+              "SELECT entry_surface, source_code_id FROM public.posted_gifts WHERE id = $1",
+              [postedNullSurface.posted_gift_id],
+            )
+          ).rows[0],
+        );
 
         expect(nullSurfRow).toEqual({
           entry_surface: null,
@@ -1040,15 +1094,17 @@ describe.skipIf(!ADMIN_URL)(
 
         await enterAs(db, "tenant_guard", fx.A.tenant);
 
-        const unpaidStagedId = (
-          await db.query(
-            `INSERT INTO public.staged_gifts
+        const unpaidStagedId = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.staged_gifts
                (tenant_id, donation_id, donor_id, legal_entity_id, amount, currency, status, donor_match_status, allocation_status)
              VALUES ($1, $2, $3, $4, 1700, 'usd', 'needs_review', 'matched', 'single_allocation')
              RETURNING id`,
-            [fx.A.tenant, unpaidIntake.donationId, unpaidDonor, fx.A.entity],
-          )
-        ).rows[0]!.id as string;
+              [fx.A.tenant, unpaidIntake.donationId, unpaidDonor, fx.A.entity],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           `INSERT INTO public.staged_gift_allocations
@@ -1087,7 +1143,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intakeGb);
-        const giftGb = (await giftOf(db, intakeGb.donationId))!;
+        const giftGb = readStagedGift(await giftOf(db, intakeGb.donationId));
 
         const postedGb = outcomeOf(
           await asCaller(
@@ -1097,7 +1153,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               giftGb.id,
-              await stagedUpdatedAt(giftGb.id as string),
+              await stagedUpdatedAt(giftGb.id),
               randomUUID(),
               "Posting non-US entity gift",
             ],
@@ -1122,7 +1178,11 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           await pay(db, intakeNoName);
-          const giftNoName = (await giftOf(db, intakeNoName.donationId))!;
+
+          const giftNoName = readStagedGift(
+            await giftOf(db, intakeNoName.donationId),
+          );
+
           await role(db, null);
           await db.query("UPDATE public.donors SET name = $1 WHERE id = $2", [
             missingName,
@@ -1137,7 +1197,7 @@ describe.skipIf(!ADMIN_URL)(
               [
                 fx.A.tenant,
                 giftNoName.id,
-                await stagedUpdatedAt(giftNoName.id as string),
+                await stagedUpdatedAt(giftNoName.id),
                 randomUUID(),
                 "Posting gift whose donor has no legal name (R5)",
               ],
@@ -1151,24 +1211,30 @@ describe.skipIf(!ADMIN_URL)(
           });
           await role(db, null);
 
-          const postedRow = (
-            await db.query(
-              "SELECT receipt_eligibility, receipt_ineligibility_reason FROM public.posted_gifts WHERE id = $1",
-              [postedNoName.posted_gift_id],
-            )
-          ).rows[0]!;
+          const postedRow = readRow(
+            (
+              await db.query(
+                "SELECT receipt_eligibility, receipt_ineligibility_reason FROM public.posted_gifts WHERE id = $1",
+                [postedNoName.posted_gift_id],
+              )
+            ).rows[0],
+          );
 
           expect(postedRow).toEqual({
             receipt_eligibility: "donor_legal_name_missing",
             receipt_ineligibility_reason: "donor_legal_name_missing",
           });
 
-          const factCount = (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.gift_receipt_facts WHERE posted_gift_id = $1",
-              [postedNoName.posted_gift_id],
-            )
-          ).rows[0]!.n;
+          const factCount = readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.gift_receipt_facts WHERE posted_gift_id = $1",
+                  [postedNoName.posted_gift_id],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(factCount).toBe(0);
         }
@@ -1178,7 +1244,11 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, reservedIntake);
-        const reservedGift = (await giftOf(db, reservedIntake.donationId))!;
+
+        const reservedGift = readStagedGift(
+          await giftOf(db, reservedIntake.donationId),
+        );
+
         await role(db, null);
         await db.query(
           `INSERT INTO public.contribution_refund_attempts (tenant_id, donation_id, idempotency_key, requested_amount, state)
@@ -1193,7 +1263,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             fx.A.tenant,
             reservedGift.id,
-            await stagedUpdatedAt(reservedGift.id as string),
+            await stagedUpdatedAt(reservedGift.id),
             randomUUID(),
             "Should refuse open refund reservation",
           ],
@@ -1207,7 +1277,11 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, refundedIntake);
-        const refundedGift = (await giftOf(db, refundedIntake.donationId))!;
+
+        const refundedGift = readStagedGift(
+          await giftOf(db, refundedIntake.donationId),
+        );
+
         await role(db, null);
         await db.query(
           "UPDATE public.donations SET refund_amount = 2200 WHERE id = $1",
@@ -1221,7 +1295,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             fx.A.tenant,
             refundedGift.id,
-            await stagedUpdatedAt(refundedGift.id as string),
+            await stagedUpdatedAt(refundedGift.id),
             randomUUID(),
             "Should refuse refunded gift",
           ],
@@ -1235,7 +1309,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const deferredPaid = await pay(db, deferredIntake);
-        const deferredGift = (await giftOf(db, deferredIntake.donationId))!;
+
+        const deferredGift = readStagedGift(
+          await giftOf(db, deferredIntake.donationId),
+        );
 
         const refundEv = await storeEvent(db, fx.A, {
           type: "charge.dispute.created",
@@ -1269,7 +1346,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             fx.A.tenant,
             deferredGift.id,
-            await stagedUpdatedAt(deferredGift.id as string),
+            await stagedUpdatedAt(deferredGift.id),
             randomUUID(),
             "Should refuse deferred dispute",
           ],
@@ -1311,7 +1388,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intakeB);
-        const giftB = (await giftOf(db, intakeB.donationId))!;
+        const giftB = readStagedGift(await giftOf(db, intakeB.donationId));
 
         const refusedOrgB = await asCaller(
           db,
@@ -1320,7 +1397,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             fx.A.tenant,
             giftB.id,
-            await stagedUpdatedAt(giftB.id as string),
+            await stagedUpdatedAt(giftB.id),
             randomUUID(),
             "Cross-org approve",
           ],
@@ -1344,7 +1421,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!;
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
 
         const posted = outcomeOf(
           await asCaller(
@@ -1354,7 +1431,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               gift.id,
-              await stagedUpdatedAt(gift.id as string),
+              await stagedUpdatedAt(gift.id),
               randomUUID(),
               "Posting eligible gift for R2 check",
             ],
@@ -1365,13 +1442,15 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const privs = (
-          await db.query(
-            `SELECT has_column_privilege('authenticated', 'public.gift_receipt_facts', 'issuer_tax_id', 'SELECT') AS tax,
+        const privs = readRow(
+          (
+            await db.query(
+              `SELECT has_column_privilege('authenticated', 'public.gift_receipt_facts', 'issuer_tax_id', 'SELECT') AS tax,
                     has_column_privilege('authenticated', 'public.gift_receipt_facts', 'receipt_number', 'SELECT') AS num,
                     has_table_privilege('authenticated', 'public.gift_receipt_facts', 'SELECT') AS whole`,
-          )
-        ).rows[0]!;
+            )
+          ).rows[0],
+        );
 
         expect(privs).toEqual({ tax: false, num: true, whole: false });
 
@@ -1396,7 +1475,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(selectSafeCols.ok).toBe(true);
         expect(selectSafeCols.rows).toHaveLength(1);
-        expect(Number(selectSafeCols.rows[0]!.receipt_number)).toBe(1);
+        expect(Number(readRow(selectSafeCols.rows[0]).receipt_number)).toBe(1);
 
         await role(db, null);
 
@@ -1454,31 +1533,35 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant],
         );
 
-        const flippedOn = (
-          await db.query(
-            `UPDATE public.contribution_approval_policies
+        const flippedOn = readRow(
+          (
+            await db.query(
+              `UPDATE public.contribution_approval_policies
                 SET auto_posting_enabled = true
               WHERE tenant_id = $1
           RETURNING auto_posting_enabled, auto_posting_version`,
-            [fx.A.tenant],
-          )
-        ).rows[0]!;
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         expect(flippedOn).toEqual({
           auto_posting_enabled: true,
           auto_posting_version: 2,
         });
 
-        const flippedOffPinnedVersion = (
-          await db.query(
-            `UPDATE public.contribution_approval_policies
+        const flippedOffPinnedVersion = readRow(
+          (
+            await db.query(
+              `UPDATE public.contribution_approval_policies
                 SET auto_posting_enabled = false,
                     auto_posting_version = 2
               WHERE tenant_id = $1
           RETURNING auto_posting_enabled, auto_posting_version`,
-            [fx.A.tenant],
-          )
-        ).rows[0]!;
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         expect(flippedOffPinnedVersion).toEqual({
           auto_posting_enabled: false,
@@ -1578,14 +1661,16 @@ describe.skipIf(!ADMIN_URL)(
           "auto_posting_insert_enabled_refused",
         );
 
-        const deleteThenInsertOff = (
-          await db.query(
-            `INSERT INTO public.contribution_approval_policies (tenant_id)
+        const deleteThenInsertOff = readRow(
+          (
+            await db.query(
+              `INSERT INTO public.contribution_approval_policies (tenant_id)
              VALUES ($1)
              RETURNING auto_posting_enabled, auto_posting_version`,
-            [fx.A.tenant],
-          )
-        ).rows[0]!;
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         expect(deleteThenInsertOff).toEqual({
           auto_posting_enabled: false,
@@ -1652,7 +1737,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!;
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
 
         await role(db, null);
         await grant(db, [
@@ -1685,7 +1770,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               gift.id,
-              await stagedUpdatedAt(gift.id as string),
+              await stagedUpdatedAt(gift.id),
               randomUUID(),
               "Posting line-based gift through the one approve path (R7)",
             ],
@@ -1734,7 +1819,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           const paid = await pay(db, intake);
-          const gift = (await giftOf(db, intake.donationId))!;
+          const gift = readStagedGift(await giftOf(db, intake.donationId));
 
           const ev = await storeEvent(db, fx.A, {
             type: eventType,
@@ -1779,7 +1864,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               gift.id,
-              await stagedUpdatedAt(gift.id as string),
+              await stagedUpdatedAt(gift.id),
               randomUUID(),
               `Should refuse stored ${status} ${eventType}`,
             ],
@@ -1797,7 +1882,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const ignoredPaid = await pay(db, ignoredIntake);
-        const ignoredGift = (await giftOf(db, ignoredIntake.donationId))!;
+
+        const ignoredGift = readStagedGift(
+          await giftOf(db, ignoredIntake.donationId),
+        );
 
         const ignoredEv = await storeEvent(db, fx.A, {
           type: "charge.refunded",
@@ -1831,7 +1919,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               ignoredGift.id,
-              await stagedUpdatedAt(ignoredGift.id as string),
+              await stagedUpdatedAt(ignoredGift.id),
               randomUUID(),
               "Ignored reversing event does not block posting",
             ],
@@ -1856,8 +1944,8 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!;
-        const rev0 = await stagedUpdatedAt(gift.id as string);
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
+        const rev0 = await stagedUpdatedAt(gift.id);
         const plan = JSON.stringify([{ fund_id: fx.A.fund, amount: 3400 }]);
 
         const digestInZone = async (
@@ -1872,15 +1960,19 @@ describe.skipIf(!ADMIN_URL)(
           outcomeOf(await asCaller(db, financeA, sql, params));
           await role(db, null);
 
-          const sha = (
-            await db.query(
-              `SELECT command_payload->>'sha256' AS sha
+          const sha = readText(
+            readRow(
+              (
+                await db.query(
+                  `SELECT command_payload->>'sha256' AS sha
                  FROM public.crm_command_logs
                 WHERE tenant_id = $1 AND action = $2 AND resource_id = $3
                 ORDER BY created_at DESC LIMIT 1`,
-              [fx.A.tenant, action, gift.id],
-            )
-          ).rows[0]!.sha as string;
+                  [fx.A.tenant, action, gift.id],
+                )
+              ).rows[0],
+            ).sha,
+          );
 
           await db.query("ROLLBACK TO SAVEPOINT tz_digest");
 

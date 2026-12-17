@@ -1,20 +1,22 @@
+import { z } from "zod";
+import { readRows } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../scripts/lib/psql.mjs";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import { Replay } from "../issue-2674/privileges-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migrate job's database",
   () => {
     expect(ADMIN_URL).not.toBe("");
   },
 );
 
-type Outcome = { code?: string; rows: Record<string, unknown>[] };
+type Outcome = { code?: string; rows: ReturnType<typeof readRows> };
 
 const KEYS = [
   {
@@ -121,7 +123,7 @@ type Organization = ReturnType<typeof organization>;
 const own = organization();
 const other = organization();
 
-async function plant(db: pg.Client, org: Organization, label: string) {
+async function plant(db: Client, org: Organization, label: string) {
   await db.query(
     "insert into public.tenants (id, name, slug) values ($1, $2, $3)",
     [org.tenant, `Batch keys ${label}`, `batch-keys-${label}-${org.tenant}`],
@@ -178,7 +180,7 @@ async function plant(db: pg.Client, org: Organization, label: string) {
   await db.query("set local session_replication_role = origin");
 }
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "upgrades a populated organization through the annual statement and batch keys without losing a gift, batch or follower request",
   async () => {
     expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
@@ -245,11 +247,15 @@ it.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "tenant-scoped keys on contribution batches, their audit trail, follower requests and bulk-move retries",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
-    beforeAll(async () => {
+    async function connectLoopback() {
       expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
       await db.connect();
+    }
+
+    beforeAll(async () => {
+      await connectLoopback();
       await db.query("begin");
       await plant(db, own, "own");
       await plant(db, other, "other");
@@ -268,6 +274,8 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<Outcome> {
       await db.query("savepoint batch_keys_probe");
 
+      let result;
+
       try {
         if (role === "service_role") {
           await db.query(
@@ -276,7 +284,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("set local role service_role");
         }
 
-        let result = await db.query(sql, params);
+        result = await db.query(sql, params);
 
         if (role === "service_role") {
           await db.query("reset role");
@@ -285,13 +293,15 @@ describe.skipIf(!ADMIN_URL)(
         for (const [next, nextParams] of then) {
           result = await db.query(next, nextParams);
         }
-
-        return { rows: result.rows };
       } catch (error) {
-        return { code: (error as { code?: string }).code, rows: [] };
+        const { code } = z.object({ code: z.string().optional() }).parse(error);
+
+        return { code, rows: [] };
       } finally {
         await db.query("rollback to savepoint batch_keys_probe");
       }
+
+      return { rows: readRows(result.rows) };
     }
 
     const insertItem = (org: Organization, refs: Record<string, string>) => {

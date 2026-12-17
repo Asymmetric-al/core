@@ -1,3 +1,4 @@
+import { readRowId } from "./postgres-result";
 import { randomUUID } from "node:crypto";
 
 import type pg from "pg";
@@ -34,7 +35,13 @@ export async function storedMailLink(
     ],
   );
 
-  return result.rows[0]!;
+  const [link] = result.rows;
+
+  if (link === undefined) {
+    throw new Error("Expected a stored mail link with id and selector");
+  }
+
+  return link;
 }
 
 export async function storedMailInvitation(
@@ -51,7 +58,13 @@ export async function storedMailInvitation(
     [tenant, email, randomUUID().replaceAll("-", ""), issuer],
   );
 
-  return result.rows[0]!;
+  const [link] = result.rows;
+
+  if (link === undefined) {
+    throw new Error("Expected a stored mail link with id and selector");
+  }
+
+  return link;
 }
 
 export async function storedMailChange(
@@ -94,5 +107,5 @@ export async function storedMailChange(
     throw new Error("Address-change fixture did not finish both links");
   }
 
-  return { id: result.rows[0]!.id, current, fresh };
+  return { id: readRowId(result.rows[0]), current, fresh };
 }

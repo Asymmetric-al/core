@@ -1,6 +1,18 @@
+import { isCallable } from "../../../../apps/admin/lib/value-guards";
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -13,13 +25,30 @@ import {
   uploadNode,
 } from "./cms-harness";
 import type { CmsStack, Doc, Person } from "./cms-harness";
+import {
+  readColumn,
+  readOptionalColumn,
+  readRequiredRow,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
+
+function readDocs(value: unknown) {
+  if (!Array.isArray(value)) {
+    throw new TypeError("Expected CMS documents");
+  }
+
+  return readRows(value);
+}
 
 vi.mock(
   "@payload-config",
   () => import("../../../../apps/admin/payload.config"),
 );
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -66,7 +95,7 @@ describe.skipIf(!ADMIN_URL)(
       await s?.cleanup();
     }, 120_000);
 
-    const asA = (extra: Record<string, unknown> = {}) => ({
+    const asA = <T extends object>(extra: T) => ({
       overrideAccess: false,
       user: editorA,
       ...extra,
@@ -74,17 +103,22 @@ describe.skipIf(!ADMIN_URL)(
 
     const versionsOf = async (id: string) =>
       Number(
-        (
-          await s.admin.query(
-            "select count(*) from cms._pages_v where parent_id = $1",
-            [id],
-          )
-        ).rows[0].count,
+        readColumn(
+          (
+            await s.admin.query(
+              "select count(*) from cms._pages_v where parent_id = $1",
+              [id],
+            )
+          ).rows[0],
+          "count",
+        ),
       );
 
     const row = async (table: string, id: string) =>
-      (await s.admin.query(`select * from cms.${table} where id = $1`, [id]))
-        .rows[0] as Record<string, unknown> | undefined;
+      readRows(
+        (await s.admin.query(`select * from cms.${table} where id = $1`, [id]))
+          .rows,
+      )[0];
 
     describe("test 1: isolation and write limits", () => {
       const others = () =>
@@ -150,19 +184,21 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("staff of A cannot list or read B's page versions, nor restore one, over the Local API and REST", async () => {
-        const versionsB = await s.service.serviceFind(s.payload as never, {
+        const versionsB = await s.service.serviceFind(s.payload, {
           collection: "pages",
           where: {},
         });
 
         expect(versionsB.length).toBeGreaterThan(0);
 
-        const bVersion = (
-          await s.admin.query(
-            "select id from cms._pages_v where parent_id = $1 limit 1",
-            [pageB.id],
-          )
-        ).rows[0].id as string;
+        const bVersion = readRowId(
+          (
+            await s.admin.query(
+              "select id from cms._pages_v where parent_id = $1 limit 1",
+              [pageB.id],
+            )
+          ).rows[0],
+        );
 
         const listed = await s.payload.findVersions(
           asA({ collection: "pages", limit: 0, pagination: false }),
@@ -195,7 +231,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(restList.status).toBe(200);
-        const restIds = (restList.json?.docs as Doc[]).map((doc) => doc.id);
+        const restIds = readDocs(restList.json?.docs).map(readRowId);
         expect(restIds).not.toContain(bVersion);
 
         const restRestore = await s.restAs(
@@ -210,7 +246,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("no actor creates, updates or deletes a Site presentation, nor creates or deletes media", async () => {
-        const req = asA();
+        const req = asA({});
         expect(
           (
             await s.settle(
@@ -376,7 +412,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(sites.status).toBe(200);
-        const ids = (sites.json?.docs as Doc[]).map((doc) => doc.id);
+        const ids = readDocs(sites.json?.docs).map(readRowId);
         expect(ids).toEqual(expect.arrayContaining([siteA.id, siteA2.id]));
         expect(ids).not.toContain(siteB.id);
 
@@ -384,16 +420,34 @@ describe.skipIf(!ADMIN_URL)(
           await import("../../../../apps/admin/src/cms/collections/page-builders");
 
         const req = await s.reqFor(editorA);
+
+        if (
+          !isCallable(sameTenantOptions) ||
+          !isCallable(sameSitePageOptions)
+        ) {
+          throw new TypeError("Expected Payload filter callbacks");
+        }
+
+        const filter = {
+          blockData: undefined,
+          id: pageA.id,
+          req,
+          siblingData: {},
+          user: req.user,
+        };
+
         expect(
-          (sameTenantOptions as (a: unknown) => unknown)({
+          sameTenantOptions({
+            ...filter,
+            relationTo: "site-presentations",
             data: { tenant: A },
-            req,
           }),
         ).toEqual({ tenant: { equals: A } });
         expect(
-          (sameSitePageOptions as (a: unknown) => unknown)({
+          sameSitePageOptions({
+            ...filter,
+            relationTo: "pages",
             data: { tenant: A, site: siteA.id },
-            req,
           }),
         ).toEqual({
           and: [{ tenant: { equals: A } }, { site: { equals: siteA.id } }],
@@ -422,11 +476,8 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
 
-          expect(outcome.ok, collection).toBe(false);
-
-          if (!outcome.ok) {
-            expect(outcome.paths).toContain("tenant");
-          }
+          assert.isFalse(outcome.ok, collection);
+          expect(outcome.paths).toContain("tenant");
         }
       });
 
@@ -439,7 +490,7 @@ describe.skipIf(!ADMIN_URL)(
         async (_label, value) => {
           const tenantValue = value === "BOTHER" ? B : value;
 
-          const targets: [string, Doc, Record<string, unknown>, boolean][] = [
+          const targets: [string, Doc, JsonBodyObject, boolean][] = [
             ["pages", pageA, { title: "Kept" }, true],
             ["navigation", navA, { label: "Kept" }, true],
             ["media", mediaA, { alt: "Kept" }, true],
@@ -459,18 +510,15 @@ describe.skipIf(!ADMIN_URL)(
                   ),
                 )
               : await s.settle(
-                  s.service.serviceUpdate(s.payload as never, {
-                    collection: collection as never,
+                  s.service.serviceUpdate(s.payload, {
+                    collection,
                     id: doc.id,
                     data: { tenant: tenantValue },
                   }),
                 );
 
-            expect(refused.ok, collection).toBe(false);
-
-            if (!refused.ok) {
-              expect(refused.paths, collection).toContain("tenant");
-            }
+            assert.isFalse(refused.ok, collection);
+            expect(refused.paths, collection).toContain("tenant");
 
             expect(
               (await row(collection.replace("-", "_"), doc.id))?.tenant,
@@ -488,8 +536,8 @@ describe.skipIf(!ADMIN_URL)(
                   ),
                 )
               : await s.settle(
-                  s.service.serviceUpdate(s.payload as never, {
-                    collection: collection as never,
+                  s.service.serviceUpdate(s.payload, {
+                    collection,
                     id: doc.id,
                     data: {},
                   }),
@@ -518,7 +566,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(rest.status).toBe(201);
-        const restId = (rest.json?.doc as Doc).id;
+        const restId = readRowId(rest.json?.doc);
         s.created.push(["pages", restId]);
         expect(restId).not.toBe(supplied);
 
@@ -546,7 +594,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(row("media", record.id)).resolves.toBeDefined();
         const login = randomUUID();
 
-        const link = await s.service.ensurePrincipalLink(s.payload as never, {
+        const link = await s.service.ensurePrincipalLink(s.payload, {
           userId: login,
           email: null,
         });
@@ -554,7 +602,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(link.id).toBe(login);
         const supplied = randomUUID();
 
-        const servicePage = await s.service.serviceCreate(s.payload as never, {
+        const servicePage = await s.service.serviceCreate(s.payload, {
           collection: "pages",
           data: {
             id: supplied,
@@ -569,7 +617,7 @@ describe.skipIf(!ADMIN_URL)(
         s.created.push(["pages", servicePage.id]);
         expect(servicePage.id).not.toBe(supplied);
 
-        const serviceNav = await s.service.serviceCreate(s.payload as never, {
+        const serviceNav = await s.service.serviceCreate(s.payload, {
           collection: "navigation",
           data: {
             id: supplied,
@@ -606,16 +654,24 @@ describe.skipIf(!ADMIN_URL)(
           await import("../../../../apps/admin/src/cms/tenancy/constraints");
 
         const constraints = (
-          await s.admin.query(
+          await s.admin.query<{
+            table: string;
+            name: string;
+            definition: string;
+          }>(
             "select c.relname as table, con.conname as name, pg_get_constraintdef(con.oid) as definition from pg_constraint con join pg_class c on c.oid = con.conrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'cms'",
           )
-        ).rows as { table: string; name: string; definition: string }[];
+        ).rows;
 
         const indexes = (
-          await s.admin.query(
+          await s.admin.query<{
+            table: string;
+            name: string;
+            definition: string;
+          }>(
             "select tablename as table, indexname as name, indexdef as definition from pg_indexes where schemaname = 'cms'",
           )
-        ).rows as { table: string; name: string; definition: string }[];
+        ).rows;
 
         for (const expected of TENANT_CONSTRAINTS) {
           const source =
@@ -680,7 +736,9 @@ describe.skipIf(!ADMIN_URL)(
             const outcome = await s.owner
               .query(sql, params())
               .then(() => "inserted")
-              .catch((error: { code?: string }) => error.code);
+              .catch((error: unknown) =>
+                isRecord(error) ? error.code : undefined,
+              );
 
             expect(outcome).toBe(code);
           } finally {
@@ -698,12 +756,9 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
 
-        expect(created.ok).toBe(false);
-
-        if (!created.ok) {
-          expect(created.name).toBe("ValidationError");
-          expect(created.paths).toContain("site");
-        }
+        assert.isFalse(created.ok);
+        expect(created.name).toBe("ValidationError");
+        expect(created.paths).toContain("site");
 
         const before = await versionsOf(pageA.id);
 
@@ -718,18 +773,19 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(drafted.ok).toBe(false);
-
-        if (!drafted.ok) {
-          expect(drafted.paths).toContain("site");
-        }
+        assert.isFalse(drafted.ok);
+        expect(drafted.paths).toContain("site");
 
         await expect(versionsOf(pageA.id)).resolves.toBe(before);
       });
     });
 
     describe("test 4, note 2 and note 12: references in drafts, rich text and pasted blocks", () => {
-      type Case = [string, () => unknown, boolean];
+      type ReferenceNode = ReturnType<
+        typeof relationshipNode | typeof internalLink | typeof uploadNode
+      >;
+
+      type Case = [string, () => ReferenceNode, boolean];
 
       const cases = (): Case[] => [
         [
@@ -811,36 +867,39 @@ describe.skipIf(!ADMIN_URL)(
 
       describe.each(placements)("%s", (placement, build) => {
         describe.each(saves)("%s", (saveLabel, saveArgs) => {
-          it.each(cases().map(([label], index) => [label, index]))(
-            `${placement}, ${saveLabel}: %s`,
-            async (_label, index) => {
-              const [, node, allowed] = cases()[index as number]!;
-              const before = await versionsOf(pageA.id);
+          it.each(
+            cases().map(([label], index): [string, number] => [label, index]),
+          )(`${placement}, ${saveLabel}: %s`, async (_label, index) => {
+            const entry = cases()[index];
 
-              const outcome = await s.settle(
-                s.payload.update(
-                  asA({
-                    collection: "pages",
-                    id: pageA.id,
-                    data: build(node()),
-                    ...saveArgs,
-                  }),
-                ),
-              );
+            if (!entry) {
+              throw new Error(`Missing CMS case ${index}`);
+            }
 
-              expect(outcome.ok).toBe(allowed);
+            const [, node, allowed] = entry;
+            const before = await versionsOf(pageA.id);
 
-              if (allowed) {
-                return;
-              }
+            const outcome = await s.settle(
+              s.payload.update(
+                asA({
+                  collection: "pages",
+                  id: pageA.id,
+                  data: build(node()),
+                  ...saveArgs,
+                }),
+              ),
+            );
 
-              if (!outcome.ok) {
-                expect(outcome.status).toBe(400);
-              }
+            expect(outcome).toMatchObject(
+              allowed ? { ok: true } : { ok: false, status: 400 },
+            );
 
-              await expect(versionsOf(pageA.id)).resolves.toBe(before);
-            },
-          );
+            if (allowed) {
+              return;
+            }
+
+            await expect(versionsOf(pageA.id)).resolves.toBe(before);
+          });
         });
       });
 
@@ -854,19 +913,24 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
 
-        const node = (
-          saved.content as {
-            root: { children: { children: unknown[] }[] };
-          }
-        ).root.children[0]!.children[0] as {
-          relationTo?: string;
-          value?: unknown;
-        };
+        const children = readColumn(saved.content, "root", "children");
+
+        if (!Array.isArray(children)) {
+          throw new TypeError("Missing root children");
+        }
+
+        const nested = readColumn(children[0], "children");
+
+        if (!Array.isArray(nested)) {
+          throw new TypeError("Missing relationship children");
+        }
+
+        const node = readRow(nested[0]);
 
         expect(node.relationTo).toBe("media");
-        expect(
-          typeof node.value === "object" ? (node.value as Doc).id : node.value,
-        ).toBe(mediaA.id);
+        expect(isRecord(node.value) ? node.value.id : node.value).toBe(
+          mediaA.id,
+        );
       });
 
       it.each([
@@ -920,11 +984,8 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(outcome.ok).toBe(false);
-
-        if (!outcome.ok) {
-          expect(outcome.status).toBe(400);
-        }
+        assert.isFalse(outcome.ok);
+        expect(outcome.status).toBe(400);
       });
     });
 
@@ -946,12 +1007,17 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(response.status).toBe(400);
         expect(
-          (
-            await s.admin.query(
-              "select count(*) from cms.pages where slug = $1",
-              [slug],
-            )
-          ).rows[0].count,
+          readText(
+            readColumn(
+              (
+                await s.admin.query(
+                  "select count(*) from cms.pages where slug = $1",
+                  [slug],
+                )
+              ).rows[0],
+              "count",
+            ),
+          ),
         ).toBe("0");
       });
 
@@ -981,14 +1047,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(response.status).toBe(201);
-        const doc = response.json?.doc as Doc;
-        s.created.push(["pages", doc.id]);
-        expect((await row("pages", doc.id))?._status).toBe("draft");
+        const docId = readRowId(response.json?.doc);
+        s.created.push(["pages", docId]);
+        expect((await row("pages", docId))?._status).toBe("draft");
       });
     });
 
     describe("test 7: navigation items", () => {
-      const save = async (item: Record<string, unknown>) =>
+      const save = async (item: JsonBodyObject) =>
         await s.settle(
           s.actor.actorCreate(await s.reqFor(editorA), {
             collection: "navigation",
@@ -1007,7 +1073,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(outcome.ok).toBe(true);
 
           if (outcome.ok) {
-            s.created.push(["navigation", (outcome.value as Doc).id]);
+            s.created.push(["navigation", readRowId(outcome.value)]);
           }
         },
       );
@@ -1035,7 +1101,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(kept.ok).toBe(true);
 
         if (kept.ok) {
-          s.created.push(["navigation", (kept.value as Doc).id]);
+          s.created.push(["navigation", readRowId(kept.value)]);
         }
       });
     });
@@ -1124,69 +1190,76 @@ describe.skipIf(!ADMIN_URL)(
         ],
       ] as const;
 
-      const operations = [
-        ["create, draft", "create", true],
-        ["create, not draft", "create", false],
-        ["update, draft", "update", true],
-        ["update, not draft", "update", false],
+      const creates = [
+        ["create, draft", true],
+        ["create, not draft", false],
+      ] as const;
+
+      const updates = [
+        ["update, draft", true],
+        ["update, not draft", false],
       ] as const;
 
       const stored = async (id: string) =>
         (
-          await s.admin.query(
+          await s.admin.query<{
+            content: string | null;
+            layout: string | null;
+          }>(
             "select content::text as content, layout::text as layout from cms.pages where id = $1",
             [id],
           )
-        ).rows[0] as { content: string | null; layout: string | null };
+        ).rows[0];
 
       const slugCount = async (slug: string) =>
         Number(
-          (
-            await s.admin.query(
-              "select (select count(*) from cms.pages where slug = $1) + (select count(*) from cms._pages_v where version_slug = $1) as n",
-              [slug],
-            )
-          ).rows[0].n,
+          readColumn(
+            (
+              await s.admin.query(
+                "select (select count(*) from cms.pages where slug = $1) + (select count(*) from cms._pages_v where version_slug = $1) as n",
+                [slug],
+              )
+            ).rows[0],
+            "n",
+          ),
         );
 
       describe.each(placements)("%s", (placement, build) => {
         describe.each(nodes)("%s", (nodeLabel, node) => {
-          it.each(operations.map((operation) => [...operation]))(
+          it.each(creates)(
             `${placement}, ${nodeLabel}: %s is refused and nothing is stored`,
-            async (_label, operation, draft) => {
-              if (operation === "create") {
-                const slug = `f1-${randomUUID().slice(0, 8)}`;
+            async (_label, draft) => {
+              const slug = `f1-${randomUUID().slice(0, 8)}`;
 
-                const outcome = await s.settle(
-                  s.payload.create(
-                    asA({
-                      collection: "pages",
-                      draft,
-                      data: {
-                        site: siteA.id,
-                        title: "F1",
-                        slug,
-                        ...build(node()),
-                      },
-                    }),
-                  ),
-                );
+              const outcome = await s.settle(
+                s.payload.create(
+                  asA({
+                    collection: "pages",
+                    draft,
+                    data: {
+                      site: siteA.id,
+                      title: "F1",
+                      slug,
+                      ...build(node()),
+                    },
+                  }),
+                ),
+              );
 
-                if (outcome.ok) {
-                  s.created.push(["pages", (outcome.value as Doc).id]);
-                }
-
-                expect(outcome.ok).toBe(false);
-
-                if (!outcome.ok) {
-                  expect(outcome.status).toBe(400);
-                }
-
-                await expect(slugCount(slug)).resolves.toBe(0);
-
-                return;
+              if (outcome.ok) {
+                s.created.push(["pages", readRowId(outcome.value)]);
               }
 
+              assert.isFalse(outcome.ok);
+              expect(outcome.status).toBe(400);
+
+              await expect(slugCount(slug)).resolves.toBe(0);
+            },
+          );
+
+          it.each(updates)(
+            `${placement}, ${nodeLabel}: %s is refused and nothing is stored`,
+            async (_label, draft) => {
               const target = await s.page(A, siteA.id);
               const before = await versionsOf(target.id);
               const rowBefore = await stored(target.id);
@@ -1202,11 +1275,8 @@ describe.skipIf(!ADMIN_URL)(
                 ),
               );
 
-              expect(outcome.ok).toBe(false);
-
-              if (!outcome.ok) {
-                expect(outcome.status).toBe(400);
-              }
+              assert.isFalse(outcome.ok);
+              expect(outcome.status).toBe(400);
 
               await expect(versionsOf(target.id)).resolves.toBe(before);
               await expect(stored(target.id)).resolves.toEqual(rowBefore);
@@ -1232,7 +1302,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         if (response.status === 201) {
-          s.created.push(["pages", (response.json?.doc as Doc).id]);
+          s.created.push(["pages", readRowId(response.json?.doc)]);
         }
 
         expect(response.status).toBe(400);
@@ -1272,7 +1342,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
 
-          s.created.push(["pages", created.id]);
+          s.created.push(["pages", readText(created.id)]);
 
           const updated = await s.payload.update(
             asA({
@@ -1310,11 +1380,8 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
 
-          expect(outcome.ok).toBe(false);
-
-          if (!outcome.ok) {
-            expect(outcome.paths).toContain("site");
-          }
+          assert.isFalse(outcome.ok);
+          expect(outcome.paths).toContain("site");
 
           await expect(versionsOf(target.id)).resolves.toBe(before);
           expect((await row("pages", target.id))?.site_id).toBe(siteA.id);
@@ -1340,14 +1407,16 @@ describe.skipIf(!ADMIN_URL)(
           [target.id],
         );
 
-        expect(latest.rows[0]?.version_site_id).toBe(siteA.id);
+        expect(readOptionalColumn(latest.rows[0], "version_site_id")).toBe(
+          siteA.id,
+        );
       });
 
       it("the service port cannot move a page either", async () => {
         const target = await s.page(A, siteA.id);
 
         const outcome = await s.settle(
-          s.service.serviceUpdate(s.payload as never, {
+          s.service.serviceUpdate(s.payload, {
             collection: "pages",
             id: target.id,
             draft: true,
@@ -1373,11 +1442,8 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(outcome.ok).toBe(false);
-
-        if (!outcome.ok) {
-          expect(outcome.paths).toEqual(["site"]);
-        }
+        assert.isFalse(outcome.ok);
+        expect(outcome.paths).toEqual(["site"]);
 
         expect((await row("pages", target.id))?.site_id).toBe(siteA.id);
       });
@@ -1448,7 +1514,7 @@ describe.skipIf(!ADMIN_URL)(
                 asA({
                   collection: "pages",
                   draft: true,
-                  id: version.rows[0].id,
+                  id: readRowId(version.rows[0]),
                 }),
               ),
             ),
@@ -1469,15 +1535,18 @@ describe.skipIf(!ADMIN_URL)(
         const live = await s.page(A, siteA.id, { title: "Live title" });
 
         const draftVersion = String(
-          (
-            await s.admin.query(
-              "select id from cms._pages_v where parent_id = $1 order by created_at asc limit 1",
-              [live.id],
-            )
-          ).rows[0].id,
+          readColumn(
+            (
+              await s.admin.query(
+                "select id from cms._pages_v where parent_id = $1 order by created_at asc limit 1",
+                [live.id],
+              )
+            ).rows[0],
+            "id",
+          ),
         );
 
-        await s.service.serviceUpdate(s.payload as never, {
+        await s.service.serviceUpdate(s.payload, {
           collection: "pages",
           id: live.id,
           data: { _status: "published" },
@@ -1563,17 +1632,19 @@ describe.skipIf(!ADMIN_URL)(
 
       describe("unpublishAllLocales (confirmation finding 1): a person's write never changes or replaces a published version row", () => {
         const versionRows = async (id: string) =>
-          (
-            await s.admin.query(
-              "select id, version__status, version_title, updated_at, latest from cms._pages_v where parent_id = $1 order by updated_at desc, created_at desc",
-              [id],
-            )
-          ).rows as Record<string, unknown>[];
+          readRows(
+            (
+              await s.admin.query(
+                "select id, version__status, version_title, updated_at, latest from cms._pages_v where parent_id = $1 order by updated_at desc, created_at desc",
+                [id],
+              )
+            ).rows,
+          );
 
         const publishedWithSnapshot = async () => {
           const { live } = await published();
           const versions = await versionRows(live.id);
-          const snapshot = versions[0]!;
+          const snapshot = readRequiredRow(versions[0]);
           expect(snapshot).toMatchObject({
             version__status: "published",
             version_title: "Live title",
@@ -1623,9 +1694,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           await expectUnchanged(state);
-          expect((response.json?.docs as unknown[] | undefined) ?? []).toEqual(
-            [],
-          );
+          expect(response.json?.docs ?? []).toEqual([]);
           expect(response.json?.errors).toHaveLength(1);
         });
 
@@ -1645,11 +1714,8 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           await expectUnchanged(state);
-          expect(outcome.ok).toBe(false);
-
-          if (!outcome.ok) {
-            expect(outcome.paths).toContain("_status");
-          }
+          assert.isFalse(outcome.ok);
+          expect(outcome.paths).toContain("_status");
         });
 
         it("guard: a plain ?draft=true save succeeds and adds a draft version beside the published snapshot", async () => {
@@ -1684,7 +1750,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("F3 (fix round): the service port never hands one organization's row to another", () => {
       it("createSitePresentation refuses a Site id another organization's presentation holds", async () => {
         const outcome = await s.settle(
-          s.service.createSitePresentation(s.payload as never, {
+          s.service.createSitePresentation(s.payload, {
             siteId: siteA.id,
             tenantId: B,
           }),
@@ -1699,7 +1765,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(before?.tenant).toBe(A);
 
         const outcome = await s.settle(
-          s.service.registerMediaRecord(s.payload as never, {
+          s.service.registerMediaRecord(s.payload, {
             id: mediaA.id,
             tenantId: B,
             alt: "Not B's",
@@ -1714,11 +1780,11 @@ describe.skipIf(!ADMIN_URL)(
         const siteId = randomUUID();
 
         const results = await Promise.allSettled([
-          s.service.createSitePresentation(s.payload as never, {
+          s.service.createSitePresentation(s.payload, {
             siteId,
             tenantId: A,
           }),
-          s.service.createSitePresentation(s.payload as never, {
+          s.service.createSitePresentation(s.payload, {
             siteId,
             tenantId: A,
           }),
@@ -1731,18 +1797,21 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         for (const result of results) {
-          if (result.status === "fulfilled") {
-            expect((result.value as Doc).id).toBe(siteId);
-          }
+          expect(readRowId(readColumn(result, "value"))).toBe(siteId);
         }
 
         expect(
-          (
-            await s.admin.query(
-              "select count(*) from cms.site_presentations where id = $1",
-              [siteId],
-            )
-          ).rows[0].count,
+          readText(
+            readColumn(
+              (
+                await s.admin.query(
+                  "select count(*) from cms.site_presentations where id = $1",
+                  [siteId],
+                )
+              ).rows[0],
+              "count",
+            ),
+          ),
         ).toBe("1");
       });
 
@@ -1750,12 +1819,12 @@ describe.skipIf(!ADMIN_URL)(
         const id = randomUUID();
 
         const results = await Promise.allSettled([
-          s.service.registerMediaRecord(s.payload as never, {
+          s.service.registerMediaRecord(s.payload, {
             id,
             tenantId: A,
             alt: "One",
           }),
-          s.service.registerMediaRecord(s.payload as never, {
+          s.service.registerMediaRecord(s.payload, {
             id,
             tenantId: A,
             alt: "One",
@@ -1768,12 +1837,17 @@ describe.skipIf(!ADMIN_URL)(
           "fulfilled",
         ]);
         expect(
-          (
-            await s.admin.query(
-              "select count(*) from cms.media where id = $1",
-              [id],
-            )
-          ).rows[0].count,
+          readText(
+            readColumn(
+              (
+                await s.admin.query(
+                  "select count(*) from cms.media where id = $1",
+                  [id],
+                )
+              ).rows[0],
+              "count",
+            ),
+          ),
         ).toBe("1");
       });
 
@@ -1781,11 +1855,11 @@ describe.skipIf(!ADMIN_URL)(
         const siteId = randomUUID();
 
         const results = await Promise.allSettled([
-          s.service.createSitePresentation(s.payload as never, {
+          s.service.createSitePresentation(s.payload, {
             siteId,
             tenantId: A,
           }),
-          s.service.createSitePresentation(s.payload as never, {
+          s.service.createSitePresentation(s.payload, {
             siteId,
             tenantId: B,
           }),
@@ -1796,38 +1870,41 @@ describe.skipIf(!ADMIN_URL)(
         expect(won).toHaveLength(1);
         const owner = (await row("site_presentations", siteId))?.tenant;
         expect(owner === A || owner === B).toBe(true);
-        expect(
-          ((won[0] as PromiseFulfilledResult<Doc>).value as Doc).tenant,
-        ).toBe(owner);
+        expect(readColumn(won[0], "value", "tenant")).toBe(owner);
       });
     });
     describe("WP6 rest, pull request 2: media records by any spelling of their id, removed only in their organization (rule 13, invariant 4)", () => {
       it("registers an upper-case id and tenant as the one lower-case row, and registers it again as the same row", async () => {
         const id = randomUUID();
 
-        const first = (await s.service.registerMediaRecord(s.payload as never, {
+        const first = await s.service.registerMediaRecord(s.payload, {
           id: id.toUpperCase(),
           tenantId: A.toUpperCase(),
           alt: "Upper",
-        })) as Doc;
+        });
 
         s.created.push(["media", id]);
         expect(first).toMatchObject({ id, tenant: A });
 
-        const again = (await s.service.registerMediaRecord(s.payload as never, {
+        const again = await s.service.registerMediaRecord(s.payload, {
           id,
           tenantId: A,
           alt: "Upper",
-        })) as Doc;
+        });
 
         expect(again.id).toBe(id);
         expect(
-          (
-            await s.admin.query(
-              "select count(*) from cms.media where id = $1",
-              [id],
-            )
-          ).rows[0].count,
+          readText(
+            readColumn(
+              (
+                await s.admin.query(
+                  "select count(*) from cms.media where id = $1",
+                  [id],
+                )
+              ).rows[0],
+              "count",
+            ),
+          ),
         ).toBe("1");
       });
 
@@ -1835,7 +1912,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await row("media", mediaB.id);
 
         const outcome = await s.settle(
-          s.service.deleteMediaRecord(s.payload as never, mediaB.id, A),
+          s.service.deleteMediaRecord(s.payload, mediaB.id, A),
         );
 
         expect(outcome.ok).toBe(false);
@@ -1845,14 +1922,10 @@ describe.skipIf(!ADMIN_URL)(
       it("deleteMediaRecord deletes the organization's own row by a non-RFC id in upper case, and a second call does nothing", async () => {
         const id = "a1b2c3d4-0000-1111-2222-333344445555";
         await s.media(A, id, "Fixture-like");
-        await s.service.deleteMediaRecord(
-          s.payload as never,
-          id.toUpperCase(),
-          A,
-        );
+        await s.service.deleteMediaRecord(s.payload, id.toUpperCase(), A);
         await expect(row("media", id)).resolves.toBeUndefined();
         await expect(
-          s.service.deleteMediaRecord(s.payload as never, id, A),
+          s.service.deleteMediaRecord(s.payload, id, A),
         ).resolves.toBeUndefined();
       });
     });
@@ -1941,12 +2014,14 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        version = (
-          await s.admin.query(
-            "select id from cms._pages_v where parent_id = $1 order by created_at asc limit 1",
-            [page.id],
-          )
-        ).rows[0].id as string;
+        version = readRowId(
+          (
+            await s.admin.query(
+              "select id from cms._pages_v where parent_id = $1 order by created_at asc limit 1",
+              [page.id],
+            )
+          ).rows[0],
+        );
         lockHolder = await s.person(A);
       });
 
@@ -1978,16 +2053,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("the pool minimum: why PAYLOAD_DATABASE_POOL_MAX is at least 2", () => {
       it("a Web Studio save holds its transaction's connection while Payload's document-lock check reads on a second", async () => {
-        type Find = (args: {
-          collection: string;
-          req?: { transactionID?: unknown };
-        }) => Promise<unknown>;
-
-        const db = (
-          s.payload as unknown as {
-            db: { find: Find; sessions: Record<string, unknown> };
-          }
-        ).db;
+        const db = s.payload.db;
 
         const find = db.find.bind(db);
 

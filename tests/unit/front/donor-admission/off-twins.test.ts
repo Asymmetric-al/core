@@ -1,5 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
   D_A,
   D_B,
@@ -30,14 +39,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The switch-off comparison observes getUser counts and an SSR refresh write on both versions of the same request. A cookie-free SDK would skip that refresh.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -74,6 +76,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The off-mode twins must construct zero name clients, even if no RPC follows. Counting only outbound host lookups would miss eager construction.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     state.lookupClients += 1;
@@ -97,11 +100,19 @@ vi.mock("@supabase/supabase-js", () => ({
   },
 }));
 
+function redirectTarget(response: Response) {
+  const location = response.headers.get("location");
+  assert.isNotNull(location);
+
+  return new URL(location);
+}
+
 const CORE = "localhost:25160";
 
 const donorModule = await import("../../../../apps/donor/proxy");
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetOnMode(state);
 });
 
@@ -134,12 +145,8 @@ describe.each([
       );
 
       expect(homeWith.status).toBe(307);
-      expect(new URL(homeWith.headers.get("location")!).pathname).toBe(
-        "/login",
-      );
-      expect(new URL(homeWithout.headers.get("location")!).pathname).toBe(
-        "/login",
-      );
+      expect(redirectTarget(homeWith).pathname).toBe("/login");
+      expect(redirectTarget(homeWithout).pathname).toBe("/login");
       expect(homeWith.headers.get("set-cookie")).toBe(
         homeWithout.headers.get("set-cookie"),
       );
@@ -158,14 +165,14 @@ describe.each([
 
       expect(anonWith.status).toBe(307);
       expect(anonWithout.status).toBe(307);
-      expect(
-        new URL(anonWith.headers.get("location")!).pathname +
-          new URL(anonWith.headers.get("location")!).search,
-      ).toBe("/login?next=%2Fdonor-dashboard");
-      expect(
-        new URL(anonWithout.headers.get("location")!).pathname +
-          new URL(anonWithout.headers.get("location")!).search,
-      ).toBe("/login?next=%2Fdonor-dashboard");
+      const anonWithTarget = redirectTarget(anonWith);
+      expect(anonWithTarget.pathname + anonWithTarget.search).toBe(
+        "/login?next=%2Fdonor-dashboard",
+      );
+      const anonWithoutTarget = redirectTarget(anonWithout);
+      expect(anonWithoutTarget.pathname + anonWithoutTarget.search).toBe(
+        "/login?next=%2Fdonor-dashboard",
+      );
 
       state.userId = USER_E;
       state.rows = [E_A];
@@ -204,12 +211,8 @@ describe.each([
 
       expect(dWith.status).toBe(307);
       expect(dWithout.status).toBe(307);
-      expect(new URL(dWith.headers.get("location")!).pathname).toBe(
-        "/no-access",
-      );
-      expect(new URL(dWithout.headers.get("location")!).pathname).toBe(
-        "/no-access",
-      );
+      expect(redirectTarget(dWith).pathname).toBe("/no-access");
+      expect(redirectTarget(dWithout).pathname).toBe("/no-access");
 
       const apiWith = await donorModule.proxy(
         donorRequest(CORE, "/api/profile", { headers: withHeaders }),

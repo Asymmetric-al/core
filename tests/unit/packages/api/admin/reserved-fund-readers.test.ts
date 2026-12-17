@@ -1,5 +1,14 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import {
   FEE_COVER,
@@ -8,11 +17,18 @@ import {
   createCallerClient,
   givingTables,
 } from "./organization-funds-fixture";
+import { GET as fundDirectory } from "../../../../../packages/api/src/admin/fund-directory";
+import { GET as fundGifts } from "../../../../../packages/api/src/admin/funds/gifts";
+import { GET as organizationFunds } from "../../../../../packages/api/src/admin/funds/index";
+import { GET as fundSummary } from "../../../../../packages/api/src/admin/funds/summary";
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type { AuthContext } from "@asym/auth/context";
+import type * as AuthContextModule from "@asym/auth/context";
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   createRequestSessionClient: vi.fn(),
-  getAdminClient: vi.fn(() => {
+  createAdmin: vi.fn(() => {
     throw new Error("a fund reader used the service key");
   }),
 }));
@@ -22,13 +38,22 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: mocks.getAuthContext,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fund-reader-fixture");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Fund lists must stay on the caller session. Refuse service-client construction before a privileged fund query can start.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: mocks.createAdmin,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
-}));
+afterEach(() => {
+  if (mocks.createAdmin.mock.calls.length > 0) {
+    throw new Error("A fund reader requested the service client");
+  }
+});
 
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
@@ -37,15 +62,6 @@ vi.mock(
     createRequestSessionClient: mocks.createRequestSessionClient,
   }),
 );
-
-import { GET as fundDirectory } from "../../../../../packages/api/src/admin/fund-directory";
-import { GET as fundGifts } from "../../../../../packages/api/src/admin/funds/gifts";
-import { GET as organizationFunds } from "../../../../../packages/api/src/admin/funds/index";
-import { GET as fundSummary } from "../../../../../packages/api/src/admin/funds/summary";
-
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type { AuthContext } from "@asym/auth/context";
-import type * as AuthContextModule from "@asym/auth/context";
 
 const ASSIGNMENT = "00000000-0000-4000-8000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000000b1";
@@ -88,7 +104,10 @@ function get(path: string) {
 
 async function fundIds(response: Response): Promise<string[]> {
   expect(response.status).toBe(200);
-  const body = (await response.json()) as { funds: { id: string }[] };
+
+  const body = z
+    .object({ funds: z.array(z.object({ id: z.string() })) })
+    .parse(await response.json());
 
   return body.funds.map((fund) => fund.id);
 }
@@ -103,9 +122,7 @@ describe("the reserved fee-cover fund is in no fund list or picker (PLAN:940; AL
   });
 
   it("the fixture holds the reserved fund in the caller's organization, shaped as the database requires", () => {
-    const reserved = givingTables().funds!.find(
-      (fund) => fund.id === FEE_COVER,
-    );
+    const reserved = givingTables().funds.find((fund) => fund.id === FEE_COVER);
 
     expect(reserved).toMatchObject({
       tenant_id: TENANT,
@@ -146,9 +163,7 @@ describe("the reserved fee-cover fund is in no fund list or picker (PLAN:940; AL
     );
 
     expect(reserved.status).toBe(404);
-    expect(
-      ((await reserved.json()) as { donationIds?: unknown }).donationIds,
-    ).toBeUndefined();
+    await expect(reserved.json()).resolves.not.toHaveProperty("donationIds");
 
     const general = await fundGifts(
       get(`/api/admin/organization-funds/gifts?fundId=${ORG_GENERAL}`),

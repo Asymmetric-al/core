@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, assert, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 /**
  * The admin proxy as `apps/admin/proxy.ts` configures it carries Web Studio's
@@ -20,14 +21,7 @@ const state = vi.hoisted(() => ({
   rpcCalls: 0,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The REST pass-through and two-organization chooser require different session answers and an exact count of assignment RPCs without a database.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -62,9 +56,13 @@ function staffRow(id: string, tenantId: string) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.userId = null;
   state.rows = [];
   state.rpcCalls = 0;
+
+  return restorePublicEnv;
 });
 
 describe("the admin proxy, as proxy.ts configures it", () => {
@@ -95,8 +93,8 @@ describe("the admin proxy, as proxy.ts configures it", () => {
       new NextRequest(new URL("/web-studio/collections/pages", ORIGIN)),
     );
 
-    expect(new URL(response.headers.get("location")!).pathname).toBe(
-      "/web-studio/organization",
-    );
+    const location = response.headers.get("location");
+    assert.isNotNull(location);
+    expect(new URL(location).pathname).toBe("/web-studio/organization");
   });
 });

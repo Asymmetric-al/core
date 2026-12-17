@@ -10,9 +10,10 @@ async function read(relativePath: string) {
 }
 
 function extractHandleNewUser(sql: string) {
-  const match = sql.match(
-    /CREATE OR REPLACE FUNCTION public\.handle_new_user\(\)[\s\S]*?\$function\$;/,
-  );
+  const match =
+    /CREATE OR REPLACE FUNCTION public\.handle_new_user\(\)[\s\S]*?\$function\$;/.exec(
+      sql,
+    );
 
   return match?.[0] ?? "";
 }

@@ -1,6 +1,8 @@
-import AxeBuilder from "@axe-core/playwright";
+import assert from "node:assert/strict";
 
-import { test, expect } from "./test";
+import { AxeBuilder } from "@axe-core/playwright";
+
+import { test, expect, requireBoundingBox } from "./test";
 
 import type { Locator, Page } from "@playwright/test";
 
@@ -15,15 +17,11 @@ async function expectSourceHeightResized(
   initialHeight: number,
   mobile: boolean,
 ) {
-  if (mobile) {
-    await expect
-      .poll(async () => (await source.boundingBox())!.height)
-      .toBeLessThan(initialHeight - 30);
-  } else {
-    await expect
-      .poll(async () => (await source.boundingBox())!.height)
-      .toBeGreaterThan(initialHeight + 30);
-  }
+  const height = async () => (await requireBoundingBox(source)).height;
+
+  await (mobile
+    ? expect.poll(height).toBeLessThan(initialHeight - 30)
+    : expect.poll(height).toBeGreaterThan(initialHeight + 30));
 }
 
 test.use({
@@ -67,7 +65,7 @@ test("native PDF source supports long edits, mobile text and bounded vertical re
   );
 
   const style = await source.evaluate((element) => ({
-    font: parseFloat(getComputedStyle(element).fontSize),
+    font: Number.parseFloat(getComputedStyle(element).fontSize),
     resize: getComputedStyle(element).resize,
     scrolls: element.scrollHeight > element.clientHeight,
   }));
@@ -80,36 +78,37 @@ test("native PDF source supports long edits, mobile text and bounded vertical re
   const sourceBefore = await source.boundingBox();
   expect(sourceBefore).toBeTruthy();
   expect(previewBefore).toBeTruthy();
+  assert.ok(previewBefore && sourceBefore);
   // Exercise the native handle without moving into the deliberately script-disabled
   // preview frame below the mobile editor. Shrink within that pane; desktop grows.
   await page.mouse.move(
-    sourceBefore!.x + sourceBefore!.width - 4,
-    sourceBefore!.y + sourceBefore!.height - 4,
+    sourceBefore.x + sourceBefore.width - 4,
+    sourceBefore.y + sourceBefore.height - 4,
   );
   await page.mouse.down();
   const mobile = (page.viewportSize()?.width ?? 0) < 1024;
   await page.mouse.move(
-    sourceBefore!.x + sourceBefore!.width - 4,
-    sourceBefore!.y + sourceBefore!.height + (mobile ? -48 : 72),
+    sourceBefore.x + sourceBefore.width - 4,
+    sourceBefore.y + sourceBefore.height + (mobile ? -48 : 72),
     { steps: 8 },
   );
   await page.mouse.up();
 
-  await expectSourceHeightResized(source, sourceBefore!.height, mobile);
+  await expectSourceHeightResized(source, sourceBefore.height, mobile);
 
-  const previewAfter = (await preview.boundingBox())!;
+  const previewAfter = await requireBoundingBox(preview);
   expect(
-    Math.abs(previewAfter.height - previewBefore!.height),
+    Math.abs(previewAfter.height - previewBefore.height),
   ).toBeLessThanOrEqual(1);
-  expect(Math.abs(previewAfter.y - previewBefore!.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(previewAfter.y - previewBefore.y)).toBeLessThanOrEqual(1);
   await expect(source).toHaveValue(longJson);
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(page.getByRole("status", { name: "Preview count" })).toHaveText(
     "1",
   );
-  const bounds = await editor.boundingBox();
+  const bounds = await requireBoundingBox(editor);
   expect(previewAfter.y + previewAfter.height).toBeLessThanOrEqual(
-    bounds!.y + bounds!.height + 1,
+    bounds.y + bounds.height + 1,
   );
   expect(
     (

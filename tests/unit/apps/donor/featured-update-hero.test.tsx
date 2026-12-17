@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import { FeaturedUpdateHero } from "../../../../apps/donor/features/donor/components/featured-update-hero";
 
@@ -30,7 +30,7 @@ const post: DonorFeedPost = {
   post_author_public_name: "Jordan Hale",
 };
 
-it("features the newest real update instead of fixed field-report copy", () => {
+test("features the newest real update instead of fixed field-report copy", () => {
   render(<FeaturedUpdateHero post={post} isLoading={false} />);
 
   expect(
@@ -49,14 +49,14 @@ it("features the newest real update instead of fixed field-report copy", () => {
   ).toBe("/donor-dashboard/feed#update-post-1");
 });
 
-it("says plainly when there is no update to feature", () => {
+test("says plainly when there is no update to feature", () => {
   render(<FeaturedUpdateHero post={null} isLoading={false} />);
 
   expect(screen.getByText("No ministry updates yet")).toBeTruthy();
   expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
 });
 
-it("shows a loading placeholder while the feed loads", () => {
+test("shows a loading placeholder while the feed loads", () => {
   render(<FeaturedUpdateHero post={null} isLoading />);
 
   expect(
@@ -65,7 +65,7 @@ it("shows a loading placeholder while the feed loads", () => {
   expect(screen.queryByText("No ministry updates yet")).toBeNull();
 });
 
-it("reports a failed feed load instead of claiming there are no updates", () => {
+test("reports a failed feed load instead of claiming there are no updates", () => {
   render(
     <FeaturedUpdateHero
       post={null}
@@ -78,7 +78,7 @@ it("reports a failed feed load instead of claiming there are no updates", () => 
   expect(screen.queryByText("No ministry updates yet")).toBeNull();
 });
 
-it("sizes an image-less story to its content instead of a dark media frame", () => {
+test("sizes an image-less story to its content instead of a dark media frame", () => {
   const view = render(<FeaturedUpdateHero post={post} isLoading={false} />);
 
   expect(view.container.querySelector("article")).toBeNull();
@@ -87,7 +87,7 @@ it("sizes an image-less story to its content instead of a dark media frame", () 
   ).toBeTruthy();
 });
 
-it("previews an update written in the composer as words, not JSON", () => {
+test("previews an update written in the composer as words, not JSON", () => {
   const content = JSON.stringify({
     type: "doc",
     content: [

@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import { pgError, ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -54,10 +55,10 @@ const CLOSED = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4b NA-06: the migration, its check and the Down its header holds",
   () => {
-    let db: pg.Client;
+    let db: Client;
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
     });
 
@@ -82,7 +83,8 @@ describe.skipIf(!ADMIN_URL)(
       });
 
     const committed = async () =>
-      (await db.query<{ committed: boolean }>(CHECK)).rows[0]!.committed;
+      readRequiredRow((await db.query<{ committed: boolean }>(CHECK)).rows[0])
+        .committed;
 
     const anonReads = async () =>
       (
@@ -111,11 +113,13 @@ describe.skipIf(!ADMIN_URL)(
       ).rows.map((row) => row.policy);
 
     const currencyRows = async () =>
-      (
-        await db.query<{ n: number }>(
-          "select count(*)::int as n from public.field_policies where record_type = 'currency_metadata' and tenant_id is null",
-        )
-      ).rows[0]!.n;
+      readRequiredRow(
+        (
+          await db.query<{ n: number }>(
+            "select count(*)::int as n from public.field_policies where record_type = 'currency_metadata' and tenant_id is null",
+          )
+        ).rows[0],
+      ).n;
 
     const signedInOnLocations = async () =>
       (
@@ -143,7 +147,7 @@ describe.skipIf(!ADMIN_URL)(
                      order by 1
                   ) as policies`,
         )
-      ).rows[0]!;
+      ).rows[0];
 
     it('the check answers false on the migrated database only because Wave 3 reopens locations to staff, and true once Wave 3\'s locations Down runs (D-18, AL-2677 WP4b Wave 3: Override H1.1 grants SELECT on locations to authenticated under "locations staff tenant select", so every other case here first runs that Down inside its rolled-back transaction)', async () => {
       await rolledBackAtHead(async () => {
@@ -183,12 +187,16 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(DOWN);
         await db.query(DOWN);
         await expect(committed()).resolves.toBe(false);
+        const anyCount: unknown = expect.any(Number);
         await expect(anonReads()).resolves.toEqual([
           { relation: "currency_metadata", columns: 6 },
-          ...CLOSED.filter((table) => table !== "posts").map((relation) => ({
-            relation,
-            columns: expect.any(Number),
-          })),
+          ...Array.from(
+            CLOSED.filter((table) => table !== "posts"),
+            (relation) => ({
+              relation,
+              columns: anyCount,
+            }),
+          ),
           { relation: "posts", columns: 18 },
         ]);
         await expect(anonPolicies()).resolves.toEqual([
@@ -228,10 +236,7 @@ describe.skipIf(!ADMIN_URL)(
           `create policy "probe" on public.locations for select to authenticated using (false)`,
         );
 
-        const error = await db.query(BODY).then(
-          () => null,
-          (error_: { code?: string; message?: string }) => error_,
-        );
+        const error = await bodyRefusal();
 
         expect(error?.code).toBe("23514");
         expect(error?.message).toMatch(
@@ -257,10 +262,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.field_policies set editable = true where record_type = 'currency_metadata' and field_key = 'code' and surface = 'public' and tenant_id is null",
         );
 
-        const error = await db.query(BODY).then(
-          () => null,
-          (error_: { code?: string; message?: string }) => error_,
-        );
+        const error = await bodyRefusal();
 
         expect(error?.code).toBe("23514");
         expect(error?.message).toMatch(
@@ -275,10 +277,7 @@ describe.skipIf(!ADMIN_URL)(
           `create policy "probe" on public.locations for select to anon using (false)`,
         );
 
-        const error = await db.query(BODY).then(
-          () => null,
-          (error_: { code?: string; message?: string }) => error_,
-        );
+        const error = await bodyRefusal();
 
         expect(error?.code).toBe("23514");
         expect(error?.message).toMatch(
@@ -288,10 +287,10 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const bodyRefusal = async () =>
-      await db.query(BODY).then(
-        () => null,
-        (error: { code?: string; message?: string }) => error,
-      );
+      await db
+        .query(BODY)
+        .then(() => null)
+        .catch((error: unknown) => pgError(error));
 
     it.each([
       ["TRUNCATE", "posts"],

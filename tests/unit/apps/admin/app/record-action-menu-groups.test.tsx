@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { toast } from "sonner";
 import {
   dataTableFeatures,
   flexRender,
@@ -13,14 +14,8 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
-
-vi.mock("sonner", () => ({ toast: toastMock }));
-
 import { getContributionColumns } from "../../../../../apps/admin/app/(app)/contributions/columns";
 import { getCrmColumns } from "../../../../../apps/admin/app/(app)/crm/columns";
-
 import type { ContributionGridRow } from "@asym/api/admin/contributions/types";
 import type { CrmGridRow } from "@asym/database/types";
 import type { ColumnDef } from "@asym/ui/components/shadcn/data-table/tanstack";
@@ -154,7 +149,7 @@ describe("record action menu groups", () => {
     "keeps CRM details in the labelled Actions group when email is %s",
     async (email) => {
       const record = { ...crmRecord, email };
-      const onViewRecord = vi.fn();
+      const onViewRecord = vi.fn<() => void>();
       render(
         <ActionCell
           columns={getCrmColumns({ onViewRecord, tagOptions: [] })}
@@ -185,11 +180,15 @@ describe("record action menu groups", () => {
     render(
       <>
         <ActionCell
-          columns={getContributionColumns({ onViewContribution: vi.fn() })}
+          columns={getContributionColumns({
+            onViewContribution: vi.fn<() => void>(),
+          })}
           record={contribution}
         />
         <ActionCell
-          columns={getContributionColumns({ onViewContribution: vi.fn() })}
+          columns={getContributionColumns({
+            onViewContribution: vi.fn<() => void>(),
+          })}
           record={{
             ...contribution,
             id: "contribution-2",
@@ -214,7 +213,7 @@ describe("record action menu groups", () => {
   });
 
   it("includes both contribution actions in the labelled group", async () => {
-    const onViewContribution = vi.fn();
+    const onViewContribution = vi.fn<() => void>();
     render(
       <ActionCell
         columns={getContributionColumns({ onViewContribution })}
@@ -240,6 +239,8 @@ describe("record action menu groups", () => {
   });
 
   it("copies the canonical contribution link", async () => {
+    const toastStart = toast.getHistory().length;
+    const notificationId: unknown = expect.any(Number);
     const writeText = vi.fn().mockResolvedValue(undefined);
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", {
@@ -250,7 +251,9 @@ describe("record action menu groups", () => {
     try {
       render(
         <ActionCell
-          columns={getContributionColumns({ onViewContribution: vi.fn() })}
+          columns={getContributionColumns({
+            onViewContribution: vi.fn<() => void>(),
+          })}
           record={contribution}
         />,
       );
@@ -266,9 +269,12 @@ describe("record action menu groups", () => {
         `${window.location.origin}/contributions/${contribution.id}`,
       );
       await vi.waitFor(() =>
-        expect(toastMock.success).toHaveBeenCalledWith(
-          "Contribution link copied",
-        ),
+        expect(toast.getHistory().slice(toastStart)).toContainEqual({
+          type: "success",
+          title: "Contribution link copied",
+          dismissible: true,
+          id: notificationId,
+        }),
       );
     } finally {
       if (clipboard) {
@@ -282,7 +288,9 @@ describe("record action menu groups", () => {
   it("offers no ID copy for a gift without its own processor ID", async () => {
     render(
       <ActionCell
-        columns={getContributionColumns({ onViewContribution: vi.fn() })}
+        columns={getContributionColumns({
+          onViewContribution: vi.fn<() => void>(),
+        })}
         record={{ ...contribution, transactionId: null }}
       />,
     );
@@ -302,6 +310,8 @@ describe("record action menu groups", () => {
   });
 
   it("says when the transaction ID could not be copied, instead of doing nothing", async () => {
+    const toastStart = toast.getHistory().length;
+    const notificationId: unknown = expect.any(Number);
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -311,7 +321,9 @@ describe("record action menu groups", () => {
     try {
       render(
         <ActionCell
-          columns={getContributionColumns({ onViewContribution: vi.fn() })}
+          columns={getContributionColumns({
+            onViewContribution: vi.fn<() => void>(),
+          })}
           record={contribution}
         />,
       );
@@ -323,9 +335,12 @@ describe("record action menu groups", () => {
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "Copy transaction ID" }),
       );
-      expect(toastMock.error).toHaveBeenCalledWith(
-        "Could not copy to clipboard",
-      );
+      expect(toast.getHistory().slice(toastStart)).toContainEqual({
+        type: "error",
+        title: "Could not copy to clipboard",
+        dismissible: true,
+        id: notificationId,
+      });
     } finally {
       if (clipboard) {
         Object.defineProperty(navigator, "clipboard", clipboard);

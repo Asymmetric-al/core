@@ -1,11 +1,26 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ ensure: vi.fn(), direct: vi.fn() }));
+type PresentationStep =
+  typeof import("../../../apps/admin/src/cms/site-presentation-step.ts");
+
+type ServicePort =
+  typeof import("../../../apps/admin/src/cms/ports/service-port.ts");
+
+const h = vi.hoisted(() => ({
+  ensure:
+    vi.fn<
+      (
+        payload: { marker?: string },
+        args: Parameters<PresentationStep["ensureSitePresentation"]>[1],
+      ) => Promise<{ id: string }>
+    >(),
+  direct: vi.fn<ServicePort["createSitePresentation"]>(),
+}));
 
 vi.mock(
   "../../../apps/admin/src/cms/site-presentation-step.ts",
   async (original) => ({
-    ...(await original<Record<string, unknown>>()),
+    ...(await original<PresentationStep>()),
     ensureSitePresentation: h.ensure,
   }),
 );
@@ -13,7 +28,7 @@ vi.mock(
 vi.mock(
   "../../../apps/admin/src/cms/ports/service-port.ts",
   async (original) => ({
-    ...(await original<Record<string, unknown>>()),
+    ...(await original<ServicePort>()),
     createSitePresentation: h.direct,
   }),
 );
@@ -45,7 +60,9 @@ describe("AL-2679 WP6 rest: the local and CI fixtures present the seed's Sites",
     expect(h.ensure).toHaveBeenCalledTimes(2);
 
     for (const [index, site] of sites.entries()) {
-      const [given, args] = h.ensure.mock.calls[index]!;
+      const mockCall = h.ensure.mock.calls[index];
+      assert.isDefined(mockCall);
+      const [given, args] = mockCall;
       expect(given).toBe(payload);
       expect(args.siteId).toBe(site.id);
       expect(args.actingTenantId).toBeUndefined();
@@ -76,7 +93,9 @@ describe("AL-2679 WP6 rest: the local and CI fixtures present the seed's Sites",
         mediaId: NOT_A_SITE,
       },
     ]);
-    const [, args] = h.ensure.mock.calls[0]!;
+    const firstCall = h.ensure.mock.calls[0];
+    assert.isDefined(firstCall);
+    const [, args] = firstCall;
     await expect(args.readSite(SITE_1)).resolves.toEqual({
       id: SITE_1,
       tenantId: TENANT_A,

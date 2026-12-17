@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,12 +7,6 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
-
-const ownApi = vi.hoisted(() => ({ ownApiFetch: vi.fn() }));
-
-vi.mock("@asym/database/own-api", () => ownApi);
-
-afterEach(cleanup);
 
 const author = {
   id: null,
@@ -37,9 +31,25 @@ const UNDATED = {
 };
 
 beforeEach(() => {
-  ownApi.ownApiFetch.mockImplementation(async () =>
-    Response.json({ comments: [DATED, UNDATED] }),
-  );
+  const request: typeof fetch = async (path, init) => {
+    if (
+      (path !== "/api/posts/post-1/comments" &&
+        path !== "/api/posts/update-1/comments") ||
+      (init?.method ?? "GET") !== "GET" ||
+      init?.cache !== "no-store"
+    ) {
+      throw new Error("Unexpected comments request");
+    }
+
+    return Response.json({ comments: [DATED, UNDATED] });
+  };
+
+  vi.stubGlobal("fetch", request);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
 });
 
 function rowText(content: string): string {
@@ -50,16 +60,6 @@ function rowText(content: string): string {
   }
 
   return row.textContent ?? "";
-}
-
-function expectUndatedShowsNoTime() {
-  expect(rowText(DATED.content), "a dated comment shows its age").toMatch(
-    /ago/,
-  );
-  expect(
-    rowText(UNDATED.content),
-    "a comment with no creation time shows no time, not an age counted from 1970",
-  ).not.toMatch(/ago|1970/);
 }
 
 describe("a comment with no creation time (post_comments.created_at is nullable; AL-2671)", () => {
@@ -88,13 +88,19 @@ describe("a comment with no creation time (post_comments.created_at is nullable;
           updateId="update-1"
           transport={httpEngagementTransport}
           open
-          onOpenChange={vi.fn()}
+          onOpenChange={vi.fn<() => void>()}
           canComment={false}
         />
       </QueryClientProvider>,
     );
     await screen.findByText(UNDATED.content);
-    expectUndatedShowsNoTime();
+    expect(rowText(DATED.content), "a dated comment shows its age").toMatch(
+      /ago/,
+    );
+    expect(
+      rowText(UNDATED.content),
+      "a comment with no creation time shows no time, not an age counted from 1970",
+    ).not.toMatch(/ago|1970/);
   });
 
   it("the missionary workspace's comments dialog shows it with no time", async () => {
@@ -107,10 +113,20 @@ describe("a comment with no creation time (post_comments.created_at is nullable;
           new QueryClient({ defaultOptions: { queries: { retry: false } } })
         }
       >
-        <CommentsDialog postId="post-1" open onOpenChange={vi.fn()} />
+        <CommentsDialog
+          postId="post-1"
+          open
+          onOpenChange={vi.fn<() => void>()}
+        />
       </QueryClientProvider>,
     );
     await screen.findByText(UNDATED.content);
-    expectUndatedShowsNoTime();
+    expect(rowText(DATED.content), "a dated comment shows its age").toMatch(
+      /ago/,
+    );
+    expect(
+      rowText(UNDATED.content),
+      "a comment with no creation time shows no time, not an age counted from 1970",
+    ).not.toMatch(/ago|1970/);
   });
 });

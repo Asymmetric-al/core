@@ -22,6 +22,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { z } from "zod";
+
 export const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 export const SPEC_BASE_SHA = "02bd6e661ad8a94ccaf97111942658982cb6fe78";
@@ -66,33 +68,37 @@ export const read = (relativePath: string) => {
   return readFileSync(absolute, "utf-8");
 };
 
-export type Blocker = { number: number; title: string; url: string };
+export const queryResult = z.discriminatedUnion("ok", [
+  z.looseObject({
+    ok: z.literal(true),
+    blockers: z.array(
+      z.looseObject({ number: z.number(), title: z.string(), url: z.string() }),
+    ),
+  }),
+  z.looseObject({ ok: z.literal(false), reason: z.string() }),
+]);
 
-export type QueryResult =
-  | { ok: true; blockers: Blocker[] }
-  | { ok: false; reason: string };
-
-type Opts = { run: unknown; log?: (line: string) => void; stage?: string };
-
-export interface ReleaseBlockersModule {
-  RELEASE_BLOCKER_LABEL: unknown;
-  RELEASE_REPO: unknown;
-  queryReleaseBlockers: (opts: Opts) => unknown;
-  evaluateReleaseBlockers: (r: unknown) => {
-    allowed: boolean;
-    message: string;
-  };
-  assertNoReleaseBlockers: (opts: Opts) => unknown;
-}
-
-export async function loadModule(): Promise<ReleaseBlockersModule> {
+export async function loadModule() {
   const absolute = path.join(REPO_ROOT, MODULE_PATH);
 
   if (!existsSync(absolute)) {
     throw new Error(`missing module: ${MODULE_PATH}`);
   }
 
-  return (await import(pathToFileURL(absolute).href)) as ReleaseBlockersModule;
+  const module: unknown = await import(pathToFileURL(absolute).href);
+
+  return z
+    .looseObject({
+      RELEASE_BLOCKER_LABEL: z.string(),
+      RELEASE_REPO: z.string(),
+      queryReleaseBlockers: z.function({ input: [z.unknown()] }),
+      evaluateReleaseBlockers: z.function({
+        input: [z.unknown()],
+        output: z.looseObject({ allowed: z.boolean(), message: z.string() }),
+      }),
+      assertNoReleaseBlockers: z.function({ input: [z.unknown()] }),
+    })
+    .parse(module);
 }
 
 /** One `gh` issues-list item exactly as `--jq '{…, pull_request}'` prints it. */
@@ -122,7 +128,7 @@ export const fail = (stderr: string, stdout = ""): Reply => ({
   stderr,
 });
 
-const spawnError = (code: string, signal: NodeJS.Signals | null): Reply => ({
+const spawnError = (code: string, signal: NodeJS.Signals | null) => ({
   status: null,
   signal,
   stdout: "",
@@ -151,12 +157,19 @@ export function fakeRun(replies: Reply[]) {
   const run = (...callArgs: unknown[]) => {
     const [first, second] = callArgs;
 
-    const args =
-      typeof first === "string" && Array.isArray(second)
-        ? [first, ...(second as string[])]
-        : Array.isArray(first)
-          ? (first as string[])
-          : [String(first)];
+    const command = z.string().safeParse(first);
+
+    function argumentsForCall() {
+      if (command.success && Array.isArray(second)) {
+        return [command.data, ...z.array(z.string()).parse(second)];
+      }
+
+      return Array.isArray(first)
+        ? z.array(z.string()).parse(first)
+        : [String(first)];
+    }
+
+    const args = argumentsForCall();
 
     calls.push(args[0] === "gh" ? [...args] : ["gh", ...args]);
 
@@ -251,7 +264,7 @@ export function makeSandbox(scenario: GhScenario | false) {
   writeFileSync(path.join(bin, "bun"), FAKE_BUN);
   chmodSync(path.join(bin, "bun"), 0o755);
 
-  if (scenario) {
+  if (scenario !== false) {
     writeFileSync(path.join(bin, "gh"), FAKE_GH);
     chmodSync(path.join(bin, "gh"), 0o755);
     writeFileSync(path.join(root, "scenario.json"), JSON.stringify(scenario));
@@ -298,7 +311,7 @@ export function makeSandbox(scenario: GhScenario | false) {
       ? readFileSync(file, "utf-8")
           .split("\n")
           .filter(Boolean)
-          .map((l) => JSON.parse(l) as string[])
+          .map((l) => z.array(z.string()).parse(JSON.parse(l)))
       : [];
 
   return {

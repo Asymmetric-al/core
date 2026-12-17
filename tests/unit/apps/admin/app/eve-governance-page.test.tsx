@@ -1,10 +1,13 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { EveAuditEventRecord } from "@asym/api/eve/audit/types";
-import { createClearedEveKillSwitchState } from "@asym/api/eve/governance/types";
+import {
+  createClearedEveKillSwitchState,
+  EVE_KILL_SWITCH_KEYS,
+} from "@asym/api/eve/governance/types";
 import type {
   EveGovernanceAdminView,
   EveKillSwitchKey,
@@ -44,7 +47,7 @@ describe("Eve governance admin view", () => {
   it.each([true, false])(
     "keeps every governance anchor while loading=%s and offers retry on failure",
     (isLoading) => {
-      const onRetry = vi.fn();
+      const onRetry = vi.fn<() => void>();
 
       const view = render(
         <EveGovernanceView
@@ -60,7 +63,7 @@ describe("Eve governance admin view", () => {
         "eve-failures",
         "eve-audit",
       ]) {
-        expect(document.getElementById(section)).not.toBeNull();
+        expect(document.querySelector(`#${section}`)).not.toBeNull();
       }
 
       expect(
@@ -70,8 +73,9 @@ describe("Eve governance admin view", () => {
 
       if (!isLoading) {
         fireEvent.click(view.getByRole("button", { name: "Try again" }));
-        expect(onRetry).toHaveBeenCalledOnce();
       }
+
+      expect(onRetry).toHaveBeenCalledTimes(isLoading ? 0 : 1);
     },
   );
 
@@ -250,7 +254,7 @@ describe("Eve governance admin view", () => {
   });
 
   it("shows every required kill switch and requires confirmation", () => {
-    const onSetKillSwitch = vi.fn();
+    const onSetKillSwitch = vi.fn<() => void>();
 
     const view = render(
       <EveGovernanceView
@@ -386,9 +390,11 @@ describe("Eve governance admin view", () => {
     const failuresCard = view.container.querySelector("#eve-failures");
     expect(failuresCard).toBeTruthy();
 
-    const summaries = Array.from(
-      failuresCard!.querySelectorAll("li p.text-sm.font-medium"),
-    ).map((node) => node.textContent);
+    assert.isNotNull(failuresCard);
+
+    const summaries = [
+      ...failuresCard.querySelectorAll("li p.text-sm.font-medium"),
+    ].map((node) => node.textContent);
 
     expect(summaries).toHaveLength(10);
     expect(summaries[0]).toBe("audit.failure.latest");
@@ -424,7 +430,7 @@ describe("Eve governance admin view", () => {
 
   it("gives status pills tones that match what they mean", () => {
     const killSwitchState = createClearedEveKillSwitchState();
-    const firstSwitch = Object.keys(killSwitchState)[0] as EveKillSwitchKey;
+    const firstSwitch = EVE_KILL_SWITCH_KEYS[0];
 
     const view = render(
       <EveGovernanceView

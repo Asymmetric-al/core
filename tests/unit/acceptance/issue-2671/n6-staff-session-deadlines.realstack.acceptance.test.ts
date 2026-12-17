@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import {
@@ -8,7 +8,7 @@ import {
 
 const CHECKS = "tests/integration/supabase/staff-session-deadlines.sql";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migrate job's database",
   () => {
     expect(ADMIN_URL).not.toBe("");

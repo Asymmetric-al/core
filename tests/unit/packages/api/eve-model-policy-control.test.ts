@@ -1,20 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import type { EveRpcReply } from "./eve-rpc-client";
 
 import { createDefaultEveModelPolicy } from "../../../../packages/api/src/eve/model-policy/schema";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-
-const assertPermissionMock = vi.fn();
-const loadPolicyMock = vi.fn();
-
-vi.mock("../../../../packages/api/src/eve/model-policy/permissions", () => ({
-  assertEveModelPolicyPermission: assertPermissionMock,
-}));
-
-vi.mock("../../../../packages/api/src/eve/model-policy/store", () => ({
-  loadEveModelPolicyById: loadPolicyMock,
-}));
 
 const auth = {
   userId: "user_1",
@@ -24,25 +18,117 @@ const auth = {
   memberships: [],
   profileId: "00000000-0000-4000-8000-000000000002",
   isAuthenticated: true,
-} as AuthenticatedContext;
+} satisfies AuthenticatedContext;
+
+const auditId: unknown = expect.any(String);
 
 const operatorIdentity = {
   p_actor_id: auth.userId,
   p_actor_profile_id: auth.profileId,
   p_actor_role: "super_admin",
   p_tenant_id: null,
-  p_audit_id: expect.any(String),
+  p_audit_id: auditId,
 };
 
+const requests = vi.fn<typeof fetch>();
+const denials: unknown[] = [];
+
+function policyClient(
+  rpcName: string,
+  reply: EveRpcReply,
+  options: { grant?: boolean; hash?: string } = {},
+) {
+  let sent = false;
+  requests.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+
+    if (new URL(request.url).origin !== FAKE_SUPABASE_URL) {
+      throw new Error("Unexpected database destination");
+    }
+
+    const { pathname, searchParams } = new URL(request.url);
+
+    if (
+      request.method === "GET" &&
+      pathname === "/rest/v1/eve_ai_settings_grants" &&
+      searchParams.get("tenant_id") === `eq.${auth.tenantId}` &&
+      searchParams.get("profile_id") === `eq.${auth.profileId}` &&
+      searchParams.get("permission") === "eq.ai.settings.manage" &&
+      searchParams.get("is_active") === "eq.true"
+    ) {
+      return Response.json(options.grant ? [{ id: "grant" }] : []);
+    }
+
+    if (
+      request.method === "GET" &&
+      pathname === "/rest/v1/eve_model_policies" &&
+      searchParams.get("id") === "eq.00000000-0000-4000-8000-000000000004" &&
+      options.hash
+    ) {
+      return Response.json([
+        {
+          id: "00000000-0000-4000-8000-000000000004",
+          version: 1,
+          status: "draft",
+          previous_policy_id: null,
+          eval_status: "not_evaluated",
+          eval_summary: null,
+          evaluated_at: null,
+          activated_at: null,
+          created_by_profile_id: auth.profileId,
+          created_at: "2026-07-19T00:00:00.000Z",
+          policy: createDefaultEveModelPolicy(),
+          policy_hash: options.hash,
+        },
+      ]);
+    }
+
+    if (request.method === "POST" && pathname === "/rest/v1/eve_audit_events") {
+      denials.push(await request.json());
+
+      return new Response(null, { status: 201 });
+    }
+
+    if (
+      !sent &&
+      request.method === "POST" &&
+      pathname === `/rest/v1/rpc/${rpcName}`
+    ) {
+      sent = true;
+
+      return Response.json(reply.error ?? reply.data, {
+        status: reply.error === null ? 200 : 400,
+      });
+    }
+
+    throw new Error(`Unexpected policy operation ${pathname}`);
+  });
+  const client = createFakeSupabaseClient(requests);
+
+  return { client, rpc: vi.spyOn(client, "rpc") };
+}
+
 describe("Eve model-policy control", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    assertPermissionMock.mockResolvedValue(undefined);
+  afterEach(() => {
+    denials.length = 0;
+
+    for (const result of requests.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected policy operation", { cause: result.value });
+      }
+    }
   });
 
   it("creates an immutable hashed draft through the atomic RPC", async () => {
     const policyId = "00000000-0000-4000-8000-000000000004";
-    const rpc = vi.fn().mockResolvedValue({ data: policyId, error: null });
+
+    const { client: supabaseAdmin, rpc } = policyClient(
+      "create_eve_model_policy_draft",
+      {
+        data: policyId,
+        error: null,
+      },
+    );
 
     const { createEveModelPolicyDraft } =
       await import("../../../../packages/api/src/eve/model-policy/control");
@@ -52,18 +138,34 @@ describe("Eve model-policy control", () => {
         auth,
         platformOperator: true,
         policy: createDefaultEveModelPolicy(),
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin,
       }),
     ).resolves.toBe(policyId);
 
-    expect(assertPermissionMock).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "draft", platformOperator: true }),
-    );
-    expect(rpc).toHaveBeenCalledWith(
+    await expect(
+      createEveModelPolicyDraft({
+        auth,
+        platformOperator: false,
+        policy: createDefaultEveModelPolicy(),
+        supabaseAdmin,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(denials).toEqual([
+      expect.objectContaining({
+        action: "model_policy.permission_denied",
+        tenant_id: auth.tenantId,
+        evidence_summary: JSON.stringify({
+          attemptedAction: "draft",
+          requiredPermission: "ai.settings.manage",
+        }),
+      }),
+    ]);
+    const policyHash: unknown = expect.stringMatching(/^[a-f0-9]{64}$/);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
       "create_eve_model_policy_draft",
       expect.objectContaining({
         ...operatorIdentity,
-        p_policy_hash: expect.stringMatching(/^[a-f0-9]{64}$/),
+        p_policy_hash: policyHash,
       }),
     );
   });
@@ -75,14 +177,12 @@ describe("Eve model-policy control", () => {
       await import("../../../../packages/api/src/eve/model-policy/evaluator");
 
     const policyHash = await hashEveModelPolicy(policy);
-    loadPolicyMock.mockResolvedValue({
-      id: "00000000-0000-4000-8000-000000000004",
-      status: "draft",
-      evalStatus: "not_evaluated",
-      policy,
-      policyHash,
-    });
-    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+
+    const { client: supabaseAdmin, rpc } = policyClient(
+      "evaluate_eve_model_policy_draft",
+      { data: true, error: null },
+      { hash: policyHash },
+    );
 
     const { evaluateEveModelPolicyDraft } =
       await import("../../../../packages/api/src/eve/model-policy/control");
@@ -92,17 +192,18 @@ describe("Eve model-policy control", () => {
         auth,
         platformOperator: true,
         policyId: "00000000-0000-4000-8000-000000000004",
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin,
       }),
     ).resolves.toBeUndefined();
 
+    const evaluation: unknown = expect.objectContaining({ status: "passed" });
     expect(rpc).toHaveBeenCalledWith(
       "evaluate_eve_model_policy_draft",
       expect.objectContaining({
         p_policy_hash: policyHash,
         ...operatorIdentity,
         p_eval_status: "passed",
-        p_eval_summary: expect.objectContaining({ status: "passed" }),
+        p_eval_summary: evaluation,
       }),
     );
   });
@@ -116,7 +217,7 @@ describe("Eve model-policy control", () => {
     async (action, rpcName) => {
       const policyId = "00000000-0000-4000-8000-000000000004";
 
-      const rpc = vi.fn().mockResolvedValue({
+      const { client: supabaseAdmin, rpc } = policyClient(rpcName, {
         data: action === "override_budget" ? policyId : true,
         error: null,
       });
@@ -126,19 +227,29 @@ describe("Eve model-policy control", () => {
         platformOperator: true,
         policyId,
         expectedActivePolicyId: policyId,
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin,
       };
 
       const control =
         await import("../../../../packages/api/src/eve/model-policy/control");
 
-      if (action === "activate") {
-        await control.activateEveModelPolicy(input);
-      } else if (action === "rollback") {
-        await control.rollbackEveModelPolicy(input);
-      } else {
+      async function change(platformOperator: boolean) {
+        const options = { ...input, platformOperator };
+
+        if (action === "activate") {
+          await control.activateEveModelPolicy(options);
+
+          return;
+        }
+
+        if (action === "rollback") {
+          await control.rollbackEveModelPolicy(options);
+
+          return;
+        }
+
         await control.createEveModelBudgetOverride({
-          ...input,
+          ...options,
           overrideId: "00000000-0000-4000-8000-000000000010",
           scopeType: "role",
           scopeId: "agent",
@@ -151,10 +262,19 @@ describe("Eve model-policy control", () => {
         });
       }
 
-      expect(assertPermissionMock).toHaveBeenCalledWith(
-        expect.objectContaining({ action, platformOperator: true }),
-      );
-      expect(rpc).toHaveBeenCalledWith(
+      await change(true);
+      await expect(change(false)).rejects.toMatchObject({ status: 403 });
+      expect(denials).toEqual([
+        expect.objectContaining({
+          action: "model_policy.permission_denied",
+          tenant_id: auth.tenantId,
+          evidence_summary: JSON.stringify({
+            attemptedAction: action,
+            requiredPermission: "ai.settings.manage",
+          }),
+        }),
+      ]);
+      expect(rpc).toHaveBeenCalledExactlyOnceWith(
         rpcName,
         expect.objectContaining(operatorIdentity),
       );
@@ -179,7 +299,14 @@ describe("Eve model-policy control", () => {
     };
 
     it("sends the press's identity to the function that applies it once, and answers that identity", async () => {
-      const rpc = vi.fn().mockResolvedValue({ data: overrideId, error: null });
+      const { client: supabaseAdmin, rpc } = policyClient(
+        "apply_eve_model_budget_override",
+        {
+          data: overrideId,
+          error: null,
+        },
+        { grant: true },
+      );
 
       const { createEveModelBudgetOverride } =
         await import("../../../../packages/api/src/eve/model-policy/control");
@@ -187,7 +314,7 @@ describe("Eve model-policy control", () => {
       await expect(
         createEveModelBudgetOverride({
           ...allowance,
-          supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+          supabaseAdmin,
         }),
       ).resolves.toBe(overrideId);
       expect(rpc).toHaveBeenCalledExactlyOnceWith(
@@ -207,10 +334,14 @@ describe("Eve model-policy control", () => {
     });
 
     it("refuses with a conflict when the identity was already used for other contents, by another person or in another organization", async () => {
-      const rpc = vi.fn().mockResolvedValue({
-        data: null,
-        error: { message: "eve_model_budget_override_identity_reused" },
-      });
+      const { client: supabaseAdmin } = policyClient(
+        "apply_eve_model_budget_override",
+        {
+          data: null,
+          error: { message: "eve_model_budget_override_identity_reused" },
+        },
+        { grant: true },
+      );
 
       const { createEveModelBudgetOverride } =
         await import("../../../../packages/api/src/eve/model-policy/control");
@@ -218,7 +349,7 @@ describe("Eve model-policy control", () => {
       await expect(
         createEveModelBudgetOverride({
           ...allowance,
-          supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+          supabaseAdmin,
         }),
       ).rejects.toMatchObject({
         status: 409,
@@ -229,10 +360,14 @@ describe("Eve model-policy control", () => {
   });
 
   it("fails closed when activation has not passed evaluation", async () => {
-    const rpc = vi.fn().mockResolvedValue({
-      data: null,
-      error: { message: "eve_model_policy_eval_required" },
-    });
+    const { client: supabaseAdmin } = policyClient(
+      "activate_eve_model_policy",
+      {
+        data: null,
+        error: { message: "eve_model_policy_eval_required" },
+      },
+      { grant: true },
+    );
 
     const { activateEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/control");
@@ -242,7 +377,7 @@ describe("Eve model-policy control", () => {
         auth,
         policyId: "00000000-0000-4000-8000-000000000004",
         expectedActivePolicyId: null,
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin,
       }),
     ).rejects.toMatchObject({
       status: 409,

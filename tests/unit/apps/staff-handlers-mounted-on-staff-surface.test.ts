@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { globSync } from "glob";
 import { describe, expect, it } from "vitest";
-
+import { z } from "zod";
+import { isObject, isString } from "../helpers/workflow-values";
 import {
   CAPABILITY_BUNDLES,
   ROLE_DEFAULT_BUNDLES,
@@ -46,19 +47,23 @@ const CROSS_SURFACE_MEDIA_ROUTES = new Set([
 ]);
 
 function proxyClass(app: App): RoleClass {
-  const text = readFileSync(join(root, `apps/${app}/proxy.ts`), "utf-8");
-  const match = text.match(/roleClass:\s*["'](staff|donor|missionary)["']/);
+  const text = readFileSync(
+    nodePath.join(root, `apps/${app}/proxy.ts`),
+    "utf-8",
+  );
 
-  if (!match) {
+  const role = /roleClass:\s*["'](staff|donor|missionary)["']/.exec(text)?.[1];
+
+  if (role !== "staff" && role !== "donor" && role !== "missionary") {
     throw new Error(`apps/${app}/proxy.ts names no role class`);
   }
 
-  return match[1] as RoleClass;
+  return role;
 }
 
 /** Capabilities a row of the class can hold, from the registry. */
 function holdable(roleClass: RoleClass): Set<string> {
-  const subjects = Object.keys(ROLE_DEFAULT_BUNDLES).filter((subject) =>
+  const subjects = Object.entries(ROLE_DEFAULT_BUNDLES).filter(([subject]) =>
     roleClass === "staff"
       ? subject.startsWith("staff:") || subject === "tenant_admin"
       : subject === `member:${roleClass}`,
@@ -66,10 +71,8 @@ function holdable(roleClass: RoleClass): Set<string> {
 
   const capabilities = new Set<string>();
 
-  for (const subject of subjects) {
-    for (const bundle of ROLE_DEFAULT_BUNDLES[
-      subject as keyof typeof ROLE_DEFAULT_BUNDLES
-    ]) {
+  for (const [, bundles] of subjects) {
+    for (const bundle of bundles) {
       for (const capability of CAPABILITY_BUNDLES[bundle]) {
         capabilities.add(capability);
       }
@@ -79,16 +82,21 @@ function holdable(roleClass: RoleClass): Set<string> {
   return capabilities;
 }
 
+const manifestSchema = z.object({
+  name: z.string().optional(),
+  exports: z.union([z.string(), z.record(z.string(), z.unknown())]).nullish(),
+});
+
 function exportTarget(value: unknown): string | null {
-  if (typeof value === "string") {
+  if (isString(value)) {
     return value;
   }
 
-  if (value && typeof value === "object") {
-    const conditions = value as Record<string, unknown>;
+  if (isObject(value)) {
+    const conditions = new Map(Object.entries(value));
 
     for (const key of ["import", "default", "require", "types"]) {
-      const target = exportTarget(conditions[key]);
+      const target = exportTarget(conditions.get(key));
 
       if (target) {
         return target;
@@ -105,10 +113,9 @@ const packages = new Map<
 >();
 
 for (const manifest of globSync("packages/*/package.json", { cwd: root })) {
-  const json = JSON.parse(readFileSync(join(root, manifest), "utf-8")) as {
-    name?: string;
-    exports?: Record<string, unknown> | string;
-  };
+  const json = manifestSchema.parse(
+    JSON.parse(readFileSync(nodePath.join(root, manifest), "utf-8")),
+  );
 
   if (!json.name) {
     continue;
@@ -116,7 +123,7 @@ for (const manifest of globSync("packages/*/package.json", { cwd: root })) {
 
   const exports = new Map<string, string>();
 
-  if (typeof json.exports === "string") {
+  if (isString(json.exports)) {
     exports.set(".", json.exports);
   } else {
     for (const [key, value] of Object.entries(json.exports ?? {})) {
@@ -128,18 +135,18 @@ for (const manifest of globSync("packages/*/package.json", { cwd: root })) {
     }
   }
 
-  packages.set(json.name, { dir: dirname(manifest), exports });
+  packages.set(json.name, { dir: nodePath.dirname(manifest), exports });
 }
 
 function resolveFile(base: string): string | null {
   for (const candidate of [
     base,
     ...EXT.map((e) => base + e),
-    ...EXT.map((e) => join(base, `index${e}`)),
+    ...EXT.map((e) => nodePath.join(base, `index${e}`)),
   ]) {
     if (
       EXT.some((e) => candidate.endsWith(e)) &&
-      existsSync(join(root, candidate))
+      existsSync(nodePath.join(root, candidate))
     ) {
       return candidate.replaceAll("\\", "/");
     }
@@ -150,20 +157,20 @@ function resolveFile(base: string): string | null {
 
 function resolveImport(from: string, specifier: string): string | null {
   if (specifier.startsWith(".")) {
-    return resolveFile(join(dirname(from), specifier));
+    return resolveFile(nodePath.join(nodePath.dirname(from), specifier));
   }
 
   if (specifier.startsWith("@/")) {
-    const app = from.match(/^apps\/([^/]+)\//)?.[1];
+    const app = /^apps\/([^/]+)\//.exec(from)?.[1];
 
-    return app ? resolveFile(join("apps", app, specifier.slice(2))) : null;
+    return app
+      ? resolveFile(nodePath.join("apps", app, specifier.slice(2)))
+      : null;
   }
 
   const parts = specifier.split("/");
 
-  const name = specifier.startsWith("@")
-    ? parts.slice(0, 2).join("/")
-    : parts[0]!;
+  const name = parts.slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
 
   const pkg = packages.get(name);
 
@@ -173,16 +180,29 @@ function resolveImport(from: string, specifier: string): string | null {
 
   const target = pkg.exports.get(`.${specifier.slice(name.length)}`);
 
-  return target ? resolveFile(join(pkg.dir, target)) : null;
+  return target ? resolveFile(nodePath.join(pkg.dir, target)) : null;
 }
 
 function importsOf(file: string): string[] {
-  const text = readFileSync(join(root, file), "utf-8");
+  const text = readFileSync(nodePath.join(root, file), "utf-8");
 
-  return [...text.matchAll(/(?:import|export)\s[^;]*?from\s+["']([^"']+)["']/g)]
-    .filter((m) => !/^(?:import|export)\s+type\s/.test(m[0]))
-    .map((m) => resolveImport(file, m[1]!))
-    .filter((target): target is string => target !== null);
+  const imports: string[] = [];
+
+  for (const match of text.matchAll(
+    /(?:import|export)\s[^;]*?from\s+["']([^"']+)["']/g,
+  )) {
+    if (/^(?:import|export)\s+type\s/.test(match[0])) {
+      continue;
+    }
+
+    const target = resolveImport(file, z.string().parse(match[1]));
+
+    if (target !== null) {
+      imports.push(target);
+    }
+  }
+
+  return imports;
 }
 
 /** The route and what it imports, two levels deep. */
@@ -220,7 +240,7 @@ function requirements(files: string[]) {
       continue;
     }
 
-    const text = readFileSync(join(root, file), "utf-8").replaceAll(
+    const text = readFileSync(nodePath.join(root, file), "utf-8").replaceAll(
       /function\s+(?:requireTenantAdministrator|isTenantAdministrator|requireCapability|hasContextCapability)\s*\(/g,
       "function definition(",
     );
@@ -228,11 +248,11 @@ function requirements(files: string[]) {
     for (const m of text.matchAll(
       /(?:requireCapability|hasContextCapability)\(\s*[\w.]+\s*,\s*["']([^"']+)["']/g,
     )) {
-      capabilities.add(m[1]!);
+      capabilities.add(z.string().parse(m[1]));
     }
 
     for (const m of text.matchAll(/\bcapability:\s*["']([^"']+)["']/g)) {
-      capabilities.add(m[1]!);
+      capabilities.add(z.string().parse(m[1]));
     }
 
     if (
@@ -324,19 +344,25 @@ describe("staff handlers are mounted on the staff surface (AL-2675 F9)", () => {
     (file) => {
       expect(
         existsSync(
-          join(root, "apps/missionary/app/api/follower-requests", file),
+          nodePath.join(
+            root,
+            "apps/missionary/app/api/follower-requests",
+            file,
+          ),
         ),
       ).toBe(true);
       expect(
-        existsSync(join(root, "apps/donor/app/api/follower-requests", file)),
+        existsSync(
+          nodePath.join(root, "apps/donor/app/api/follower-requests", file),
+        ),
       ).toBe(false);
     },
   );
 
   it("exempts no route from the check (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, the last route left until WP2c, so every route of every app is read)", () => {
-    expect(existsSync(join(root, "apps/donor/app/api/graphql/route.ts"))).toBe(
-      false,
-    );
+    expect(
+      existsSync(nodePath.join(root, "apps/donor/app/api/graphql/route.ts")),
+    ).toBe(false);
   });
 
   it("pins the cross-surface signed-in media mounts in donor and missionary to web_studio.edit with explicit staff context (AL-2679, plan 6.6 line 359, W6-R4)", () => {
@@ -345,11 +371,13 @@ describe("staff handlers are mounted on the staff surface (AL-2675 F9)", () => {
       "apps/missionary/app/api/media/[assetId]/route.ts",
     ]);
     expect(
-      existsSync(join(root, "apps/admin/app/api/media/[assetId]/route.ts")),
+      existsSync(
+        nodePath.join(root, "apps/admin/app/api/media/[assetId]/route.ts"),
+      ),
     ).toBe(true);
 
     for (const route of CROSS_SURFACE_MEDIA_ROUTES) {
-      expect(existsSync(join(root, route))).toBe(true);
+      expect(existsSync(nodePath.join(root, route))).toBe(true);
       const sources = handlerSources(route);
       const { capabilities, administrator } = requirements(sources);
       expect([...capabilities].sort()).toEqual(["web_studio.edit"]);
@@ -357,7 +385,7 @@ describe("staff handlers are mounted on the staff surface (AL-2675 F9)", () => {
       expect(
         sources.some((file) =>
           /getAuthContext\([\s\S]*?roleClass:\s*["']staff["']/.test(
-            readFileSync(join(root, file), "utf-8"),
+            readFileSync(nodePath.join(root, file), "utf-8"),
           ),
         ),
       ).toBe(true);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   classifyNativeFaults,
@@ -8,12 +9,17 @@ import { decideRound } from "../../../scripts/archon-factory/pack/deliver/script
 
 const RUN_ID = "native-integration-run";
 
+const authFailure = {
+  failure_kind: "fatal",
+  provider_failure: { class: "auth", evidence: "expired" },
+};
+
 function faultReport(
   nodeId = "publish",
-  data: Record<string, unknown> = {
-    failure_kind: "fatal",
-    provider_failure: { class: "auth", evidence: "expired" },
-  },
+  data: {
+    failure_kind: string;
+    provider_failure?: { class: string; evidence: string };
+  } = authFailure,
 ) {
   return classifyNativeFaults({
     runId: RUN_ID,
@@ -96,10 +102,13 @@ describe("native adapter settlement integration seam", () => {
     });
 
     expect(decision.blocker).toMatchObject({ code: action });
-    expect(decision.blocker.recovery).toMatch(advice);
-    expect(decision.blocker.recovery).toMatch(
-      /retry, reopen and release cannot clear it/,
-    );
+
+    const { recovery } = z
+      .object({ recovery: z.string() })
+      .parse(decision.blocker);
+
+    expect(recovery).toMatch(advice);
+    expect(recovery).toMatch(/retry, reopen and release cannot clear it/);
   });
 
   it("describes what the control does with a branch somebody pushed to", () => {
@@ -110,11 +119,13 @@ describe("native adapter settlement integration seam", () => {
       nativeFaults: faultReport("publish", { failure_kind: "exec_failed" }),
     });
 
-    expect(decision.blocker.recovery).toMatch(/external readback/);
-    expect(decision.blocker.recovery).toMatch(
-      /did not publish.*feedback stage/s,
-    );
-    expect(decision.blocker.recovery).not.toMatch(/refuses while they hold/);
+    const { recovery } = z
+      .object({ recovery: z.string() })
+      .parse(decision.blocker);
+
+    expect(recovery).toMatch(/external readback/);
+    expect(recovery).toMatch(/did not publish.*feedback stage/s);
+    expect(recovery).not.toMatch(/refuses while they hold/);
   });
 
   // The engine wakes a run it paused for a usage limit. That run can meet
@@ -144,7 +155,8 @@ describe("native adapter settlement integration seam", () => {
         quota("2026-11-23T15:00:00.000Z"),
       );
 
-      expect(decision.nativeFaults.faults[0].resetAt).toBe(
+      expect(decision.nativeFaults).toHaveProperty(
+        ["faults", 0, "resetAt"],
         "2026-11-23T15:00:00.000Z",
       );
     });

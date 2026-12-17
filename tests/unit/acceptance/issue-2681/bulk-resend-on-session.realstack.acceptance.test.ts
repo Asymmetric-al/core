@@ -1,12 +1,23 @@
+import { isObjectValue, isTextList } from "../../../../packages/auth/guards";
+import type { JsonObject } from "@asym/database/types";
+import {
+  readRow,
+  readRows,
+  readRowId,
+  readInteger,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
+  requiredFixture,
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
@@ -27,6 +38,14 @@ import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../../../packages/api/src/
 import { receiptResendPickupArgs } from "../../../../packages/api/src/workflows/receipt-resend-pickup";
 
 type Org = { tenant: string; profile: string };
+
+function batchResults(value: unknown) {
+  if (!Array.isArray(value)) {
+    throw new TypeError("Expected a list of batch results");
+  }
+
+  return readRows(value);
+}
 
 type ItemStatus = "pending" | "running" | "succeeded" | "skipped" | "failed";
 
@@ -55,7 +74,7 @@ function migrationBodyWithoutTx(sql: string): string {
   return body.length > 0 ? body : "SELECT 1";
 }
 
-function named(schema: string, fn: string, args: Record<string, unknown>) {
+function named(schema: string, fn: string, args: JsonObject) {
   const keys = Object.keys(args);
 
   return {
@@ -65,10 +84,7 @@ function named(schema: string, fn: string, args: Record<string, unknown>) {
     params: keys.map((key) => {
       const value = args[key];
 
-      const textArray =
-        Array.isArray(value) && value.every((item) => typeof item === "string");
-
-      return value !== null && typeof value === "object" && !textArray
+      return isObjectValue(value) && !isTextList(value)
         ? JSON.stringify(value)
         : value;
     }),
@@ -101,7 +117,7 @@ describe("AL-2681: close running resend batches migration contract", () => {
   });
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -109,7 +125,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681: the bulk receipt resend on the caller's session, and the close of running resend batches (real PG17, two organizations)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -123,17 +139,13 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function asStaff(
-      who: Staff,
-      fn: string,
-      args: Record<string, unknown>,
-    ) {
+    async function asStaff(who: Staff, fn: string, args: JsonObject) {
       const call = named("public", fn, args);
 
       return await asCaller(db, who, call.sql, call.params);
     }
 
-    async function asWorker(fn: string, args: Record<string, unknown>) {
+    async function asWorker(fn: string, args: JsonObject) {
       const call = named("public", fn, args);
 
       await role(db, null);
@@ -156,15 +168,19 @@ describe.skipIf(!ADMIN_URL)(
 
       const intake = await giftIntake(db, side, { lines: [{ amount: 7500 }] });
       await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!;
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
       await role(db, null);
 
-      const revision = (
-        await db.query(
-          "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id = $1",
-          [gift.id],
-        )
-      ).rows[0]!.rev as string;
+      const revision = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id = $1",
+              [gift.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       outcomeOf(
         await asStaff(
@@ -172,7 +188,7 @@ describe.skipIf(!ADMIN_URL)(
           "approve_and_post_staged_gift",
           approveStagedGiftArgs({
             tenantId: side.tenant,
-            stagedGiftId: gift.id as string,
+            stagedGiftId: gift.id,
             expectedUpdatedAt: revision,
             idempotencyKey: randomUUID(),
             reason: "",
@@ -180,7 +196,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      return { id: intake.donationId, stagedGiftId: gift.id as string };
+      return { id: intake.donationId, stagedGiftId: gift.id };
     }
 
     async function versionBinding(
@@ -195,13 +211,16 @@ describe.skipIf(!ADMIN_URL)(
         [tenant, stage],
       );
 
+      const facts = readRow(result.rows[0]);
+      const requestHash: unknown = expect.stringMatching(/^[a-f0-9]{64}$/);
+
       return {
         intent,
         factsVersion: 1,
-        factsId: result.rows[0].id,
-        donorId: result.rows[0].donor_id,
+        factsId: facts.id,
+        donorId: facts.donor_id,
         receiptReason: "first",
-        requestHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+        requestHash,
       };
     }
 
@@ -225,7 +244,7 @@ describe.skipIf(!ADMIN_URL)(
               WHERE tenant_id = $1 ORDER BY id`,
             [tenant],
           )
-        ).rows.map((row) => row.row);
+        ).rows.map((row) => readRow(readRow(row).row));
       }
 
       return rows;
@@ -255,34 +274,26 @@ describe.skipIf(!ADMIN_URL)(
 
         const answer = outcomeOf(
           await asStaff(financeA, "request_receipt_resends", args),
-        ) as {
-          outcome: string;
-          batch: {
-            status: string;
-            summary: Record<string, number>;
-            results: {
-              status: string;
-              skipReason: string | null;
-              dispatchRequestId: string | null;
-            }[];
-          };
-        };
+        );
+
+        const completed = readRow(answer.batch);
+        const results = batchResults(completed.results);
 
         expect(answer.outcome).toBe("completed");
-        expect(answer.batch.status).toBe("complete");
-        expect(answer.batch.summary).toMatchObject({
+        expect(completed.status).toBe("complete");
+        expect(completed.summary).toMatchObject({
           processed: 2,
           succeeded: 1,
           skipped: 1,
           failed: 0,
         });
-        expect(answer.batch.results[1]).toMatchObject({
+        expect(results[1]).toMatchObject({
           status: "skipped",
           skipReason: "contribution_not_found",
           dispatchRequestId: null,
         });
 
-        const dispatchRequestId = answer.batch.results[0]!.dispatchRequestId!;
+        const dispatchRequestId = readText(results[0]?.dispatchRequestId);
 
         await role(db, null);
         expect(
@@ -311,7 +322,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           },
         ]);
-        expect(await tenantRows(B.tenant)).toEqual(beforeB);
+        await expect(tenantRows(B.tenant)).resolves.toEqual(beforeB);
 
         const pickup = outcomeOf(
           await asWorker(
@@ -327,10 +338,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const replay = outcomeOf(
           await asStaff(financeA, "request_receipt_resends", args),
-        ) as { outcome: string; batch: { results: unknown[] } };
+        );
 
         expect(replay.outcome).toBe("replay");
-        expect(replay.batch.results).toEqual(answer.batch.results);
+        expect(readRow(replay.batch).results).toEqual(results);
 
         const other = await asStaff(financeA2, "request_receipt_resends", args);
         expect(other.ok).toBe(false);
@@ -340,16 +351,21 @@ describe.skipIf(!ADMIN_URL)(
     async function sentReceipt(tenant: string, stagedGiftId: string) {
       await role(db, null);
 
-      const donorId = (
-        await db.query(
-          "SELECT donor_id FROM public.staged_gifts WHERE tenant_id = $1 AND id = $2",
-          [tenant, stagedGiftId],
-        )
-      ).rows[0]!.donor_id as string;
+      const donorId = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT donor_id FROM public.staged_gifts WHERE tenant_id = $1 AND id = $2",
+              [tenant, stagedGiftId],
+            )
+          ).rows[0],
+        ).donor_id,
+      );
 
-      return (
-        await db.query(
-          `INSERT INTO public.email_send_logs (
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.email_send_logs (
              tenant_id, idempotency_key, correlation_id, status, resend_message_id,
              purpose, source_kind, source_id, staged_gift_id, recipient_kind, recipient_id,
              requested_at, consent, request_digest, metadata
@@ -360,27 +376,32 @@ describe.skipIf(!ADMIN_URL)(
              clock_timestamp(), '{"allowed":true}'::jsonb, repeat('a', 64), '{"source":"test"}'::jsonb
            )
            RETURNING id`,
-          [
-            tenant,
-            `receipt-log-${randomUUID()}`,
-            `corr-${randomUUID()}`,
-            `msg-${randomUUID()}`,
-            stagedGiftId,
-            donorId,
-          ],
-        )
-      ).rows[0]!.id as string;
+            [
+              tenant,
+              `receipt-log-${randomUUID()}`,
+              `corr-${randomUUID()}`,
+              `msg-${randomUUID()}`,
+              stagedGiftId,
+              donorId,
+            ],
+          )
+        ).rows[0],
+      );
     }
 
     async function dispatchContext(dispatchRequestId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT context FROM public.workflow_dispatch_requests WHERE id = $1",
-          [dispatchRequestId],
-        )
-      ).rows[0]?.context as Record<string, unknown> | undefined;
+      const item = readRow(
+        (
+          await db.query(
+            "SELECT context FROM public.workflow_dispatch_requests WHERE id = $1",
+            [dispatchRequestId],
+          )
+        ).rows[0],
+      );
+
+      return readRow(item.context);
     }
 
     it("queues a confirmed copy of a sent receipt with that sent delivery as its parent, keeps a first send in the same call parentless, and replays the same request to the same single dispatch row", () =>
@@ -405,31 +426,37 @@ describe.skipIf(!ADMIN_URL)(
 
         const answer = outcomeOf(
           await asStaff(financeA, "request_receipt_resends", args),
-        ) as {
-          outcome: string;
-          batch: {
-            summary: Record<string, number>;
-            results: { status: string; dispatchRequestId: string | null }[];
-          };
-        };
+        );
+
+        const completed = readRow(answer.batch);
+        const results = batchResults(completed.results);
 
         expect(answer.outcome).toBe("completed");
-        expect(answer.batch.summary).toMatchObject({
+        expect(completed.summary).toMatchObject({
           processed: 2,
           succeeded: 2,
           skipped: 0,
           failed: 0,
         });
 
-        const [copyItem, firstItem] = answer.batch.results;
+        const [copyItem, firstItem] = results;
 
-        expect(await dispatchContext(copyItem!.dispatchRequestId!)).toEqual({
+        const copyContext = await dispatchContext(
+          readText(copyItem?.dispatchRequestId),
+        );
+
+        expect(copyContext).toEqual({
           ...(await versionBinding(A.tenant, copied.stagedGiftId, "copy")),
           donationId: copied.id,
           resendOf: parent,
           requestedBy: financeA.assignment,
         });
-        expect(await dispatchContext(firstItem!.dispatchRequestId!)).toEqual({
+
+        const firstContext = await dispatchContext(
+          readText(firstItem?.dispatchRequestId),
+        );
+
+        expect(firstContext).toEqual({
           ...(await versionBinding(A.tenant, first.stagedGiftId, "primary")),
           donationId: first.id,
           resendOf: null,
@@ -438,20 +465,22 @@ describe.skipIf(!ADMIN_URL)(
 
         const replay = outcomeOf(
           await asStaff(financeA, "request_receipt_resends", args),
-        ) as { outcome: string; batch: { results: unknown[] } };
+        );
 
         expect(replay.outcome).toBe("replay");
-        expect(replay.batch.results).toEqual(answer.batch.results);
+        expect(readRow(replay.batch).results).toEqual(results);
 
         await role(db, null);
         expect(
-          (
-            await db.query(
-              `SELECT count(*)::int AS c FROM public.workflow_dispatch_requests
+          readRow(
+            (
+              await db.query(
+                `SELECT count(*)::int AS c FROM public.workflow_dispatch_requests
                 WHERE tenant_id = $1 AND subject_id = $2`,
-              [A.tenant, copied.stagedGiftId],
-            )
-          ).rows[0].c,
+                [A.tenant, copied.stagedGiftId],
+              )
+            ).rows[0],
+          ).c,
         ).toBe(1);
 
         const changedChoice = await asStaff(
@@ -536,9 +565,10 @@ describe.skipIf(!ADMIN_URL)(
         const final = itemStatus !== "pending" && itemStatus !== "running";
 
         items.push(
-          (
-            await db.query(
-              `INSERT INTO public.contribution_operation_batch_items
+          readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.contribution_operation_batch_items
                  (batch_id, tenant_id, record_index, resource_type, resource_id, donation_id,
                   status, error_message, payload, result, processed_at)
                VALUES ($1, $2, $3, 'donation', $4, $4, $5::text,
@@ -546,9 +576,10 @@ describe.skipIf(!ADMIN_URL)(
                        '{}'::jsonb, '{}'::jsonb,
                        CASE WHEN $6::boolean THEN now() - interval '55 minutes' END)
                RETURNING id`,
-              [id, owner.tenant, index, donation, itemStatus, final],
-            )
-          ).rows[0].id as string,
+                [id, owner.tenant, index, donation, itemStatus, final],
+              )
+            ).rows[0],
+          ),
         );
       }
 
@@ -556,42 +587,51 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function rowOf(table: string, id: string) {
-      return (
-        await db.query(
-          `SELECT to_jsonb(t) AS row FROM public.${table} AS t WHERE id = $1`,
-          [id],
-        )
-      ).rows[0]?.row as Record<string, unknown> | undefined;
+      const item = readRow(
+        (
+          await db.query(
+            `SELECT to_jsonb(t) AS row FROM public.${table} AS t WHERE id = $1`,
+            [id],
+          )
+        ).rows[0],
+      );
+
+      return readRow(item.row);
     }
 
     async function itemRow(itemId: string) {
-      return (
-        await db.query(
-          `SELECT status, error_code, error_message, skip_reason,
+      return readRow(
+        (
+          await db.query(
+            `SELECT status, error_code, error_message, skip_reason,
                   task_id IS NOT NULL AS has_task, processed_at IS NOT NULL AS processed
              FROM public.contribution_operation_batch_items WHERE id = $1`,
-          [itemId],
-        )
-      ).rows[0];
+            [itemId],
+          )
+        ).rows[0],
+      );
     }
 
     async function batchRow(batchId: string) {
-      return (
-        await db.query(
-          `SELECT status, processed_count, succeeded_count, skipped_count,
+      return readRow(
+        (
+          await db.query(
+            `SELECT status, processed_count, succeeded_count, skipped_count,
                   failed_count, follow_up_task_count,
                   finished_at IS NOT NULL AS finished,
                   cancelled_at IS NOT NULL AS cancelled
              FROM public.contribution_operation_batches WHERE id = $1`,
-          [batchId],
-        )
-      ).rows[0];
+            [batchId],
+          )
+        ).rows[0],
+      );
     }
 
     async function tally(batchId: string) {
-      return (
-        await db.query(
-          `SELECT count(*) FILTER (WHERE status IN ('succeeded', 'skipped', 'failed'))::int AS processed_count,
+      return readRow(
+        (
+          await db.query(
+            `SELECT count(*) FILTER (WHERE status IN ('succeeded', 'skipped', 'failed'))::int AS processed_count,
                   count(*) FILTER (WHERE status = 'succeeded')::int AS succeeded_count,
                   count(*) FILTER (WHERE status = 'skipped')::int AS skipped_count,
                   count(*) FILTER (WHERE status = 'failed')::int AS failed_count,
@@ -599,9 +639,10 @@ describe.skipIf(!ADMIN_URL)(
                                      AND task_id IS NOT NULL)::int AS follow_up_task_count
              FROM public.contribution_operation_batch_items
             WHERE batch_id = $1`,
-          [batchId],
-        )
-      ).rows[0] as Record<string, number>;
+            [batchId],
+          )
+        ).rows[0],
+      );
     }
 
     async function sideRows(tenant: string) {
@@ -614,12 +655,16 @@ describe.skipIf(!ADMIN_URL)(
         "workflow_dispatch_requests",
         "audit_logs",
       ]) {
-        rows[table] = (
-          await db.query(
-            `SELECT count(*)::int AS c FROM public.${table} WHERE tenant_id = $1`,
-            [tenant],
-          )
-        ).rows[0].c as number;
+        rows[table] = readInteger(
+          readRow(
+            (
+              await db.query(
+                `SELECT count(*)::int AS c FROM public.${table} WHERE tenant_id = $1`,
+                [tenant],
+              )
+            ).rows[0],
+          ).c,
+        );
       }
 
       return rows;
@@ -658,7 +703,10 @@ describe.skipIf(!ADMIN_URL)(
             "contribution_operation_batch_items",
             id,
           ]),
-          ["contribution_operation_batch_items", resendA.items[2]!],
+          [
+            "contribution_operation_batch_items",
+            requiredFixture(resendA.items[2]),
+          ],
         ] as const;
 
         const untouchedBefore = await Promise.all(
@@ -667,7 +715,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(bodySql);
 
-        expect(await itemRow(resendA.items[0]!)).toEqual({
+        await expect(
+          itemRow(requiredFixture(resendA.items[0])),
+        ).resolves.toEqual({
           status: "skipped",
           error_code: null,
           error_message: null,
@@ -675,7 +725,9 @@ describe.skipIf(!ADMIN_URL)(
           has_task: false,
           processed: true,
         });
-        expect(await itemRow(resendA.items[1]!)).toEqual({
+        await expect(
+          itemRow(requiredFixture(resendA.items[1])),
+        ).resolves.toEqual({
           status: "failed",
           error_code: "outcome_unknown",
           error_message: UNKNOWN_OUTCOME_TEXT,
@@ -683,18 +735,23 @@ describe.skipIf(!ADMIN_URL)(
           has_task: false,
           processed: true,
         });
-        expect(await itemRow(resendB.items[0]!)).toMatchObject({
+        await expect(
+          itemRow(requiredFixture(resendB.items[0])),
+        ).resolves.toMatchObject({
           status: "failed",
           error_code: "outcome_unknown",
           has_task: false,
         });
-        expect(await itemRow(resendB.items[1]!)).toMatchObject({
+        await expect(
+          itemRow(requiredFixture(resendB.items[1])),
+        ).resolves.toMatchObject({
           status: "skipped",
           skip_reason: "batch_closed",
         });
 
         for (const closed of [resendA, immediateA, resendB]) {
-          expect(await batchRow(closed.id)).toEqual({
+          const state = await batchRow(closed.id);
+          expect(state).toEqual({
             status: "cancelled",
             ...(await tally(closed.id)),
             finished: true,
@@ -702,13 +759,13 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        expect(await batchRow(immediateA.id)).toMatchObject({
+        await expect(batchRow(immediateA.id)).resolves.toMatchObject({
           processed_count: 0,
           succeeded_count: 0,
           skipped_count: 0,
           failed_count: 0,
         });
-        expect(await batchRow(resendA.id)).toMatchObject({
+        await expect(batchRow(resendA.id)).resolves.toMatchObject({
           processed_count: 3,
           succeeded_count: 1,
           skipped_count: 1,
@@ -716,9 +773,9 @@ describe.skipIf(!ADMIN_URL)(
           follow_up_task_count: 0,
         });
 
-        expect(
-          await Promise.all(untouched.map(([table, id]) => rowOf(table, id))),
-        ).toEqual(untouchedBefore);
+        await expect(
+          Promise.all(untouched.map(([table, id]) => rowOf(table, id))),
+        ).resolves.toEqual(untouchedBefore);
         expect([await sideRows(A.tenant), await sideRows(B.tenant)]).toEqual(
           sideBefore,
         );
@@ -734,8 +791,8 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(bodySql);
 
-        expect(
-          await Promise.all(
+        await expect(
+          Promise.all(
             [resendA, immediateA, resendB].flatMap((closed) => [
               rowOf("contribution_operation_batches", closed.id),
               ...closed.items.map((id) =>
@@ -743,14 +800,16 @@ describe.skipIf(!ADMIN_URL)(
               ),
             ]),
           ),
-        ).toEqual(afterFirst);
+        ).resolves.toEqual(afterFirst);
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS c FROM public.contribution_operation_batches WHERE status = 'running' AND tenant_id = ANY($1::uuid[])",
-              [[A.tenant, B.tenant]],
-            )
-          ).rows[0].c,
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS c FROM public.contribution_operation_batches WHERE status = 'running' AND tenant_id = ANY($1::uuid[])",
+                [[A.tenant, B.tenant]],
+              )
+            ).rows[0],
+          ).c,
         ).toBe(0);
       }));
   },

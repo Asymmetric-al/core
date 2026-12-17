@@ -1,5 +1,23 @@
+import { serverEnv } from "@asym/env";
+import { z } from "zod";
+import type { SignInLimitKey } from "../../../../packages/api/src/identity/sign-in-limits";
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { GET as readHistory } from "../../../../packages/api/src/operator/history";
+import {
+  GET as readState,
+  enrolPOST,
+  removePOST,
+  verifyPOST,
+} from "../../../../packages/api/src/operator/mfa";
 
 const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 const URI = `otpauth://totp/Asym%20operations:owner?secret=${SECRET}`;
@@ -18,27 +36,40 @@ const FACTOR = {
   created_at: "2026-11-26T10:00:00Z",
 };
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-operator");
+});
+
 const h = vi.hoisted(() => ({
-  user: null as unknown,
-  operator: true as unknown,
+  operator: true,
   level: "aal1",
   factors: [] as unknown[],
-  verifyError: null as unknown,
   history: [] as unknown[],
   challengeAndVerify: vi.fn(),
   enroll: vi.fn(),
   unenroll: vi.fn(),
   refreshSession: vi.fn(),
   getUser: vi.fn(),
-  rpc: vi.fn(),
-  take: vi.fn(),
+  rpc: vi.fn<
+    (fn: string) => Promise<{
+      data: boolean | unknown[] | { operator_id: string } | null;
+      error: { code: string; message?: string } | null;
+    }>
+  >(),
+  take: vi.fn<
+    (
+      key: SignInLimitKey,
+    ) => Promise<(SignInLimitKey & { window: string }) | null>
+  >(),
   settle: vi.fn(),
-  transport: vi.fn(),
-  forwarded: vi.fn(),
+  transport: vi.fn<(transport: { fetch?: typeof fetch }) => void>(),
 }));
 
 vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async (_scope: unknown, transport: unknown) => {
+  createClient: async (
+    _scope: unknown,
+    transport: { fetch?: typeof fetch },
+  ) => {
     h.transport(transport);
 
     return {
@@ -64,40 +95,97 @@ vi.mock("@asym/database/supabase/server", () => ({
   },
 }));
 
-vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
-  takeSignInAttempt: h.take,
-  settleSignInAttempt: h.settle,
-}));
+const database = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
 
-vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuanceLease: async () => "00000000-0000-4000-8000-000000000001",
-  releaseLinkIssuanceLease: async () => undefined,
-}));
+  if (new URL(request.url).origin !== serverEnv.NEXT_PUBLIC_SUPABASE_URL) {
+    throw new Error("Unexpected database destination");
+  }
 
-vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
-  operatorCodesLeft: async () => true,
-  recordRefusedCode: async () => undefined,
-}));
+  const { pathname, searchParams } = new URL(request.url);
 
-vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
-  visitorForwardingFetch: (visitor: string | null) =>
-    Object.assign(
-      async () => {
-        h.forwarded(visitor);
+  if (request.headers.get("authorization") !== "Bearer offline-operator") {
+    throw new Error("Missing the operator ledger client");
+  }
 
-        return Response.json({});
-      },
-      { visitor },
-    ),
-}));
+  if (
+    pathname === "/rest/v1/audit_logs" &&
+    request.method === "GET" &&
+    searchParams.get("tenant_id") === "is.null" &&
+    searchParams.get("user_id") === `eq.${OPERATOR.id}` &&
+    searchParams.get("action") === "eq.operator_mfa_code_refused"
+  ) {
+    return Response.json([]);
+  }
 
-import { GET as readHistory } from "../../../../packages/api/src/operator/history";
-import {
-  GET as readState,
-  enrolPOST,
-  removePOST,
-  verifyPOST,
-} from "../../../../packages/api/src/operator/mfa";
+  if (request.method !== "POST") {
+    throw new Error(`Unexpected operator read ${pathname}`);
+  }
+
+  const body: unknown = await request.json();
+
+  switch (pathname) {
+    case "/rest/v1/rpc/take_link_issuance_lease": {
+      z.strictObject({ p_account: z.literal(OPERATOR.email) }).parse(body);
+
+      return Response.json("00000000-0000-4000-8000-000000000001");
+    }
+
+    case "/rest/v1/rpc/release_link_issuance_lease": {
+      z.strictObject({
+        p_account: z.literal(OPERATOR.email),
+        p_token: z.literal("00000000-0000-4000-8000-000000000001"),
+      }).parse(body);
+
+      return new Response(null, { status: 204 });
+    }
+
+    case "/rest/v1/rpc/reserve_sign_in_attempt": {
+      const { p_account, p_address } = z
+        .strictObject({ p_account: z.string(), p_address: z.string() })
+        .parse(body);
+
+      const answer = await h.take({ account: p_account, address: p_address });
+
+      return Response.json(answer === null ? null : answer.window);
+    }
+
+    case "/rest/v1/rpc/settle_sign_in_attempt": {
+      const { p_account, p_address, p_window, p_outcome } = z
+        .strictObject({
+          p_account: z.string(),
+          p_address: z.string(),
+          p_window: z.string(),
+          p_outcome: z.enum(["accepted", "refused", "provider_failed"]),
+        })
+        .parse(body);
+
+      await h.settle(
+        { account: p_account, address: p_address, window: p_window },
+        p_outcome,
+      );
+
+      return new Response(null, { status: 204 });
+    }
+
+    case "/rest/v1/audit_logs": {
+      z.strictObject({
+        tenant_id: z.null(),
+        user_id: z.literal(OPERATOR.id),
+        action: z.literal("operator_mfa_code_refused"),
+        resource_type: z.literal("operator_mfa"),
+        details: z.strictObject({}),
+        ip_address: z.literal(VISITOR),
+      }).parse(body);
+
+      return new Response(null, { status: 201 });
+    }
+
+    default: {
+      throw new Error(`Unexpected operator command ${pathname}`);
+    }
+  }
+});
 
 const VISITOR = "198.51.100.7";
 const OPS = "ops.example.test";
@@ -120,11 +208,13 @@ function get(path: string) {
   });
 }
 
-let logged: unknown[][] = [];
+const logged: unknown[][] = [];
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", database);
+  vi.stubEnv("SUPABASE_SECRET_KEY", "unit-only-forwarding");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("OPERATIONS_NAMES", OPS);
-  h.user = OPERATOR;
   h.operator = true;
   h.level = "aal1";
   h.factors = [FACTOR];
@@ -136,9 +226,10 @@ beforeEach(() => {
   });
   h.unenroll.mockReset().mockResolvedValue({ error: null });
   h.refreshSession.mockReset().mockResolvedValue({ error: null });
-  h.getUser
-    .mockReset()
-    .mockImplementation(async () => ({ data: { user: h.user }, error: null }));
+  h.getUser.mockReset().mockImplementation(async () => ({
+    data: { user: OPERATOR },
+    error: null,
+  }));
   h.rpc.mockReset().mockImplementation(async (fn: string) => {
     if (fn === "caller_is_platform_operator") {
       return { data: h.operator, error: null };
@@ -154,13 +245,13 @@ beforeEach(() => {
 
     return { data: null, error: { code: "42883" } };
   });
-  h.take
-    .mockReset()
-    .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
+  h.take.mockReset().mockImplementation(async (key: SignInLimitKey) => ({
+    ...key,
+    window: "w-1",
+  }));
   h.settle.mockReset().mockResolvedValue(undefined);
   h.transport.mockReset();
-  h.forwarded.mockReset();
-  logged = [];
+  logged.length = 0;
 
   for (const level of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, level).mockImplementation((...args) => {
@@ -171,6 +262,14 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+
+  for (const result of database.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
+
   vi.unstubAllEnvs();
 });
 
@@ -210,14 +309,16 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
 
   it("answers a failure, never the area or a refusal, when the operator session check cannot answer at aal2", async () => {
     h.level = "aal2";
-    const base = h.rpc.getMockImplementation()!;
+    const base = h.rpc.getMockImplementation();
+    assert.isDefined(base);
+
     h.rpc.mockImplementation(async (fn: string) =>
       fn === "platform_operator_session"
         ? {
             data: null,
             error: { code: "08006", message: "connection failure" },
           }
-        : base(fn),
+        : await base(fn),
     );
     const response = await readState(get("/api/operator/mfa"));
     expect(response.status).toBe(200);
@@ -230,7 +331,9 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
 
   it("answers a failure, never the area or a refusal, when the operator session's user lookup cannot answer at aal2", async () => {
     h.level = "aal2";
-    const answer = h.getUser.getMockImplementation()!;
+    const answer = h.getUser.getMockImplementation();
+    assert.isDefined(answer);
+
     h.getUser.mockImplementationOnce(answer).mockResolvedValueOnce({
       data: { user: null },
       error: new AuthRetryableFetchError("Service Unavailable", 503),
@@ -246,9 +349,8 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
   });
 
   it("answers a signed-out request 401 and a person who is not an operator 404, reading no factor", async () => {
-    h.user = null;
+    h.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
     expect((await readState(get("/api/operator/mfa"))).status).toBe(401);
-    h.user = OPERATOR;
     h.operator = false;
     expect((await readState(get("/api/operator/mfa"))).status).toBe(404);
     expect(h.challengeAndVerify).not.toHaveBeenCalled();
@@ -297,12 +399,37 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
       code: CODE,
     });
 
-    const { fetch: sent } = h.transport.mock.calls.at(-1)![0] as {
-      fetch: typeof fetch;
+    const sent = h.transport.mock.calls.at(-1)?.[0].fetch;
+    assert.isDefined(sent);
+
+    const forwarded: string[] = [];
+
+    const provider: typeof fetch = async (input, init) => {
+      const request = new Request(input, init);
+
+      if (
+        request.url !== "https://example.supabase.co/auth/v1/user" ||
+        request.method !== "GET"
+      ) {
+        throw new Error("Unexpected provider request");
+      }
+
+      const headers = new Headers(
+        input instanceof Request ? input.headers : init?.headers,
+      );
+
+      const visitor = headers.get("sb-forwarded-for");
+
+      if (visitor !== null) {
+        forwarded.push(visitor);
+      }
+
+      return Response.json({});
     };
 
+    vi.stubGlobal("fetch", provider);
     await sent("https://example.supabase.co/auth/v1/user");
-    expect(h.forwarded).toHaveBeenCalledWith(VISITOR);
+    expect(forwarded).toEqual([VISITOR]);
     expect(h.settle).toHaveBeenCalledWith(
       expect.objectContaining({ address: `operator-totp:${VISITOR}` }),
       "accepted",
@@ -319,7 +446,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
       post("/api/operator/mfa/verify", { factorId: "f-1", code: CODE }),
     );
 
-    const body = await response.json();
+    const body: unknown = await response.json();
     expect(body).toMatchObject({ ok: false, mismatch: true });
     expect(JSON.stringify(body)).not.toContain("Invalid TOTP code");
     expect(h.settle).toHaveBeenCalledWith(

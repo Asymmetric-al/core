@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   collectTypeScriptFiles,
@@ -95,11 +96,17 @@ describe("Twenty CRM retirement guard", () => {
         writeFileSync(target, "TWENTY_API_KEY\n");
       }
 
-      const files = collectTypeScriptFiles(root, root)
-        .map((file: string) =>
-          path.relative(root, file).split(path.sep).join("/"),
-        )
-        .sort();
+      const files = z
+        .array(z.string())
+        .parse(collectTypeScriptFiles(root, root))
+        .map((file) => path.relative(root, file).split(path.sep).join("/"))
+        .sort((a, b) => {
+          if (a === b) {
+            return 0;
+          }
+
+          return a < b ? -1 : 1;
+        });
 
       expect(files).toEqual([
         "apps/example/.nitro/runtime.ts",

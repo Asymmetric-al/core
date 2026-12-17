@@ -5,69 +5,82 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ForYouNotice } from "../../../../../../../apps/admin/features/support-hub/components/alerts/ForYouNotice";
 
+import { supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+
+import { supportConversation } from "../support-conversation";
+import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
+import type { InAppPreferences } from "../../../../../../../apps/admin/features/support-hub/lib/in-app-alerts";
+import type { ReactElement } from "react";
+
 const NOW = "2026-04-15T12:00:00.000Z";
 
-const state = vi.hoisted(() => ({
-  agentId: "agent-me" as string | null,
-  preferences: null as Record<string, unknown> | null,
-  conversations: [] as unknown[],
-}));
+const me = {
+  id: "agent-me",
+  name: "Me",
+  email: "staff@example.test",
+  avatarUrl: null,
+  title: null,
+};
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations",
-  () => ({
-    useSupportConversations: () => ({ data: state.conversations }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-notification-preferences",
-  () => ({
-    useSupportNotificationPreferences: () => ({
-      for: () => state.preferences,
-      isReady: true,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({ useCurrentSupportAgentId: () => state.agentId }),
-);
-
-vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
-  useSupportNow: () => NOW,
-}));
-
-afterEach(() => {
-  cleanup();
-  state.agentId = "agent-me";
-  state.preferences = null;
-  state.conversations = [];
-});
-
-function mine(overrides: Record<string, unknown>) {
+function mine(overrides: Partial<SupportConversation>): SupportConversation {
   return {
-    id: String(Math.random()),
-    status: "open",
-    assignee: { id: "agent-me", name: "Me" },
-    unreadCount: 0,
-    firstRespondedAt: null,
-    firstResponseDueAt: null,
-    nextResponseDueAt: null,
+    ...supportConversation,
+    id: crypto.randomUUID(),
+    assignee: me,
     ...overrides,
   };
 }
 
+function renderNotice(
+  element: ReactElement,
+  conversations: SupportConversation[],
+  preferences?: InAppPreferences,
+) {
+  vi.setSystemTime(new Date(NOW));
+  const { client, staffWrapper } = supportQueries();
+  client.setQueryData(keys.agents, [me]);
+  client.setQueryData(keys.conversations, conversations);
+  client.setQueryData(keys.notificationPreferences, {
+    access: { agentId: me.id, canManageAll: false },
+    preferences: preferences
+      ? [
+          {
+            id: "p1",
+            tenantId: "tenant-1",
+            agentId: me.id,
+            emailMentions: true,
+            emailAssignments: true,
+            emailDailyDigest: false,
+            createdAt: NOW,
+            updatedAt: NOW,
+            ...preferences,
+          },
+        ]
+      : [],
+  });
+
+  return render(element, { wrapper: staffWrapper });
+}
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
 describe("ForYouNotice", () => {
   it("shows my unread and at-risk counts, and opens the Mine view", () => {
-    state.conversations = [
+    const conversations = [
       mine({ unreadCount: 1 }),
       mine({ unreadCount: 4 }),
       mine({ firstResponseDueAt: "2026-04-15T11:00:00.000Z" }),
     ];
-    const onShowMine = vi.fn();
-    render(<ForYouNotice showMineAction onShowMine={onShowMine} />);
+
+    const onShowMine = vi.fn<() => void>();
+    renderNotice(
+      <ForYouNotice showMineAction onShowMine={onShowMine} />,
+      conversations,
+    );
     const notice = screen.getByRole("status", { name: "For you" });
     expect(notice.textContent).toContain(
       "2 unread conversations assigned to you",
@@ -80,16 +93,22 @@ describe("ForYouNotice", () => {
   });
 
   it("respects saved in-app preferences: an off channel is not shown", () => {
-    state.preferences = {
+    const preferences = {
       inAppMentions: true,
       inAppAssignments: false,
       inAppSlaWarnings: true,
     };
-    state.conversations = [
+
+    const conversations = [
       mine({ unreadCount: 1 }),
       mine({ firstResponseDueAt: "2026-04-15T11:00:00.000Z" }),
     ];
-    render(<ForYouNotice showMineAction onShowMine={vi.fn()} />);
+
+    renderNotice(
+      <ForYouNotice showMineAction onShowMine={vi.fn<() => void>()} />,
+      conversations,
+      preferences,
+    );
     const notice = screen.getByRole("status", { name: "For you" });
     expect(notice.textContent).not.toContain("unread");
     expect(notice.textContent).toContain(
@@ -98,33 +117,40 @@ describe("ForYouNotice", () => {
   });
 
   it("renders nothing when both channels are off", () => {
-    state.preferences = {
+    const preferences = {
       inAppMentions: true,
       inAppAssignments: false,
       inAppSlaWarnings: false,
     };
-    state.conversations = [mine({ unreadCount: 1 })];
 
-    const { container } = render(
-      <ForYouNotice showMineAction onShowMine={vi.fn()} />,
+    const conversations = [mine({ unreadCount: 1 })];
+
+    const { container } = renderNotice(
+      <ForYouNotice showMineAction onShowMine={vi.fn<() => void>()} />,
+      conversations,
+      preferences,
     );
 
     expect(container.textContent).toBe("");
   });
 
   it("renders nothing when there is nothing for me", () => {
-    state.conversations = [mine({})];
+    const conversations = [mine({})];
 
-    const { container } = render(
-      <ForYouNotice showMineAction onShowMine={vi.fn()} />,
+    const { container } = renderNotice(
+      <ForYouNotice showMineAction onShowMine={vi.fn<() => void>()} />,
+      conversations,
     );
 
     expect(container.textContent).toBe("");
   });
 
   it("drops the Show mine button when the Mine view is already open", () => {
-    state.conversations = [mine({ unreadCount: 1 })];
-    render(<ForYouNotice showMineAction={false} onShowMine={vi.fn()} />);
+    const conversations = [mine({ unreadCount: 1 })];
+    renderNotice(
+      <ForYouNotice showMineAction={false} onShowMine={vi.fn<() => void>()} />,
+      conversations,
+    );
     expect(screen.getByRole("status", { name: "For you" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Show mine" })).toBeNull();
   });

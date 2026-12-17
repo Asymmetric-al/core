@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   allSteps,
@@ -23,8 +23,9 @@ const ciJobs = loadWorkflowJobs(".github/workflows/ci.yml");
 const job = (id: string): WorkflowJob => {
   const found = jobs[id];
   expect(found, id).toBeDefined();
+  assert.isDefined(found, id);
 
-  return found as WorkflowJob;
+  return found;
 };
 
 const commands = (id: string) =>
@@ -46,8 +47,9 @@ describe("the oracles workflow is the advisory tier", () => {
   it("is no part of the required gate", () => {
     const gate = ciJobs["ci-gate"];
     expect(gate).toBeDefined();
-    expect(needsList(gate as WorkflowJob)).not.toContain("gaps");
-    expect(needsList(gate as WorkflowJob)).not.toContain("explore");
+    assert.isDefined(gate);
+    expect(needsList(gate)).not.toContain("gaps");
+    expect(needsList(gate)).not.toContain("explore");
     expect(Object.keys(jobs).sort()).toEqual(["explore", "gaps"]);
   });
 
@@ -103,7 +105,7 @@ describe("the gap job", () => {
     );
 
     expect(upload?.if).toBe("always()");
-    expect(upload?.with?.path).toBe("${{ runner.temp }}/oracle-gaps/");
+    expect(upload?.with?.path).toBe(`\${{ runner.temp }}/oracle-gaps/`);
     expect(commands("gaps").join("\n")).toContain(
       'echo "TMPDIR=$RUNNER_TEMP/oracle-gaps" >> "$GITHUB_ENV"',
     );

@@ -9,49 +9,70 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ReactStore } from "../../../../node_modules/.bun/node_modules/@base-ui/utils/store/ReactStore.mjs";
+import { z } from "zod";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
 import { TaskPartnerSelect } from "../../../../packages/missionary/components/task-partner-select";
 
 import type { Task } from "../../../../packages/missionary/types";
-import type * as ComboboxModule from "@asym/ui/components/shadcn/combobox";
-import type { ComponentProps } from "react";
 
-vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
+const failures: unknown[] = [];
 
-const { emitChanges } = vi.hoisted(() => ({
-  emitChanges: new Map<string, (value: string | null) => void>(),
-}));
+function observeSelection() {
+  const registrations = vi.spyOn(ReactStore.prototype, "useContextCallback");
 
-// Keep the real control; inject only the documented nullable callback boundary.
-vi.mock("@asym/ui/components/shadcn/combobox", async (importOriginal) => {
-  const actual = await importOriginal<typeof ComboboxModule>();
+  return (value: string | null) => {
+    const selectedPartner = z.object({
+      state: z.object({ selectedValue: z.literal("second") }),
+    });
 
-  return {
-    ...actual,
-    Combobox: (props: ComponentProps<typeof ComboboxModule.Combobox>) => {
-      emitChanges.set(String(props.value), (value) =>
-        props.onValueChange?.(value, {
-          reason: "none",
-          event: new Event("change"),
-          cancel() {},
-          allowPropagation() {},
-          isCanceled: false,
-          isPropagationAllowed: false,
-          trigger: undefined,
-        }),
-      );
+    const registration = registrations.mock.calls.findLast(
+      ([name], index) =>
+        name === "setSelectedValue" &&
+        selectedPartner.safeParse(registrations.mock.contexts[index]).success,
+    );
 
-      return <actual.Combobox {...props} />;
-    },
+    const select = z
+      .function({ input: [z.string().nullable(), z.unknown()] })
+      .parse(registration?.[1]);
+
+    act(() => {
+      select(value, {
+        reason: "none",
+        event: new Event("change"),
+        cancel() {},
+        allowPropagation() {},
+        isCanceled: false,
+        isPropagationAllowed: false,
+        trigger: undefined,
+      });
+    });
   };
-});
+}
 
-const donors = [
-  { id: "first", name: "Alex Smith", email: "first@example.test" },
-  { id: "second", name: "Alex Smith", email: "second@example.test" },
-];
+const firstDonor = {
+  id: "first",
+  name: "Alex Smith",
+  email: "first@example.test",
+};
+
+const secondDonor = {
+  id: "second",
+  name: "Alex Smith",
+  email: "second@example.test",
+};
+
+const donors = [firstDonor, secondDonor];
 
 function Example({
   initial = "",
@@ -87,6 +108,19 @@ const scrollDescriptor = Object.getOwnPropertyDescriptor(
 );
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input !== "/api/auth/session?profile=1" || init?.method !== "GET") {
+        const error = new Error("Unexpected task dialog request");
+        failures.push(error);
+        throw error;
+      }
+
+      return Response.json({ user: null, profile: null }, { status: 401 });
+    }),
+  );
+
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
     configurable: true,
     value: vi.fn(),
@@ -103,7 +137,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  emitChanges.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 
   if (scrollDescriptor) {
@@ -115,6 +149,8 @@ afterEach(() => {
   } else {
     Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   }
+
+  assert.deepEqual(failures.splice(0), []);
 });
 
 describe("Task partner selection", () => {
@@ -122,7 +158,7 @@ describe("Task partner selection", () => {
     const task: Task = {
       id: "task-1",
       donor_id: "second",
-      donor: { ...donors[1]!, avatar_url: null },
+      donor: { ...secondDonor, avatar_url: null },
       title: "Follow up",
       task_type: "call",
       status: "not_started",
@@ -133,14 +169,15 @@ describe("Task partner selection", () => {
       updated_at: "2026-09-23T00:00:00Z",
     };
 
-    render(<TaskDialog task={task} open onOpenChange={vi.fn()} />);
+    const select = observeSelection();
+    render(<TaskDialog task={task} open onOpenChange={vi.fn<() => void>()} />);
 
     const trigger = screen.getByRole("combobox", {
       name: "Partner",
     });
 
     expect(trigger.textContent).toContain("Alex Smith");
-    act(() => emitChanges.get("second")?.(null));
+    select(null);
     expect(trigger.textContent).toContain("Alex Smith");
     fireEvent.click(
       screen.getByRole("button", { name: "Clear associated partner" }),
@@ -155,7 +192,7 @@ describe("Task partner selection", () => {
     const props = {
       donors: [],
       value: "second",
-      selectedPartner: donors[1],
+      selectedPartner: secondDonor,
       loading: true,
       onChange,
       onBlur,
@@ -177,7 +214,7 @@ describe("Task partner selection", () => {
       <TaskPartnerSelect
         {...props}
         loading={false}
-        donors={[{ ...donors[1]!, name: "Updated partner" }]}
+        donors={[{ ...secondDonor, name: "Updated partner" }]}
       />,
     );
     expect(screen.getByRole("combobox").textContent).toContain(
@@ -190,11 +227,11 @@ describe("Task partner selection", () => {
       <TaskPartnerSelect
         donors={[]}
         value="unresolved"
-        selectedPartner={donors[0]}
+        selectedPartner={firstDonor}
         loading
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         open={false}
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
       />,
     );
 
@@ -208,11 +245,11 @@ describe("Task partner selection", () => {
       <TaskPartnerSelect
         donors={[]}
         value=""
-        selectedPartner={donors[0]}
+        selectedPartner={firstDonor}
         loading={false}
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         open={false}
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
       />,
     );
     expect(screen.getByRole("combobox").textContent).toContain(
@@ -221,9 +258,10 @@ describe("Task partner selection", () => {
   });
 
   it("ignores an implicit null without changing the value or marking the field touched", () => {
-    const onBlur = vi.fn();
+    const onBlur = vi.fn<() => void>();
+    const select = observeSelection();
     render(<Example initial="second" onBlur={onBlur} />);
-    act(() => emitChanges.get("second")?.(null));
+    select(null);
     expect(screen.getByLabelText("Selected partner ID").textContent).toBe(
       "second",
     );
@@ -231,9 +269,10 @@ describe("Task partner selection", () => {
   });
 
   it("does not treat a redundant non-item callback as deliberate deselection", () => {
-    const onBlur = vi.fn();
+    const onBlur = vi.fn<() => void>();
+    const select = observeSelection();
     render(<Example initial="second" onBlur={onBlur} />);
-    act(() => emitChanges.get("second")?.("second"));
+    select("second");
     expect(screen.getByLabelText("Selected partner ID").textContent).toBe(
       "second",
     );
@@ -256,7 +295,7 @@ describe("Task partner selection", () => {
   });
 
   it("clears with a named button outside the selection trigger", async () => {
-    const onBlur = vi.fn();
+    const onBlur = vi.fn<() => void>();
     render(<Example initial="second" onBlur={onBlur} />);
 
     const clear = screen.getByRole("button", {

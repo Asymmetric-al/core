@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -13,6 +21,10 @@ import {
 } from "./eve-human-commands-harness";
 import type { Caller, HumanContext } from "./eve-human-commands-harness";
 import { backendPid, waitsOrSettles } from "../issue-2678/harness";
+
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
 
 type Outcome = { ok: boolean; code?: string; message?: string };
 
@@ -31,8 +43,7 @@ function refusal(error: unknown): Outcome {
     return { ok: false, message: String(error) };
   }
 
-  const code =
-    "code" in error && typeof error.code === "string" ? error.code : undefined;
+  const code = "code" in error && isText(error.code) ? error.code : undefined;
 
   return { ok: false, code, message: error.message };
 }
@@ -47,7 +58,7 @@ async function settle(call: Promise<unknown>): Promise<Outcome> {
   }
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -55,8 +66,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2910 lane A2b fix round, items 2 and 3: an Eve write holds its operator's row on the operator list from its operator check to its end, and waits for a row only as long as its own bound (real stack, separate sessions, committed fixtures removed afterwards)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sessions: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sessions: Client[] = [];
     const pending: Promise<unknown>[] = [];
     const fixtures: Fixture[] = [];
 
@@ -125,7 +136,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function session() {
-      const client = new pg.Client({ connectionString: ADMIN_URL });
+      const client = new Client({ connectionString: ADMIN_URL });
       await client.connect();
       sessions.push(client);
 
@@ -162,7 +173,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function remove(client: pg.Client, who: Caller) {
+    async function remove(client: Client, who: Caller) {
       await client.query("SET LOCAL lock_timeout = '30s'");
       await client.query(
         "LOCK TABLE authz.platform_operators IN SHARE ROW EXCLUSIVE MODE",
@@ -174,7 +185,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function committedAttempt(
-      client: pg.Client,
+      client: Client,
       ctx: HumanContext,
       sql: string,
       params: unknown[],
@@ -417,9 +428,9 @@ describe.skipIf(!ADMIN_URL)(
     describe("item 3: a command behind a demotion or a removal that does not commit ends within the opening's own bound, whatever its session allows, refused and with nothing written", () => {
       const GUARD_MS = 12_000;
 
-      async function behindUncommitted(
-        hold: (client: pg.Client) => Promise<unknown>,
-        attempt: (client: pg.Client) => Promise<Outcome>,
+      async function behindUncommitted<T>(
+        hold: (client: Client) => Promise<T>,
+        attempt: (client: Client) => Promise<Outcome>,
       ) {
         const a = await session();
         const b = await session();
@@ -450,7 +461,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       async function rolledBackAttempt(
-        client: pg.Client,
+        client: Client,
         ctx: HumanContext,
         sql: string,
         params: unknown[],

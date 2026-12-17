@@ -1,18 +1,16 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { execFileSync } from "node:child_process";
 
 import { act } from "react";
 import { hydrateRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { MotionProvider } from "../../../../packages/lib/motion-provider";
 import { MotionPreset } from "../../../../packages/ui/components/primitives/motion-preset";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const ANSWER = "Every gift is received and receipted.";
 
@@ -25,7 +23,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("hydrates server-rendered motion markup under reduced motion with no recoverable error and no hydration warning", async () => {
+test("hydrates server-rendered motion markup under reduced motion with no recoverable error and no hydration warning", async () => {
   const container = document.createElement("div");
   container.innerHTML = execFileSync(
     "bun",
@@ -81,7 +79,9 @@ it("hydrates server-rendered motion markup under reduced motion with no recovera
         </MotionPreset>
       </MotionProvider>,
       {
-        onRecoverableError: (error) => errors.push(error),
+        onRecoverableError: (error) => {
+          errors.push(error);
+        },
       },
     );
   });

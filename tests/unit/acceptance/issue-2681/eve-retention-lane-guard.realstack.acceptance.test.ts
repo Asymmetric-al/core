@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   asHumanCommitted,
@@ -32,6 +32,13 @@ import {
   untilLockWait,
 } from "./eve-retention-lane-harness";
 import type { LaneOrg } from "./eve-retention-lane-harness";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readText,
+} from "./postgres-result";
 
 const GUARD = {
   auditEvent: "tenant_guard.expire_eve_audit_event(uuid,uuid)",
@@ -79,13 +86,15 @@ const LANE = [
   UNOWNED,
 ];
 
+const expectedText: unknown = expect.any(String);
+
 const RECORD_DETAIL = {
-  retentionCategory: expect.any(String),
-  recordCreatedAt: expect.any(String),
-  retentionExpiresAt: expect.any(String),
+  retentionCategory: expectedText,
+  recordCreatedAt: expectedText,
+  retentionExpiresAt: expectedText,
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -93,7 +102,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681: the Eve retention run and the notification enqueue are guarded worker lanes anchored on their stored rows (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
     const strayAudit: string[] = [];
     const straySummaries: string[] = [];
@@ -119,7 +128,13 @@ describe.skipIf(!ADMIN_URL)(
       const answer = await service(sql);
       expect(answer.error).toBeNull();
 
-      return (answer.rows[0]?.res as { id: string }[]).map((row) => row.id);
+      const listedRecords = answer.rows[0]?.res;
+
+      if (!Array.isArray(listedRecords)) {
+        throw new TypeError("Expected expired records");
+      }
+
+      return listedRecords.map((record: unknown) => readRowId(record));
     }
 
     beforeAll(async () => {
@@ -213,7 +228,7 @@ describe.skipIf(!ADMIN_URL)(
       ] as const;
 
       const held: Record<string, string | undefined> = {};
-      const mutex = new pg.Client({ connectionString: ADMIN_URL });
+      const mutex = new Client({ connectionString: ADMIN_URL });
       await mutex.connect();
 
       try {
@@ -338,7 +353,7 @@ describe.skipIf(!ADMIN_URL)(
               : "SELECT public.expire_eve_run_summary($1) AS res",
             [id],
           )
-        ).rows[0]?.res as Record<string, unknown>;
+        ).rows[0]?.res;
 
       await expect(expire("audit_event", eventA)).resolves.toMatchObject({
         tenant_id: a.tenant,
@@ -438,7 +453,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.claim_eve_replay_artifact_expiry($1) AS res",
             [id],
           )
-        ).rows[0]?.res as Record<string, unknown>;
+        ).rows[0]?.res;
 
       const claimedA = await claim(artifactA);
       expect(claimedA).toMatchObject({
@@ -468,20 +483,28 @@ describe.skipIf(!ADMIN_URL)(
         artifact_id: artifactA,
         expired: true,
       });
-      await expect(
-        rowOf(db, "eve_replay_artifacts", artifactA),
-      ).resolves.toMatchObject({
+
+      const expiredArtifact = await rowOf(
+        db,
+        "eve_replay_artifacts",
+        artifactA,
+      );
+
+      expect(expiredArtifact).toMatchObject({
         status: "expired",
         deletion_started_at: null,
-        storage_deleted_at: expect.any(String),
       });
+      expect(expiredArtifact).toHaveProperty(
+        "storage_deleted_at",
+        expect.any(String),
+      );
 
       const claimedReleased = await claim(releasedA);
       expect(claimedReleased).toMatchObject({ claimed: true });
 
       const released = await service(
         "SELECT public.release_eve_replay_artifact_deletion($1, $2::timestamptz) AS res",
-        [releasedA, claimedReleased.deletion_started_at],
+        [releasedA, readRow(claimedReleased).deletion_started_at],
       );
 
       expect(released.rows[0]?.res).toMatchObject({
@@ -652,7 +675,11 @@ describe.skipIf(!ADMIN_URL)(
         const set = await setHold(orphaned);
 
         await expect(
-          rowOf(db, "eve_retention_holds", set.rows[0]?.r.holdId as string),
+          rowOf(
+            db,
+            "eve_retention_holds",
+            readText(readCommand(set.rows[0]).holdId),
+          ),
         ).resolves.toMatchObject({
           tenant_id: a.tenant,
           scope_type: "run_summary",
@@ -689,11 +716,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(answer.error).toBeNull();
 
-      const counts = answer.rows[0]?.res as {
-        auditEvents: number;
-        runSummaries: number;
-        referenced: number;
-      };
+      const counts = readRow(answer.rows[0]?.res);
 
       expect(Object.keys(counts).sort()).toEqual([
         "auditEvents",
@@ -864,12 +887,14 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const policyVersion = Number(
-        (
-          await db.query(
-            "SELECT policy_version FROM public.eve_engineering_findings WHERE id = $1",
-            [foundA.finding],
-          )
-        ).rows[0].policy_version,
+        readRow(
+          (
+            await db.query(
+              "SELECT policy_version FROM public.eve_engineering_findings WHERE id = $1",
+              [foundA.finding],
+            )
+          ).rows[0],
+        ).policy_version,
       );
 
       const channelRows = (
@@ -914,24 +939,21 @@ describe.skipIf(!ADMIN_URL)(
         ).error,
       ).toBeNull();
       expect(
-        (
-          await db.query(
-            "SELECT paused FROM public.eve_notification_channel_configs WHERE tenant_id = $1 AND channel = 'discord'",
-            [a.tenant],
-          )
-        ).rows[0].paused,
+        readRow(
+          (
+            await db.query(
+              "SELECT paused FROM public.eve_notification_channel_configs WHERE tenant_id = $1 AND channel = 'discord'",
+              [a.tenant],
+            )
+          ).rows[0],
+        ).paused,
       ).toBe(false);
 
       const seed = randomUUID();
       const first = await enqueue(foundA.finding, "discord", null, seed);
       expect(first.error).toBeNull();
 
-      const created = first.rows[0]?.res as {
-        tenant_id: string;
-        finding_id: string;
-        created: boolean;
-        notification_id: string;
-      };
+      const created = readRow(first.rows[0]?.res);
 
       expect(created).toMatchObject({
         tenant_id: a.tenant,
@@ -939,7 +961,11 @@ describe.skipIf(!ADMIN_URL)(
         created: true,
       });
       await expect(
-        rowOf(db, "eve_notification_records", created.notification_id),
+        rowOf(
+          db,
+          "eve_notification_records",
+          readText(created.notification_id),
+        ),
       ).resolves.toMatchObject({
         tenant_id: a.tenant,
         finding_id: foundA.finding,
@@ -947,12 +973,14 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const deadline = Number(
-        (
-          await db.query(
-            "SELECT extract(epoch FROM delivery_expires_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
-            [created.notification_id],
-          )
-        ).rows[0].s,
+        readRow(
+          (
+            await db.query(
+              "SELECT extract(epoch FROM delivery_expires_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
+              [created.notification_id],
+            )
+          ).rows[0],
+        ).s,
       );
 
       expect(deadline).toBeGreaterThan(21_500);
@@ -983,12 +1011,14 @@ describe.skipIf(!ADMIN_URL)(
 
       const recordsOf = async (tenant: string) =>
         Number(
-          (
-            await db.query(
-              "SELECT count(*) AS n FROM public.eve_notification_records WHERE tenant_id = $1",
-              [tenant],
-            )
-          ).rows[0].n,
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*) AS n FROM public.eve_notification_records WHERE tenant_id = $1",
+                [tenant],
+              )
+            ).rows[0],
+          ).n,
         );
 
       const inB = await recordsOf(b.tenant);
@@ -1066,12 +1096,14 @@ describe.skipIf(!ADMIN_URL)(
 
       const channelsOf = async (tenant: string) =>
         Number(
-          (
-            await db.query(
-              "SELECT count(*) AS n FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
-              [tenant],
-            )
-          ).rows[0].n,
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*) AS n FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
+                [tenant],
+              )
+            ).rows[0],
+          ).n,
         );
 
       await sameRefusal(
@@ -1143,10 +1175,8 @@ describe.skipIf(!ADMIN_URL)(
 
       const refused = await db
         .query("DELETE FROM public.tenants WHERE id = $1", [gone.tenant])
-        .then(
-          () => null,
-          (error: { code?: string; constraint?: string }) => error,
-        );
+        .then(() => null)
+        .catch((error: unknown) => error);
 
       expect(refused).toMatchObject({
         code: "23503",
@@ -1162,12 +1192,16 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       await db.query("DELETE FROM public.tenants WHERE id = $1", [gone.tenant]);
       expect(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.tenants WHERE id = $1",
-            [gone.tenant],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.tenants WHERE id = $1",
+                [gone.tenant],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
 
       const multiOrg = await retentionOrg(db, "Retention multi-membership");
@@ -1226,7 +1260,7 @@ describe.skipIf(!ADMIN_URL)(
       await launchManifestCiting(db, a, cited);
       const gaining = await runSummary(db, null);
       straySummaries.push(gaining);
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -1240,15 +1274,18 @@ describe.skipIf(!ADMIN_URL)(
           service(
             "SELECT public.expire_eve_unowned_retention_records(2000) AS res",
           ),
-          new Promise<"waited">((resolve) =>
-            setTimeout(() => resolve("waited"), 4000),
-          ),
+          new Promise<"waited">((resolve) => {
+            setTimeout(() => resolve("waited"), 4000);
+          }),
         ]);
 
         expect(answer).not.toBe("waited");
 
-        const counts = (answer as { rows: { res: Record<string, number> }[] })
-          .rows[0]!.res;
+        if (answer === "waited") {
+          throw new Error("Unowned expiry waited");
+        }
+
+        const counts = readRow(answer.rows[0]?.res);
 
         expect(counts.referenced).toBeGreaterThanOrEqual(1);
         await holder.query("COMMIT");
@@ -1268,7 +1305,7 @@ describe.skipIf(!ADMIN_URL)(
     it("N11: a due run summary of no organization that another transaction has since given one, committed, is left by the unowned step and listed by its organization's record step", async () => {
       const gained = await runSummary(db, null);
       straySummaries.push(gained);
-      const owner = new pg.Client({ connectionString: ADMIN_URL });
+      const owner = new Client({ connectionString: ADMIN_URL });
       await owner.connect();
 
       try {
@@ -1302,7 +1339,7 @@ describe.skipIf(!ADMIN_URL)(
       const d = await retentionOrg(db, "Retention waiting");
       orgs.push(c, d);
 
-      const olderC = [
+      const olderC: [string, string] = [
         await auditEvent(db, c.tenant, { expiresIn: -30 * 86_400 }),
         await auditEvent(db, c.tenant, { expiresIn: -29 * 86_400 }),
       ];
@@ -1314,12 +1351,12 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(records).toEqual(expect.arrayContaining([...olderC, newerD]));
-      expect(records.indexOf(olderC[0]!)).toBeLessThan(
-        records.indexOf(olderC[1]!),
+      expect(records.indexOf(olderC[0])).toBeLessThan(
+        records.indexOf(olderC[1]),
       );
-      expect(records.indexOf(newerD)).toBeLessThan(records.indexOf(olderC[1]!));
+      expect(records.indexOf(newerD)).toBeLessThan(records.indexOf(olderC[1]));
 
-      const olderArtifacts = [
+      const olderArtifacts: [string, string] = [
         await replayArtifact(db, c, { expiresIn: -30 * 86_400 }),
         await replayArtifact(db, c, { expiresIn: -29 * 86_400 }),
       ];
@@ -1334,7 +1371,7 @@ describe.skipIf(!ADMIN_URL)(
         expect.arrayContaining([...olderArtifacts, newerArtifact]),
       );
       expect(artifacts.indexOf(newerArtifact)).toBeLessThan(
-        artifacts.indexOf(olderArtifacts[1]!),
+        artifacts.indexOf(olderArtifacts[1]),
       );
     });
 
@@ -1342,7 +1379,7 @@ describe.skipIf(!ADMIN_URL)(
       const event = await auditEvent(db, a.tenant);
       const summary = await runSummary(db, a.profile);
       const artifact = await replayArtifact(db, a);
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -1379,9 +1416,9 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           const answer = await Promise.race([
             service(sql, [id]),
-            new Promise<"waited">((resolve) =>
-              setTimeout(() => resolve("waited"), 4000),
-            ),
+            new Promise<"waited">((resolve) => {
+              setTimeout(() => resolve("waited"), 4000);
+            }),
           ]);
 
           expect({ sql, waited: answer === "waited" }).toEqual({
@@ -1389,7 +1426,7 @@ describe.skipIf(!ADMIN_URL)(
             waited: false,
           });
           expect(
-            (answer as { rows: { res: unknown }[] }).rows[0]?.res,
+            answer === "waited" ? answer : answer.rows[0]?.res,
           ).toMatchObject({ tenant_id: a.tenant, ...busy });
         }
       } finally {
@@ -1413,8 +1450,8 @@ describe.skipIf(!ADMIN_URL)(
       const who = await laneOperatorCaller(db, a.tenant, admin.profile);
       const ctx = await humanContext(db, who);
       const event = await auditEvent(db, a.tenant);
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
-      const caller = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
+      const caller = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
       await caller.connect();
 
@@ -1596,7 +1633,18 @@ describe.skipIf(!ADMIN_URL)(
       ];
 
       expect(
-        calls.map(([call]) => /^SELECT ([\w.]+)\(/u.exec(call)?.[1]).sort(),
+        calls
+          .map(([call]) => /^SELECT ([\w.]+)\(/u.exec(call)?.[1])
+          .sort((left, right) => {
+            const leftText = String(left);
+            const rightText = String(right);
+
+            if (leftText === rightText) {
+              return 0;
+            }
+
+            return leftText < rightText ? -1 : 1;
+          }),
       ).toEqual(LANE.map((sig) => sig.slice(0, sig.indexOf("("))).sort());
 
       for (const role of ["anon", "authenticated"] as const) {
@@ -1615,7 +1663,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("each guard function belongs to tenant_guard as a definer, each wrapper and list is a postgres invoker, the unowned step a postgres definer, all with an empty search path; no public function takes an organization, and the old signatures are gone", async () => {
       const rows = (
-        await db.query(
+        await db.query<{
+          sig: string;
+          owner: string | null;
+          definer: boolean | null;
+          config: string[] | null;
+          result: string | null;
+          names: string[];
+        }>(
           `SELECT s.sig, pg_get_userbyid(p.proowner) AS owner, p.prosecdef AS definer,
                   p.proconfig AS config, pg_get_function_result(p.oid) AS result,
                   coalesce(p.proargnames, '{}') AS names
@@ -1624,14 +1679,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY s.sig`,
           [LANE],
         )
-      ).rows as {
-        sig: string;
-        owner: string;
-        definer: boolean;
-        config: string[];
-        result: string;
-        names: string[];
-      }[];
+      ).rows;
 
       expect(
         rows.map(({ sig, owner, definer, config, result }) => ({

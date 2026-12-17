@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { useAdvancedFilter } from "@asym/ui/components/shadcn/data-table";
 import { act, cleanup, renderHook } from "@testing-library/react";
@@ -25,7 +25,7 @@ describe("useAdvancedFilter", () => {
     // StrictMode double-invokes state updater functions in development, so a
     // side effect inside the updater fires twice. The parent must only hear
     // about each change once.
-    const onFilterChange = vi.fn();
+    const onFilterChange = vi.fn<() => void>();
 
     const { result } = renderHook(
       () => useAdvancedFilter({ fields, onFilterChange }),
@@ -65,7 +65,7 @@ describe("useAdvancedFilter", () => {
   });
 
   it("ignores addCondition for unknown fields without notifying", () => {
-    const onFilterChange = vi.fn();
+    const onFilterChange = vi.fn<() => void>();
 
     const { result } = renderHook(() =>
       useAdvancedFilter({ fields, onFilterChange }),

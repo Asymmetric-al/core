@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const USER = "00000000-0000-4000-8000-0000000000e1";
 const PROFILE = "00000000-0000-4000-8000-0000000000e2";
@@ -11,52 +12,59 @@ const state = vi.hoisted(() => ({
   headersCalls: 0,
 }));
 
-function sessionClient() {
-  return {
-    auth: {
-      getUser: async () => ({
-        data: { user: { id: USER, email: "admin@example.test" } },
-        error: null,
-      }),
-      getSession: async () => ({
-        data: { session: { access_token: "cookie-access-token" } },
-        error: null,
-      }),
-    },
-    from: (table: string) => {
-      if (table !== "profiles") {
-        throw new Error(table);
-      }
+const transport = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
 
-      return {
-        select: () => ({
-          eq: () => ({
-            single: async () => ({ data: { id: PROFILE }, error: null }),
-          }),
-        }),
-      };
-    },
-    rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") {
-        throw new Error(fn);
-      }
+  if (new URL(request.url).origin !== "https://project.supabase.co") {
+    throw new Error("Unexpected database destination");
+  }
 
-      return { data: state.rows, error: null };
-    },
-  };
-}
+  const { pathname, searchParams } = new URL(request.url);
+  const token = request.headers.get("authorization");
 
-vi.mock("@asym/auth/staff-bearer-session", () => ({
-  readBearerStaffSession: async () => ({
-    state: "active",
-    userId: USER,
-    sessionId: "session",
-    proof: null,
-  }),
-}));
+  if (
+    token !== "Bearer direct-token" &&
+    token !== "Bearer cookie-access-token"
+  ) {
+    throw new Error("Missing the assistant's session");
+  }
 
-vi.mock("next/server", () => ({ connection: async () => undefined }));
+  if (request.method === "GET" && pathname === "/auth/v1/user") {
+    return Response.json({ id: USER, email: "admin@example.test" });
+  }
 
+  if (
+    request.method === "GET" &&
+    pathname === "/rest/v1/profiles" &&
+    searchParams.get("select") === "id" &&
+    searchParams.get("user_id") === `eq.${USER}`
+  ) {
+    return Response.json({ id: PROFILE });
+  }
+
+  if (
+    request.method === "POST" &&
+    pathname === "/rest/v1/rpc/current_user_assignments"
+  ) {
+    return Response.json(state.rows);
+  }
+
+  if (
+    request.method === "POST" &&
+    pathname === "/rest/v1/rpc/check_staff_session"
+  ) {
+    return Response.json({
+      state: "active",
+      user_id: USER,
+      session_id: "session",
+      proof: null,
+    });
+  }
+
+  throw new Error(`Unexpected assistant request ${pathname}`);
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Eve runs outside a Next request and the test counts even swallowed attempts to read the verified-name header.
 vi.mock("next/headers", () => ({
   cookies: async () => {
     throw new Error("the assistant has no Next request scope");
@@ -65,31 +73,6 @@ vi.mock("next/headers", () => ({
     state.headersCalls += 1;
     throw new Error("the assistant has no Next request scope");
   },
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://project.supabase.co",
-    key: "public-key",
-  }),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => sessionClient(),
-  parseCookieHeader: (header: string) =>
-    header
-      .split(";")
-      .map((pair) => pair.trim())
-      .filter(Boolean)
-      .map((pair) => {
-        const [name, ...value] = pair.split("=");
-
-        return { name: name!, value: value.join("=") };
-      }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => sessionClient(),
 }));
 
 const { resolveAdminEveSessionIdentity } =
@@ -113,24 +96,51 @@ function eveRequest(
   credential: "bearer" | "cookie",
   headers: Record<string, string>,
 ) {
+  const cookie = Buffer.from(
+    JSON.stringify({
+      access_token: "cookie-access-token",
+      refresh_token: "refresh-fixture",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      token_type: "bearer",
+      user: { id: USER, email: "admin@example.test" },
+    }),
+  ).toString("base64url");
+
   return new Request("https://eve.test/eve/v1/session", {
     method: "POST",
     headers: {
       ...(credential === "bearer"
         ? { authorization: "Bearer direct-token" }
-        : { cookie: "sb-project-auth-token=base64-e30" }),
+        : {
+            cookie: `sb-project-auth-token=base64-e30; __Host-sb-project-auth-token=base64-${cookie}`,
+          }),
       ...headers,
     },
   });
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://project.supabase.co",
+    "public-key",
+  );
+
+  vi.stubGlobal("fetch", transport);
   state.rows = [ROW_A];
   state.headersCalls = 0;
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });
 
 describe.each([
@@ -165,6 +175,23 @@ describe.each([
         expect(foreign).toEqual(without);
         expect(malformed).toEqual(without);
         expect(state.headersCalls).toBe(0);
+
+        const expectedToken =
+          credential === "bearer"
+            ? "Bearer direct-token"
+            : "Bearer cookie-access-token";
+
+        const checks = transport.mock.calls
+          .map(([input, init]) => new Request(input, init))
+          .filter(
+            (request) =>
+              new URL(request.url).pathname ===
+              "/rest/v1/rpc/check_staff_session",
+          );
+
+        expect(
+          checks.map((request) => request.headers.get("authorization")),
+        ).toEqual([expectedToken, expectedToken, expectedToken]);
       },
     );
   },

@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveMissionControlTaskAssignment } from "../../../../../packages/api/src/admin/mission-control-tasks/assignment-policy";
@@ -12,152 +18,137 @@ import {
   listContributionNeedsAttention,
 } from "../../../../../packages/api/src/admin/mission-control-tasks/store";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { Tables, TablesInsert } from "@asym/database/types";
+
+const queueWrite = z.object({
+  tenant_id: z.string(),
+  key: z.string(),
+  name: z.string(),
+  updated_at: z.string(),
+});
+
+const taskWrite = z.object({
+  tenant_id: z.string(),
+  source_module: z.string(),
+  issue_type: z.string(),
+  title: z.string(),
+  description: z.string().nullish(),
+  urgency: z.string(),
+  assignee_profile_id: z.string().nullish(),
+  queue_id: z.string().nullish(),
+  due_at: z.string().nullish(),
+  created_by_profile_id: z.string().nullish(),
+  created_by_kind: z.string(),
+});
+
+const linkWrite = z.object({
+  tenant_id: z.string(),
+  task_id: z.string(),
+  record_type: z.string(),
+  record_id: z.string(),
+  relationship: z.string().nullish(),
+  metadata: z.record(z.string(), z.json()),
+});
+
+const eventWrite = z.object({
+  tenant_id: z.string(),
+  task_id: z.string(),
+  actor_profile_id: z.string().nullish(),
+  event_type: z.string(),
+  details: z.record(z.string(), z.json()),
+});
+
+type AttentionRow = Pick<
+  Tables<"mission_control_attention_items">,
+  | "id"
+  | "task_id"
+  | "issue_type"
+  | "urgency"
+  | "status"
+  | "summary"
+  | "dedupe_key"
+  | "first_seen_at"
+  | "last_seen_at"
+  | "details"
+>;
 
 interface StubState {
-  queues: Record<string, unknown>[];
-  tasks: Record<string, unknown>[];
-  links: Record<string, unknown>[];
-  events: Record<string, unknown>[];
-  attentionRows: Record<string, unknown>[];
+  queues: TablesInsert<"mission_control_queues">[];
+  tasks: TablesInsert<"mission_control_tasks">[];
+  links: TablesInsert<"mission_control_task_links">[];
+  events: TablesInsert<"mission_control_task_events">[];
+  attentionRows: AttentionRow[];
   excludedIssueTypes?: string[];
 }
 
-class QueryBuilder {
-  private operation: "select" | "insert" | "upsert" = "select";
-  private payload: unknown = null;
-  private statusFilter: string | null = null;
-  private excludedIssueTypes: string[] = [];
+function createStub(state: StubState) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.slice("/rest/v1/".length);
 
-  constructor(
-    private readonly table: string,
-    private readonly state: StubState,
-  ) {}
+    if (init?.method === "POST") {
+      if (table === "mission_control_queues") {
+        const prefer = new Headers(init.headers).get("prefer");
 
-  select() {
-    return this;
-  }
+        if (
+          prefer?.split(",").includes("resolution=merge-duplicates") !== true ||
+          searchParams.get("on_conflict") !== "tenant_id,key"
+        ) {
+          throw new Error("Expected a queue upsert by tenant and key");
+        }
 
-  insert(payload: unknown) {
-    this.operation = "insert";
-    this.payload = payload;
+        state.queues.push(await parsePostgrestJsonBody(init, queueWrite));
 
-    return this;
-  }
-
-  upsert(payload: unknown) {
-    this.operation = "upsert";
-    this.payload = payload;
-
-    return this;
-  }
-
-  eq(column: string, value: unknown) {
-    if (column === "status" && typeof value === "string") {
-      this.statusFilter = value;
-    }
-
-    return this;
-  }
-
-  not(column: string, operator: string, value: unknown) {
-    // PostgREST list syntax: "(a,b)".
-    if (column === "issue_type" && operator === "in") {
-      this.excludedIssueTypes = String(value)
-        .replaceAll(/^\(|\)$/g, "")
-        .split(",")
-        .filter(Boolean);
-      this.state.excludedIssueTypes = this.excludedIssueTypes;
-    }
-
-    return this;
-  }
-
-  order() {
-    return this;
-  }
-
-  limit() {
-    return this;
-  }
-
-  single() {
-    return this;
-  }
-
-  private resolve(): {
-    data: unknown;
-    error: { message: string } | null;
-  } {
-    if (this.table === "mission_control_queues") {
-      if (this.operation === "upsert") {
-        this.state.queues.push(this.payload as Record<string, unknown>);
+        return Response.json({ id: "queue_1" });
       }
 
-      return { data: { id: "queue_1" }, error: null };
-    }
+      if (table === "mission_control_tasks") {
+        state.tasks.push(await parsePostgrestJsonBody(init, taskWrite));
 
-    if (this.table === "mission_control_tasks") {
-      if (this.operation === "insert") {
-        this.state.tasks.push(this.payload as Record<string, unknown>);
+        return Response.json({ id: "task_1" });
       }
 
-      return { data: { id: "task_1" }, error: null };
-    }
-
-    if (this.table === "mission_control_task_links") {
-      if (this.operation === "insert") {
-        this.state.links.push(
-          ...((Array.isArray(this.payload)
-            ? this.payload
-            : [this.payload]) as Record<string, unknown>[]),
+      if (table === "mission_control_task_links") {
+        const links = await parsePostgrestJsonBody(
+          init,
+          z.union([linkWrite, z.array(linkWrite)]),
         );
+
+        state.links.push(...(Array.isArray(links) ? links : [links]));
+
+        return Response.json(null);
       }
 
-      return { data: null, error: null };
+      if (table === "mission_control_task_events") {
+        state.events.push(await parsePostgrestJsonBody(init, eventWrite));
+
+        return Response.json(null);
+      }
     }
 
-    if (this.table === "mission_control_task_events") {
-      if (this.operation === "insert") {
-        this.state.events.push(this.payload as Record<string, unknown>);
+    if (table === "mission_control_attention_items") {
+      const status = searchParams.get("status");
+      const excluded = searchParams.get("issue_type");
+
+      const types = excluded?.startsWith("not.in.(")
+        ? excluded.slice(8, -1).split(",").filter(Boolean)
+        : [];
+
+      if (excluded?.startsWith("not.in.(")) {
+        state.excludedIssueTypes = types;
       }
 
-      return { data: null, error: null };
-    }
-
-    if (this.table === "mission_control_attention_items") {
-      const rows = (
-        this.statusFilter
-          ? this.state.attentionRows.filter(
-              (row) => row.status === this.statusFilter,
-            )
-          : this.state.attentionRows
-      ).filter(
-        (row) => !this.excludedIssueTypes.includes(String(row.issue_type)),
+      return Response.json(
+        state.attentionRows.filter(
+          (row) =>
+            (!status || status === `eq.${row.status}`) &&
+            !types.includes(row.issue_type),
+        ),
       );
-
-      return { data: rows, error: null };
     }
 
-    return { data: null, error: null };
-  }
-
-  then<TResult>(
-    onfulfilled: (value: {
-      data: unknown;
-      error: { message: string } | null;
-    }) => TResult,
-  ): Promise<TResult> {
-    return Promise.resolve(this.resolve()).then(onfulfilled);
-  }
-}
-
-function createStub(state: StubState): AdminSupabaseClient {
-  return {
-    from(table: string) {
-      return new QueryBuilder(table, state);
-    },
-  } as unknown as AdminSupabaseClient;
+    return Response.json(null);
+  });
 }
 
 function stubState(): StubState {
@@ -412,7 +403,7 @@ describe("mission control needs attention", () => {
     ];
 
     const result = await listContributionNeedsAttention({
-      sessionClient: createStub(state) as never,
+      sessionClient: createStub(state),
       tenantId: "tenant_1",
     });
 
@@ -457,7 +448,7 @@ describe("mission control needs attention", () => {
     ];
 
     const result = await listContributionNeedsAttention({
-      sessionClient: createStub(state) as never,
+      sessionClient: createStub(state),
       tenantId: "tenant_1",
     });
 

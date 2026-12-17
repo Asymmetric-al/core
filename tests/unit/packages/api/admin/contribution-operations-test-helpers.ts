@@ -13,7 +13,7 @@ import type {
 export function executeContributionActionFromBag<TContribution = unknown>(
   input: Omit<ExecuteContributionActionInput<TContribution>, "command"> & {
     actionType: ContributionActionType;
-    payload?: Record<string, unknown>;
+    payload?: Parameters<typeof parseContributionCommand>[1];
   },
 ) {
   const { actionType, payload, ...rest } = input;

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const read = (relativePath: string) =>
   readFileSync(
@@ -28,11 +28,18 @@ function lastDefinition(migrations: [string, string][]) {
 
   for (const [file, sql] of migrations) {
     for (const match of sql.matchAll(DEFINITION)) {
+      const [, columns] = match;
+      assert.isDefined(columns);
       last = {
         file,
-        columns: match[1]!
+        columns: columns
           .split(",")
-          .map((column) => column.trim().split(/\s+/)[0]!)
+          .map((column) => {
+            const [name] = column.trim().split(/\s+/);
+            assert.isDefined(name);
+
+            return name;
+          })
           .sort(),
       };
     }
@@ -43,23 +50,36 @@ function lastDefinition(migrations: [string, string][]) {
 
 function migrationColumns(): string[] {
   const last = lastDefinition(forwardMigrations());
-  expect(last).not.toBeNull();
+  assert.isNotNull(last);
 
-  return last!.columns;
+  return last.columns;
 }
 
 function typeColumns(): string[] {
-  const block = read("packages/database/types/database.ts").match(
-    /resolve_verified_host: \{([\s\S]*?)\}\)\[\];/,
+  const source = read("packages/database/types/database.ts");
+
+  const block = /resolve_verified_host: \{([\s\S]*?)\}\)\[\];/.exec(
+    source,
   )?.[1];
 
-  expect(block).toBeTruthy();
-  const pick = block!.match(/Pick<\s*SiteDomain,\s*([^>]*)>/)?.[1] ?? "";
-  const picked = [...pick.matchAll(/"(\w+)"/g)].map((match) => match[1]!);
+  assert.isOk(block);
+  const pick = /Pick<\s*SiteDomain,\s*([^>]*)>/.exec(block)?.[1] ?? "";
 
-  const added = [...block!.matchAll(/^\s*(\w+):/gm)]
-    .map((match) => match[1]!)
-    .filter((name) => name !== "Args" && name !== "Returns");
+  const picked = Array.from(pick.matchAll(/"(\w+)"/g), ([, name]) => {
+    assert.isDefined(name);
+
+    return name;
+  });
+
+  const added: string[] = [];
+
+  for (const [, name] of block.matchAll(/^\s*(\w+):/gm)) {
+    assert.isDefined(name);
+
+    if (name !== "Args" && name !== "Returns") {
+      added.push(name);
+    }
+  }
 
   return [...new Set([...picked, ...added])].sort();
 }

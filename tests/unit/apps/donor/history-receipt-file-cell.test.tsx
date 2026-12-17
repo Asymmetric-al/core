@@ -1,7 +1,26 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import {
+  dataTableFeatures,
+  flexRender,
+  useTable,
+} from "@asym/ui/components/shadcn/data-table/tanstack";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { toDonorHistoryTransaction } from "../../../../packages/database/collections/donor-history";
 import {
@@ -10,14 +29,54 @@ import {
 } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/columns";
 import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
 
-const { ownApiDownloadMock } = vi.hoisted(() => ({
-  ownApiDownloadMock: vi.fn(async () => undefined),
-}));
+const send = vi.fn<typeof fetch>();
+const clicked = vi.fn<(href: string, filename: string) => void>();
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiDownload: ownApiDownloadMock,
-  ownApiFetch: vi.fn(),
-}));
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    send.mockReset().mockResolvedValueOnce(new Response("file")),
+  );
+});
+
+async function downloadReceipt(button: HTMLElement) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static override createObjectURL() {
+        return "blob:download";
+      }
+      static override revokeObjectURL = vi.fn();
+    },
+  );
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    function captureDownload(this: HTMLAnchorElement) {
+      clicked(this.href, this.download);
+    },
+  );
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  expect(send).toHaveBeenCalledExactlyOnceWith(FILE_URL, {
+    cache: "no-store",
+    credentials: "same-origin",
+    headers: new Headers(),
+    signal: undefined,
+  });
+}
+
+afterEach(() => {
+  cleanup();
+
+  if (vi.isFakeTimers()) {
+    vi.advanceTimersByTime(60_000);
+    vi.useRealTimers();
+  }
+
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const FILE_URL =
   "/api/donor/receipt-files/00000000-0000-4000-8000-000000000201";
@@ -38,13 +97,8 @@ function gift(over: Partial<Transaction>): Transaction {
   };
 }
 
-afterEach(() => {
-  cleanup();
-  ownApiDownloadMock.mockClear();
-});
-
 describe("AL-2681 P4b the giving history's receipt cell", () => {
-  it("downloads a paid gift's ready stored file from the donor route, with today's label", () => {
+  it("downloads a paid gift's ready stored file from the donor route, with today's label", async () => {
     render(
       <ReceiptLink
         tx={gift({
@@ -58,18 +112,26 @@ describe("AL-2681 P4b the giving history's receipt cell", () => {
     });
 
     expect(button.textContent).toBe("Receipt");
-    fireEvent.click(button);
-    expect(ownApiDownloadMock).toHaveBeenCalledWith(FILE_URL, {});
+    await downloadReceipt(button);
+    expect(clicked).toHaveBeenCalledExactlyOnceWith(
+      "blob:download",
+      "download",
+    );
   });
 
-  it("prefers the stored file to the old text receipt when both exist", () => {
+  it("prefers the stored file to the old text receipt when both exist", async () => {
     render(
       <ReceiptLink
         tx={gift({ receiptFile: { state: "ready", url: FILE_URL } })}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /Download receipt/ }));
-    expect(ownApiDownloadMock).toHaveBeenCalledWith(FILE_URL, {});
+    await downloadReceipt(
+      screen.getByRole("button", { name: /Download receipt/ }),
+    );
+    expect(clicked).toHaveBeenCalledExactlyOnceWith(
+      "blob:download",
+      "download",
+    );
   });
 
   it("(rule 2, D-18 AL-2681: donor history copy updated to Preparing receipt) says 'Preparing receipt' for a file being made, with no button", () => {
@@ -98,7 +160,7 @@ describe("AL-2681 P4b the giving history's receipt cell", () => {
   });
 });
 
-it("announces Receipt being updated and suppresses the legacy download (D-18 AL-2681: donor history copy updated)", () => {
+test("announces Receipt being updated and suppresses the legacy download (D-18 AL-2681: donor history copy updated)", () => {
   const original = gift({ receiptFile: { state: "reissuing" } });
 
   const tx = toDonorHistoryTransaction({
@@ -113,21 +175,26 @@ it("announces Receipt being updated and suppresses the legacy download (D-18 AL-
   render(<ReceiptLink tx={tx} />);
   expect(screen.getByText("Receipt being updated")).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
-  expect(ownApiDownloadMock).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(clicked).not.toHaveBeenCalled();
 });
 
 describe("AL-2681 RC1-7 donor history net receipt label, separated amounts, and receipt states", () => {
-  function renderAmountCell(tx: Transaction) {
-    const column = columns.find(
-      (candidate) =>
-        "accessorKey" in candidate && candidate.accessorKey === "amount",
-    )!;
+  function AmountCell({ tx }: { tx: Transaction }) {
+    const table = useTable({
+      features: dataTableFeatures,
+      data: [tx],
+      columns,
+    });
 
-    const cell = column.cell as (context: {
-      row: { original: Transaction };
-    }) => React.ReactNode;
+    const cell = table
+      .getRowModel()
+      .rows[0]?.getAllCells()
+      .find((candidate) => candidate.column.id === "amount");
 
-    return render(<>{cell({ row: { original: tx } })}</>);
+    assert.isDefined(cell);
+
+    return flexRender(cell.column.columnDef.cell, cell.getContext());
   }
 
   it("names the net document in both action text and accessible label for a partially refunded or reversed gift", () => {
@@ -169,14 +236,16 @@ describe("AL-2681 RC1-7 donor history net receipt label, separated amounts, and 
   });
 
   it("keeps original, returned, and net amounts separate in the amount cell", () => {
-    renderAmountCell(
-      gift({
-        amount: 100,
-        amountCents: 10_000,
-        refundedAmount: 30,
-        refundedAmountCents: 3000,
-        reversedAmountCents: 2000,
-      }),
+    render(
+      <AmountCell
+        tx={gift({
+          amount: 100,
+          amountCents: 10_000,
+          refundedAmount: 30,
+          refundedAmountCents: 3000,
+          reversedAmountCents: 2000,
+        })}
+      />,
     );
 
     expect(screen.getByText("$100.00")).toBeTruthy();

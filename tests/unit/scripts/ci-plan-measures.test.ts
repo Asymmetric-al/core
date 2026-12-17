@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 const script = path.resolve("scripts/ci/plan-measures.py");
 const python = process.platform === "win32" ? "python" : "python3";
 
-it("keeps missing local evidence distinct from a measured zero and counts waits across midnight", () => {
+test("keeps missing local evidence distinct from a measured zero and counts waits across midnight", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "plan-measures-"));
 
   try {
@@ -39,7 +39,7 @@ it("keeps missing local evidence distinct from a measured zero and counts waits 
   }
 });
 
-it("rejects invalid sample sizes before contacting GitHub", () => {
+test("rejects invalid sample sizes before contacting GitHub", () => {
   const result = spawnSync(
     python,
     [script, "--since", "2026-12-02", "--runs", "0"],
@@ -50,7 +50,7 @@ it("rejects invalid sample sizes before contacting GitHub", () => {
   expect(result.stderr).toContain("positive");
 });
 
-it("uses the first actual gate outcome even when a workflow later passed", () => {
+test("uses the first actual gate outcome even when a workflow later passed", () => {
   const fixture = [
     "import runpy,sys",
     "from datetime import date",
@@ -69,7 +69,7 @@ it("uses the first actual gate outcome even when a workflow later passed", () =>
   expect(run.stdout).toContain("1 missing/cancelled");
 });
 
-it("counts a cancelled gate with GitHub's job deadline annotation as a failed first attempt", () => {
+test("counts a cancelled gate with GitHub's job deadline annotation as a failed first attempt", () => {
   const fixture = [
     "import runpy,sys",
     "from datetime import date",
@@ -93,7 +93,7 @@ it("counts a cancelled gate with GitHub's job deadline annotation as a failed fi
   expect(result.stdout).toContain("1 missing/cancelled");
 });
 
-it("reports the oldest date covered when the gate query hits GitHub's cap", () => {
+test("reports the oldest date covered when the gate query hits GitHub's cap", () => {
   const fixture = [
     "import runpy,sys",
     "from datetime import date",
@@ -114,7 +114,7 @@ it("reports the oldest date covered when the gate query hits GitHub's cap", () =
   expect(result.stdout).toContain("2026-12-01");
 });
 
-it("excludes rerun waits from the browser-round duration", () => {
+test("excludes rerun waits from the browser-round duration", () => {
   const fixture = [
     "import runpy,sys",
     "from datetime import date",

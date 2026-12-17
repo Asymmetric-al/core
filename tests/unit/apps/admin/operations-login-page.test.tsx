@@ -1,25 +1,29 @@
 // @vitest-environment node
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { isValidElement } from "react";
+import type { LoginScreenProps } from "@asym/ui/components/auth/LoginScreen";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const state = vi.hoisted(() => ({
   headers: new Headers(),
-  demoOnly: true,
   visitor: [] as unknown[],
   screen: [] as { nextPath: string | null; demoOnly: boolean }[],
   forgotPasswordHref: [] as (string | null | undefined)[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The login page runs outside a Next request. Supply each operations host and proxy stamp to the real sign-in address check.
 vi.mock("next/headers", () => ({
   headers: async () => state.headers,
-}));
-
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    get DEMO_ONLY_LOGIN() {
-      return state.demoOnly;
-    },
-  },
 }));
 
 vi.mock("@asym/auth/auth-screen", () => ({
@@ -29,54 +33,65 @@ vi.mock("@asym/auth/auth-screen", () => ({
     state.visitor.push(params);
     const next = params.searchParams?.next;
 
-    return { nextPath: typeof next === "string" ? next : null };
+    return { nextPath: Array.isArray(next) ? null : (next ?? null) };
   },
 }));
 
-vi.mock("@asym/ui/components/auth/LoginScreen", () => ({
-  LoginScreen: (props: {
-    nextPath: string | null;
-    demoOnly: boolean;
-    forgotPasswordHref?: string | null;
-  }) => {
-    state.screen.push({ nextPath: props.nextPath, demoOnly: props.demoOnly });
-    state.forgotPasswordHref.push(props.forgotPasswordHref);
+vi.stubEnv("DEMO_ONLY_LOGIN", "true");
 
-    return null;
-  },
-}));
+vi.stubEnv("SKIP_ENV_VALIDATION", "0");
 
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/payload-clipboard",
-  () => ({ PayloadClipboardReset: () => null }),
-);
+const { QueryProvider } = await import("@asym/database/providers");
+const { LoginScreen } = await import("@asym/ui/components/auth/LoginScreen");
 
 const { default: LoginPage } =
   await import("../../../../apps/admin/app/(auth)/login/page");
 
 const OPS = "ops.test";
 
-type Element = {
-  props: { children: { type: unknown; props: unknown }[] };
-};
-
 async function render(next: string) {
-  const element = (await LoginPage({
+  const page: React.ReactElement<React.PropsWithChildren> = await LoginPage({
     searchParams: Promise.resolve({ next }),
-  })) as unknown as Element;
+  });
 
-  for (const child of element.props.children) {
-    if (typeof child.type === "function") {
-      (child.type as (props: unknown) => unknown)(child.props);
+  const router = {
+    bfcacheId: "initial",
+    back: vi.fn(),
+    forward: vi.fn(),
+    refresh: vi.fn(),
+    replace: vi.fn(),
+    push: vi.fn(),
+    prefetch: vi.fn(),
+  };
+
+  renderToStaticMarkup(
+    <AppRouterContext value={router}>
+      <QueryProvider>{page}</QueryProvider>
+    </AppRouterContext>,
+  );
+
+  const { children } = page.props;
+
+  const content: readonly React.ReactNode[] = Array.isArray(children)
+    ? children
+    : [children];
+
+  for (const child of content) {
+    if (isValidElement<LoginScreenProps>(child) && child.type === LoginScreen) {
+      const { nextPath, demoOnly, forgotPasswordHref } = child.props;
+      state.screen.push({ nextPath, demoOnly });
+      state.forgotPasswordHref.push(forgotPasswordHref);
     }
   }
 
-  return state.screen.at(-1)!;
+  const screen = state.screen.at(-1);
+  assert.isDefined(screen);
+
+  return screen;
 }
 
 beforeEach(() => {
   state.headers = new Headers({ host: OPS });
-  state.demoOnly = true;
   state.visitor = [];
   state.screen = [];
   state.forgotPasswordHref = [];

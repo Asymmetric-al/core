@@ -206,7 +206,16 @@ describe("verifySessionSelects", () => {
       roots: ["packages/api/src"],
     }).filter((s) => s.file === "packages/api/src/cms/publish/reads.ts");
 
-    const tables = sites.map((s) => s.table).sort();
+    const tables = sites
+      .map((s) => s.table)
+      .sort((left, right) => {
+        if (String(left) === String(right)) {
+          return 0;
+        }
+
+        return String(left) < String(right) ? -1 : 1;
+      });
+
     expect(tables).toEqual([
       "publication_reach_defaults",
       "site_release_heads",
@@ -214,7 +223,7 @@ describe("verifySessionSelects", () => {
     ]);
 
     const registered = SESSION_READ_SELECTS.filter(
-      (entry) => entry.file === "packages/api/src/cms/publish/reads.ts",
+      (candidate) => candidate.file === "packages/api/src/cms/publish/reads.ts",
     );
 
     expect(registered).toHaveLength(3);

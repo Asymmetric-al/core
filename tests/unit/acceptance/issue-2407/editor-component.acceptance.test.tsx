@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 /**
  * #2407 PR (a) criterion 15 [A]: LegacyRichTextEditor with `imagePurpose`
  * posts FormData { file, purpose } with the session bearer to
@@ -24,15 +24,15 @@ import type { LegacyRichTextEditorProps } from "../../../../packages/ui/componen
 const URL = "/api/media/44444444-4444-4444-8444-444444444444";
 const fileInput = (c: HTMLElement) => c.querySelector('input[type="file"]');
 
-function mount(extra: Record<string, unknown>) {
-  const onChange = vi.fn();
+function mount(extra: Partial<LegacyRichTextEditorProps>) {
+  const onChange = vi.fn<LegacyRichTextEditorProps["onChange"]>();
 
   const props = {
     "aria-label": "Editor",
     value: "",
     onChange,
     ...extra,
-  } as LegacyRichTextEditorProps;
+  } satisfies LegacyRichTextEditorProps;
 
   return { onChange, ...render(<LegacyRichTextEditor {...props} />) };
 }
@@ -45,10 +45,13 @@ afterEach(() => {
 describe("#2407a criterion 15 [A] editor component", () => {
   it("#2407a criterion 15 (WP7 2a: care purposes only): with imagePurpose it posts { file, purpose } with the session bearer to /api/upload/editor-image, inserts the returned url and never calls storage.from (M20; D-18, AL-2671 N6 PR 1: the session rides in the cookie, never as a bearer)", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ url: URL, path: URL }), {
-        status: 201,
-        headers: { "content-type": "application/json" },
-      }),
+      Response.json(
+        { url: URL, path: URL },
+        {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        },
+      ),
     );
 
     const { container, onChange } = mount({ imagePurpose: "care-thread" });
@@ -59,13 +62,20 @@ describe("#2407a criterion 15 [A] editor component", () => {
       type: "image/png",
     });
 
-    fireEvent.change(input!, { target: { files: [file] } });
+    if (!input) {
+      throw new Error("Missing upload input");
+    }
+
+    fireEvent.change(input, { target: { files: [file] } });
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
 
-    const [url, init] = fetch.mock.calls[0]! as [
-      string | URL | Request,
-      RequestInit,
-    ];
+    const [call] = fetch.mock.calls;
+
+    if (!call?.[1]) {
+      throw new Error("Missing editor image upload request options");
+    }
+
+    const [url, init] = call;
 
     expect(String(url instanceof Request ? url.url : url)).toMatch(
       /(^|\/)api\/upload\/editor-image$/,
@@ -74,7 +84,12 @@ describe("#2407a criterion 15 [A] editor component", () => {
     expect(new Headers(init.headers).has("authorization")).toBe(false);
     expect(init.credentials).toBe("same-origin");
     expect(init.body).toBeInstanceOf(FormData);
-    const body = init.body as FormData;
+    const { body } = init;
+
+    if (!(body instanceof FormData)) {
+      throw new TypeError("Upload body must be FormData");
+    }
+
     expect(body.get("purpose")).toBe("care-thread");
     expect(body.get("file")).toBe(file);
     await waitFor(() => expect(onChange.mock.calls.at(-1)?.[0]).toContain(URL));
@@ -129,13 +144,19 @@ describe("#2407a criterion 15 [A] editor component", () => {
       type: "image/png",
     });
 
-    fireEvent.change(fileInput(container)!, { target: { files: [file] } });
+    const input = fileInput(container);
+
+    if (!input) {
+      throw new Error("Missing feed upload input");
+    }
+
+    fireEvent.change(input, { target: { files: [file] } });
     await waitFor(() =>
       expect(onChange.mock.calls.at(-1)?.[0]).toContain(`/api/media/${ASSET}`),
     );
 
-    const urls = fetch.mock.calls.map(([input]) =>
-      String(input instanceof Request ? input.url : input),
+    const urls = fetch.mock.calls.map(([target]) =>
+      String(target instanceof Request ? target.url : target),
     );
 
     expect(urls.some((url) => url.endsWith("/api/upload/editor-image"))).toBe(
@@ -144,9 +165,13 @@ describe("#2407a criterion 15 [A] editor component", () => {
     expect(
       urls.filter((url) => url.endsWith("/api/updates/media/start")),
     ).toHaveLength(1);
-    const put = fetch.mock.calls.find(([input]) => String(input) === SIGNED)!;
-    expect((put[1] as RequestInit).method).toBe("PUT");
-    expect((put[1] as RequestInit).body).toBe(file);
+
+    const put = fetch.mock.calls.find(
+      ([target]) => !(target instanceof Request) && String(target) === SIGNED,
+    );
+
+    expect(put?.[1]?.method).toBe("PUT");
+    expect(put?.[1]?.body).toBe(file);
     expect(
       urls.filter((url) => url.endsWith("/api/updates/media/finalize")),
     ).toHaveLength(1);
@@ -184,7 +209,10 @@ describe("#2407a criterion 15 [A] editor component", () => {
   });
 
   it("#2407a criterion 15: onImageClick still renders the click button, not the upload input", () => {
-    const { container, getByLabelText } = mount({ onImageClick: vi.fn() });
+    const { container, getByLabelText } = mount({
+      onImageClick: vi.fn<() => void>(),
+    });
+
     expect(getByLabelText("Insert image")).toBeDefined();
     expect(fileInput(container)).toBeNull();
   });

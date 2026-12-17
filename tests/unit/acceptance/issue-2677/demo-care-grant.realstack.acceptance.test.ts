@@ -1,7 +1,9 @@
+import type { Json } from "@asym/database/types";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -38,7 +40,7 @@ type Written = {
   granted_by: string | null;
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -64,12 +66,14 @@ describe("AL-2677 WP4b part 1b: the demonstration Member Care grant (migration t
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b part 1b: the demonstration Member Care grant (real stack; every check is rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const notices: string[] = [];
 
     beforeAll(async () => {
       await db.connect();
-      db.on("notice", (notice) => notices.push(notice.message ?? ""));
+      db.on("notice", (notice) => {
+        notices.push(notice.message ?? "");
+      });
     });
 
     afterAll(() => db.end());
@@ -112,7 +116,7 @@ describe.skipIf(!ADMIN_URL)(
         action: string;
         resource_type: string;
         resource_id: string;
-        details: Record<string, unknown>;
+        details: Json;
       }>(
         `select a.tenant_id, a.user_id, a.action, a.resource_type,
                 a.resource_id, a.details
@@ -150,9 +154,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("select pg_catalog.txid_current()");
         const first = await grant();
         const rows = await writtenMemberships();
+        const membershipId: unknown = expect.any(String);
+
         expect(rows).toEqual([
           {
-            id: expect.any(String),
+            id: membershipId,
             user_id: OWNER,
             tenant_id: DEMO,
             role: "staff",
@@ -165,23 +171,28 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(first.join("\n")).toMatch(/granted/i);
         const audit = await writtenAudit();
+        const membership = readRequiredRow(rows[0]);
+        const grantingMigration: unknown = expect.stringContaining(SUFFIX);
+
+        const details: unknown = expect.objectContaining({
+          target_user_id: OWNER,
+          granted_by_migration: grantingMigration,
+          to: {
+            membership_id: membership.id,
+            role: "staff",
+            staff_role: "member_care",
+            is_tenant_admin: false,
+          },
+        });
+
         expect(audit).toEqual([
           {
             tenant_id: DEMO,
             user_id: null,
             action: "membership_granted",
             resource_type: "membership",
-            resource_id: rows[0]!.id,
-            details: expect.objectContaining({
-              target_user_id: OWNER,
-              granted_by_migration: expect.stringContaining(SUFFIX),
-              to: {
-                membership_id: rows[0]!.id,
-                role: "staff",
-                staff_role: "member_care",
-                is_tenant_admin: false,
-              },
-            }),
+            resource_id: membership.id,
+            details,
           },
         ]);
 

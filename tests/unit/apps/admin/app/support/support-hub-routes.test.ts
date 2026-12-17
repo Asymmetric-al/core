@@ -32,7 +32,7 @@ describe("support hub routes", () => {
     );
 
     expect(source).toContain(
-      "ticket: (id: string) => `/support/tickets/${encodeURIComponent(id)}`",
+      `ticket: (id: string) => \`/support/tickets/\${encodeURIComponent(id)}\``,
     );
   });
 });

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
-
+import { z } from "zod";
 import {
   ALLOWLIST,
   FACTORY,
@@ -144,7 +144,7 @@ const SITES: [string, string, string, number[], number[]][] = [
 ];
 
 /** Files that are never sites (exempt paths, tests, build output), plus listed shrinks. */
-const CLEAN: Record<string, string> = {
+const CLEAN = {
   "packages/database/supabase/admin.ts": `export function getAdminClient() { return process.env.${K}; }`,
   "packages/api/src/workflows/admin-client.ts": `${call(1)}export function requireWorkflowAdminClient() {}`,
   "packages/api/src/shared/with-operation.ts": `${call(1)}export function withPlatformOperation(h) { return h; }`,
@@ -167,19 +167,10 @@ const CLEAN: Record<string, string> = {
       "packages/fx/node_modules/g.ts",
     ].map((f) => [f, `${call(1)}process.env.${K};`]),
   ),
-};
+} satisfies Record<string, string>;
 
-const e = (
-  file: string,
-  kind: string,
-  count: number,
-  reason?: string,
-): Entry => ({
-  file,
-  kind,
-  count,
-  ...(reason === undefined ? {} : { reason }),
-});
+const e = (file: string, kind: string, count: number, reason?: string): Entry =>
+  reason === undefined ? { file, kind, count } : { file, kind, count, reason };
 
 const CLEAN_LIST: Entry[] = [
   e("packages/api/src/workflows/admin-client.ts", "admin_client", 1),
@@ -362,18 +353,24 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
   });
 });
 
-type Allow = {
-  version: number;
-  ruling: string;
-  frozen_at: string;
-  entries: (Entry & {
-    lines: unknown;
-    path_ref: unknown;
-    follow_up: unknown;
-  })[];
-};
+const allowSchema = z.looseObject({
+  version: z.number(),
+  ruling: z.string(),
+  frozen_at: z.string(),
+  entries: z.array(
+    z.looseObject({
+      file: z.string(),
+      kind: z.string(),
+      count: z.number(),
+      reason: z.string().optional(),
+    }),
+  ),
+});
 
-const doc = () => JSON.parse(read(ALLOWLIST) || "null") as Allow | null;
+type Allow = z.infer<typeof allowSchema>;
+
+const doc = () =>
+  allowSchema.nullable().parse(JSON.parse(read(ALLOWLIST) || "null"));
 
 const CEILING_TOTALS = [
   [...CEILING.values()].reduce((a, n) => a + n, 0),
@@ -437,18 +434,23 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
   it("9: the allowlist is the frozen v1 list, at or under the reviewed ceiling (removals pass) (D-18: AL-2671 ruling-pin-tax Q1: limits read from the gate's ceiling)", () => {
     const d = doc();
     expect(d, `${ALLOWLIST} exists and is JSON`).not.toBeNull();
-    expect([d!.version, d!.ruling, d!.frozen_at]).toEqual([
+
+    if (!d) {
+      throw new Error(`Missing ${ALLOWLIST}`);
+    }
+
+    expect([d.version, d.ruling, d.frozen_at]).toEqual([
       1,
       "Samson Q4, Oct 24, 2026",
       "c541b84b",
     ]);
-    const keys = d!.entries.map((x) => `${x.file}\0${x.kind}`);
+    const keys = d.entries.map((x) => `${x.file}\0${x.kind}`);
     expect(keys).toEqual([...new Set(keys)].sort());
 
-    for (const x of d!.entries) {
+    for (const x of d.entries) {
       expect(KINDS, x.file).toContain(x.kind);
       expect(Number.isInteger(x.count) && x.count > 0, x.file).toBe(true);
-      expect(String(x.reason ?? "").trim(), `${x.file} reason`).not.toBe("");
+      expect((x.reason ?? "").trim(), `${x.file} reason`).not.toBe("");
 
       for (const k of ["lines", "path_ref", "follow_up"] as const) {
         expect(x, x.file).toHaveProperty(k);
@@ -456,16 +458,28 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
     }
 
     for (const k of KINDS) {
-      const xs = d!.entries.filter((x) => x.kind === k);
+      const xs = d.entries.filter((x) => x.kind === k);
       const got = [xs.reduce((n, x) => n + x.count, 0), xs.length];
       const rows = [...CEILING].filter(([key]) => key.split(" ")[1] === k);
       const limit = [rows.reduce((a, [, n]) => a + n, 0), rows.length];
-      const ok = got.every((n, i) => n <= limit[i]!);
+
+      const ok = got.every((n, i) => {
+        const max = limit[i];
+
+        return max !== undefined && n <= max;
+      });
+
       expect(ok, `${k} ${got.join("/")} <= ${limit.join("/")}`).toBe(true);
     }
 
-    const got = live(d!);
-    const ok = got.every((n, i) => n <= CEILING_TOTALS[i]!);
+    const got = live(d);
+
+    const ok = got.every((n, i) => {
+      const max = CEILING_TOTALS[i];
+
+      return max !== undefined && n <= max;
+    });
+
     expect(ok, `${got.join("/")} <= ${CEILING_TOTALS.join("/")}`).toBe(true);
   });
 
@@ -475,8 +489,11 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
 
     const counted = Object.fromEntries(
       listedBy(KEY_RE, files)
-        .map((f) => [f, readFileSync(f, "utf-8").match(KEY_RE)?.length ?? 0])
-        .filter(([, n]) => n),
+        .map(
+          (f) =>
+            [f, readFileSync(f, "utf-8").match(KEY_RE)?.length ?? 0] as const,
+        )
+        .filter(([, n]) => n > 0),
     );
 
     expect(listedOf("service_role_key")).toEqual(counted);
@@ -491,11 +508,14 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
 
     const counted = Object.fromEntries(
       listedBy(FORWARD_NAME, files)
-        .map((f) => [
-          f,
-          readFileSync(f, "utf-8").match(FORWARD_RE)?.length ?? 0,
-        ])
-        .filter(([, n]) => n),
+        .map(
+          (f) =>
+            [
+              f,
+              readFileSync(f, "utf-8").match(FORWARD_RE)?.length ?? 0,
+            ] as const,
+        )
+        .filter(([, n]) => n > 0),
     );
 
     expect(Object.keys(counted).length).toBeGreaterThan(0);
@@ -505,7 +525,11 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
   it("11: the gate passes on this checkout without counting itself, and its scan equals the allowlist exactly (sites, files, per kind)", () => {
     const r = spawnSync(process.execPath, [GATE], { encoding: "utf-8" });
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
-    const d = doc()!;
+    const d = doc();
+
+    if (!d) {
+      throw new Error(`Missing ${ALLOWLIST}`);
+    }
 
     const per = KINDS.map((k) => {
       const n = d.entries.filter((x) => x.kind === k);
@@ -517,7 +541,13 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
     const scan = `${sites} sites in ${files} files (${per.join(", ")})`;
     expect(r.stdout, "the gate's scan equals the allowlist").toContain(scan);
     expect(
-      JSON.parse(read("package.json")).scripts["verify:service-role-clients"],
+      z
+        .looseObject({
+          scripts: z.looseObject({ "verify:service-role-clients": z.string() }),
+        })
+        .parse(JSON.parse(read("package.json"))).scripts[
+        "verify:service-role-clients"
+      ],
     ).toContain(GATE);
   });
 });

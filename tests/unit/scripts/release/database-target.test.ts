@@ -30,17 +30,25 @@ describe("release database target", () => {
   it("refuses another project, another role, an unencrypted link or routing overrides", () => {
     const other = pooled.replace(ref, "zzzzzzzzzzzzzzzzzzzz");
 
-    for (const [databaseUrl, role] of [
-      [other, "postgres"],
-      [pooled, "cms_owner"],
-      [pooled.replace("?sslmode=verify-full", ""), "postgres"],
-      [`${pooled}&host=evil.example`, "postgres"],
-      ["not a url", "postgres"],
-      ["mysql://x@db.abcdefghijklmnopqrst.supabase.co/x", "postgres"],
-    ]) {
+    for (const [databaseUrl, role, refusal] of [
+      [other, "postgres", `does not address project ${ref} as postgres`],
+      [pooled, "cms_owner", `does not address project ${ref} as cms_owner`],
+      [
+        pooled.replace("?sslmode=verify-full", ""),
+        "postgres",
+        "must set sslmode=verify-full",
+      ],
+      [`${pooled}&host=evil.example`, "postgres", "carries routing overrides"],
+      ["not a url", "postgres", "is not a valid URL"],
+      [
+        "mysql://x@db.abcdefghijklmnopqrst.supabase.co/x",
+        "postgres",
+        "is not a Postgres URL",
+      ],
+    ] as const) {
       expect(() =>
         assertDatabaseTarget({ databaseUrl, projectRef: ref, role }),
-      ).toThrow();
+      ).toThrow(refusal);
     }
   });
 
@@ -66,25 +74,54 @@ describe("release database target", () => {
   // Review L1: the pooled host is Supabase's pattern, not a suffix, and one
   // host rule refuses a list, an escape, upper case and a trailing dot.
   it.each([
-    ["a host list", "evil.example,aws-0-us-east-1.pooler.supabase.com"],
-    ["an escaped comma", "evil.example%2Caws-0-us-east-1.pooler.supabase.com"],
-    ["an escaped slash", "%2Ftmp%2Fx.pooler.supabase.com"],
-    ["upper case", "AWS-0-US-EAST-1.pooler.supabase.com"],
-    ["a trailing dot", "aws-0-us-east-1.pooler.supabase.com."],
-    ["a bare pooler subdomain", "x.pooler.supabase.com"],
-    ["a look-alike domain", "evilpooler.supabase.com"],
+    [
+      "a host list",
+      "evil.example,aws-0-us-east-1.pooler.supabase.com",
+      "its host holds a comma, a percent sign or a slash",
+    ],
+    [
+      "an escaped comma",
+      "evil.example%2Caws-0-us-east-1.pooler.supabase.com",
+      "its host holds a comma, a percent sign or a slash",
+    ],
+    [
+      "an escaped slash",
+      "%2Ftmp%2Fx.pooler.supabase.com",
+      "its host holds a comma, a percent sign or a slash",
+    ],
+    [
+      "upper case",
+      "AWS-0-US-EAST-1.pooler.supabase.com",
+      "its host is not lower case",
+    ],
+    [
+      "a trailing dot",
+      "aws-0-us-east-1.pooler.supabase.com.",
+      "its host has an empty label",
+    ],
+    [
+      "a bare pooler subdomain",
+      "x.pooler.supabase.com",
+      `does not address project ${ref} as postgres`,
+    ],
+    [
+      "a look-alike domain",
+      "evilpooler.supabase.com",
+      `does not address project ${ref} as postgres`,
+    ],
     [
       "the pooler's name under another domain",
       "aws-0-x.pooler.supabase.com.evil.example",
+      `does not address project ${ref} as postgres`,
     ],
-  ])("refuses a pooled address with %s as its host", (_case, host) => {
+  ])("refuses a pooled address with %s as its host", (_case, host, refusal) => {
     expect(() =>
       assertDatabaseTarget({
         databaseUrl: `postgresql://postgres.${ref}@${host}:6543/postgres?sslmode=verify-full`,
         projectRef: ref,
         role: "postgres",
       }),
-    ).toThrow();
+    ).toThrow(refusal);
   });
 
   it("accepts both pooler clusters the projects use", () => {
@@ -206,7 +243,7 @@ describe("release database target", () => {
         projectRef: ref,
         role: "postgres",
       }),
-    ).toThrow();
+    ).toThrow("A hosted release refuses a loopback database.");
     expect(() =>
       assertDatabaseTarget({
         databaseUrl: local,

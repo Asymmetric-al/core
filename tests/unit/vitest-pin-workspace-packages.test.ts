@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 import { createViteServer } from "vitest/node";
 
 import {
@@ -46,7 +46,7 @@ describe("pinWorkspacePackages", () => {
           "packages/database/supabase/admin.ts",
         ],
         ["@asym/auth/context", "packages/auth/context.ts"],
-      ]) {
+      ] as const) {
         const resolved =
           await server.environments.ssr.pluginContainer.resolveId(
             source,
@@ -118,7 +118,9 @@ describe("workspace package export boundaries", () => {
       expect((await resolve("@asym/fixture/public"))?.id).toBe(
         path.join(dir, "public.js"),
       );
-      await expect(resolve("@asym/fixture/private")).rejects.toThrow();
+      await expect(resolve("@asym/fixture/private")).rejects.toThrow(
+        /private|Failed to resolve entry for package/i,
+      );
     } finally {
       await server.close();
       rmSync(root, { recursive: true, force: true });
@@ -184,7 +186,7 @@ const exportCases = [
   },
 ] as const;
 
-it.each(exportCases)(
+test.each(exportCases)(
   "preserves $label",
   async ({ exports, subpath, expected }) => {
     const root = mkdtempSync(path.join(tmpdir(), "workspace-exports-"));
@@ -240,16 +242,47 @@ it.each(exportCases)(
           { cwd: dir, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
         ).trim();
 
-      if (expected === null) {
-        await expect(resolved).rejects.toThrow();
-        expect(nodeResolve).toThrow();
-      } else {
-        expect((await resolved)?.id).toBe(path.join(dir, expected));
+      const [vite, node] = await Promise.allSettled([
+        resolved.then((result) => result?.id),
+        Promise.resolve().then(() =>
+          exports === undefined ? undefined : fileURLToPath(nodeResolve()),
+        ),
+      ]);
 
-        if (exports !== undefined) {
-          expect(fileURLToPath(nodeResolve())).toBe(path.join(dir, expected));
+      const target = expected === null ? undefined : path.join(dir, expected);
+
+      const outcome = (result: PromiseSettledResult<string | undefined>) => {
+        if (result.status === "fulfilled") {
+          return { status: result.status, value: result.value, message: "" };
         }
-      }
+
+        const error: unknown = result.reason;
+        assert.instanceOf(error, Error);
+
+        return {
+          status: result.status,
+          message: error.message,
+          value: undefined,
+        };
+      };
+
+      const viteResult = outcome(vite);
+      const nodeResult = outcome(node);
+      const status = expected === null ? "rejected" : "fulfilled";
+      expect(viteResult.status).toBe(status);
+      expect(viteResult.value).toBe(target);
+      expect(viteResult.message).toMatch(
+        expected === null
+          ? /private|Failed to resolve entry for package/i
+          : /^$/,
+      );
+      expect(nodeResult.status).toBe(status);
+      expect(nodeResult.value).toBe(exports === undefined ? undefined : target);
+      expect(nodeResult.message).toMatch(
+        expected === null
+          ? /ERR_PACKAGE_PATH_NOT_EXPORTED|ERR_MODULE_NOT_FOUND/
+          : /^$/,
+      );
     } finally {
       await server.close();
       rmSync(root, { recursive: true, force: true });

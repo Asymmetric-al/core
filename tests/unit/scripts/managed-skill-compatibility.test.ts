@@ -19,6 +19,11 @@ import {
   formatManagedSkillOutput,
 } from "../../../scripts/lib/managed-skill-compatibility.mjs";
 
+import guidance from "../../../scripts/refresh-overlays/components-build-cn.json" with { type: "json" };
+import componentsLegacy from "../../fixtures/managed-skill-refresh/components-build-legacy-guidance.json" with { type: "json" };
+import componentsPrevious from "../../fixtures/managed-skill-refresh/components-build-previous-core.json" with { type: "json" };
+import manifest from "../../fixtures/managed-skill-refresh/source-manifest.json" with { type: "json" };
+
 const repo = process.cwd();
 const fixtureRoot = path.join(repo, "tests/fixtures/managed-skill-refresh");
 const roots: string[] = [];
@@ -40,41 +45,11 @@ const emil = [
   "write-swift",
 ];
 
-const componentsLegacy = JSON.parse(
-  await readFile(
-    path.join(fixtureRoot, "components-build-legacy-guidance.json"),
-    "utf-8",
-  ),
-) as {
-  files: Record<string, string>;
-  compiledState: string;
-  compiledRender: string;
-  compiledComposition: string;
-  compiledChapter4: string;
-  compiledToc: string;
-  skillIndex: string;
-  readmeIndex: string;
-  compositionIndex: string;
-  retainedCompiledSections: Record<string, string>;
-  retainedSectionMetadata: Record<string, string>;
-};
-
 // The full previous-Core capture predates this correction. Restore the
 // independently captured legacy composition/state blocks and literal helper
 // recipes into it; no input or expected text is derived from adapter rules.
 // Historical raw/rights captures remain unchanged.
-const componentsPrevious = JSON.parse(
-  await readFile(
-    path.join(fixtureRoot, "components-build-previous-core.json"),
-    "utf-8",
-  ),
-) as {
-  files: Record<string, string>;
-  retainedCompiledSections: Record<string, string>;
-  retainedSectionMetadata: Record<string, string>;
-};
-
-const componentsRawFiles: Record<string, string> = {
+const componentsRawFiles = {
   ...componentsPrevious.files,
   ...componentsLegacy.files,
   "references/upstream.md":
@@ -84,15 +59,16 @@ const componentsRawFiles: Record<string, string> = {
 };
 
 function restoreCompiledChapter(number: number, raw: string) {
-  const content = componentsRawFiles["AGENTS.md"]!;
+  const content = componentsRawFiles["AGENTS.md"];
   const headings = [...content.matchAll(/^## (\d+)\. /gmu)];
   const index = headings.findIndex((heading) => Number(heading[1]) === number);
+  const heading = headings[index];
 
-  if (index === -1) {
+  if (heading === undefined) {
     throw new Error("Missing independent compiled fixture chapter");
   }
 
-  const from = headings[index]!.index;
+  const from = heading.index;
   const through = headings[index + 1]?.index ?? content.length;
   componentsRawFiles["AGENTS.md"] =
     `${content.slice(0, from) + raw.trimEnd()}\n\n${content.slice(through)}`;
@@ -104,41 +80,104 @@ restoreCompiledChapter(6, componentsLegacy.compiledState);
 
 restoreCompiledChapter(9, componentsLegacy.compiledRender);
 
-componentsRawFiles["AGENTS.md"] = `${componentsRawFiles["AGENTS.md"]!.replace(
-  /^9\. \[Render Composition\].+\n[ \t]+- 9\.1.+$/mu,
-  componentsLegacy.compiledToc.trim(),
-).replace(
-  'import { cn } from "@asym/ui/lib/utils";',
-  'import { cn } from "@/lib/utils";',
-)}\n## 17. Unrelated retained chapter\n\nSentinel guidance remains unchanged.\n`;
+componentsRawFiles["AGENTS.md"] = `${componentsRawFiles["AGENTS.md"]
+  .replace(
+    /^9\. \[Render Composition\].+\n[ \t]+- 9\.1.+$/mu,
+    componentsLegacy.compiledToc.trim(),
+  )
+  .replace(
+    'import { cn } from "@asym/ui/lib/utils";',
+    'import { cn } from "@/lib/utils";',
+  )}\n## 17. Unrelated retained chapter\n\nSentinel guidance remains unchanged.\n`;
 
 componentsRawFiles["rules/overview.md"] = componentsRawFiles[
   "rules/overview.md"
-]!.replace(
+].replace(
   'import { cn } from "@asym/ui/lib/utils";',
   'import { cn } from "@/lib/utils";',
 );
 
 componentsRawFiles["rules/styling.md"] = componentsRawFiles[
   "rules/styling.md"
-]!.replace(
+].replace(
   'import { cn } from "@asym/ui/lib/utils";',
   'import { type ClassValue, clsx } from "clsx";\nimport { twMerge } from "tailwind-merge";\n\nexport function cn(...inputs: ClassValue[]) {\n  return twMerge(clsx(inputs));\n}',
 );
 
-componentsRawFiles["SKILL.md"] = `${componentsRawFiles["SKILL.md"]!.replace(
+componentsRawFiles["SKILL.md"] = `${componentsRawFiles["SKILL.md"].replace(
   /^\|\s*9\s*\|.+$/mu,
-  componentsLegacy.skillIndex
-    .split("\n")
-    .find((line: string) => /^\|\s*9\s*\|/u.test(line))!,
+  String(
+    componentsLegacy.skillIndex
+      .split("\n")
+      .find((line: string) => /^\|\s*9\s*\|/u.test(line)),
+  ),
 )}\nExisting Base UI overlay stays intact.\n`;
 
-componentsRawFiles["README.md"] = componentsRawFiles["README.md"]!.replace(
+componentsRawFiles["README.md"] = componentsRawFiles["README.md"].replace(
   /^\|\s*9\s*\|.+$/mu,
-  componentsLegacy.readmeIndex
-    .split("\n")
-    .find((line: string) => /^\|\s*9\s*\|/u.test(line))!,
+  String(
+    componentsLegacy.readmeIndex
+      .split("\n")
+      .find((line: string) => /^\|\s*9\s*\|/u.test(line)),
+  ),
 );
+
+const references = Object.entries(componentsRawFiles).filter(([relative]) =>
+  relative.startsWith("references/"),
+);
+
+const cnFiles = [
+  "SKILL.md",
+  "README.md",
+  "AGENTS.md",
+  "rules/overview.md",
+  "rules/styling.md",
+  "rules/npm.md",
+];
+
+function replaceAdaptedImport(
+  content: string,
+  shared: string,
+  legacyImport: string,
+) {
+  const noticeFrom = content.indexOf("<!-- CORE-COMPONENTS-CN-START -->");
+
+  const noticeThrough =
+    content.indexOf("<!-- CORE-COMPONENTS-CN-END -->") +
+    "<!-- CORE-COMPONENTS-CN-END -->".length;
+
+  let at = content.indexOf(shared);
+
+  if (at >= noticeFrom && at < noticeThrough) {
+    at = content.indexOf(shared, noticeThrough);
+  }
+
+  expect(at).toBeGreaterThan(0);
+
+  return content.slice(0, at) + content.slice(at).replace(shared, legacyImport);
+}
+
+function stylingImport() {
+  const rule = guidance.replacements.find(
+    (row) => row.path === "rules/styling.md" && row.allowRepeatedCore === true,
+  );
+
+  if (rule === undefined) {
+    throw new TypeError("Missing styling import replacement");
+  }
+
+  return rule.upstream;
+}
+
+function replaceRawImport(
+  content: string,
+  upstream: string,
+  legacyImport: string,
+) {
+  expect(content).toContain(upstream);
+
+  return content.replace(upstream, legacyImport);
+}
 
 async function componentsFixture() {
   await mkdir(path.join(repo, ".tmp"), { recursive: true });
@@ -223,14 +262,12 @@ async function rawTree(name: string, target: string, relative = "") {
   })) {
     const from = path.join(fixtureRoot, name, relative, entry.name);
 
-    if (entry.isDirectory()) {
-      await rawTree(name, target, path.join(relative, entry.name));
-    } else {
-      await cp(
-        from,
-        path.join(target, relative, entry.name.replace(/\.raw$/u, "")),
-      );
-    }
+    await (entry.isDirectory()
+      ? rawTree(name, target, path.join(relative, entry.name))
+      : cp(
+          from,
+          path.join(target, relative, entry.name.replace(/\.raw$/u, "")),
+        ));
   }
 }
 
@@ -305,7 +342,7 @@ describe("reviewed raw managed-skill restoration", () => {
       }
 
       const file = path.join(root, "rules/definitions.md");
-      const fence = String.fromCharCode(96).repeat(3);
+      const fence = String.fromCodePoint(96).repeat(3);
       const example = `${expression}\nexport { Button } from "@base-ui/react"`;
       await writeFile(
         file,
@@ -342,7 +379,7 @@ describe("reviewed raw managed-skill restoration", () => {
       }
 
       const file = path.join(root, "rules/definitions.md");
-      const fence = String.fromCharCode(96).repeat(3);
+      const fence = String.fromCodePoint(96).repeat(3);
       await writeFile(
         file,
         `${await readFile(file, "utf-8")}\n${fence}tsx\n${statement}\n${
@@ -423,7 +460,7 @@ describe("reviewed raw managed-skill restoration", () => {
       }
 
       const file = path.join(root, "rules/definitions.md");
-      const fence = String.fromCharCode(96).repeat(3);
+      const fence = String.fromCodePoint(96).repeat(3);
       await writeFile(
         file,
         `${await readFile(file, "utf-8")}\n${
@@ -542,27 +579,21 @@ describe("reviewed raw managed-skill restoration", () => {
     for (const relative of Object.keys(componentsRawFiles)) {
       const actual = await readFile(path.join(root, relative), "utf-8");
       first.set(relative, actual);
-
-      if (relative.startsWith("references/")) {
-        expect(actual, relative).toBe(componentsRawFiles[relative]);
-      } else if (
-        [
-          "SKILL.md",
-          "README.md",
-          "AGENTS.md",
-          "rules/overview.md",
-          "rules/styling.md",
-          "rules/npm.md",
-        ].includes(relative)
-      ) {
-        expect(actual, relative).toContain(
-          'import { cn } from "@asym/ui/lib/utils";',
-        );
-        expect(actual, relative).toContain("non-operative in Core");
-      }
     }
 
-    const styling = first.get("rules/styling.md")!;
+    for (const [relative, raw] of references) {
+      expect(first.get(relative), relative).toBe(raw);
+    }
+
+    for (const relative of cnFiles) {
+      const actual = first.get(relative);
+      expect(actual, relative).toContain(
+        'import { cn } from "@asym/ui/lib/utils";',
+      );
+      expect(actual, relative).toContain("non-operative in Core");
+    }
+
+    const styling = first.get("rules/styling.md");
     expect(styling).not.toContain("export function cn(");
     expect(styling).not.toContain("twMerge(");
     expect(styling).toContain('cn("px-4 py-2", "px-8")');
@@ -640,10 +671,13 @@ describe("reviewed raw managed-skill restoration", () => {
       const index = headings.findIndex((heading) => heading[1] === chapter);
       expect(index, chapter).toBeGreaterThanOrEqual(0);
 
-      const section = compiled.slice(
-        headings[index]!.index,
-        headings[index + 1]?.index,
-      );
+      const heading = headings[index];
+
+      if (heading === undefined) {
+        throw new TypeError("Missing compiled chapter heading");
+      }
+
+      const section = compiled.slice(heading.index, headings[index + 1]?.index);
 
       expect(createHash("sha256").update(section).digest("hex"), chapter).toBe(
         expected,
@@ -665,10 +699,13 @@ describe("reviewed raw managed-skill restoration", () => {
       const index = headings.findIndex((heading) => heading[1] === chapter);
       expect(index, chapter).toBeGreaterThanOrEqual(0);
 
-      const section = metadata.slice(
-        headings[index]!.index,
-        headings[index + 1]?.index,
-      );
+      const heading = headings[index];
+
+      if (heading === undefined) {
+        throw new TypeError("Missing compiled chapter heading");
+      }
+
+      const section = metadata.slice(heading.index, headings[index + 1]?.index);
 
       expect(createHash("sha256").update(section).digest("hex"), chapter).toBe(
         expected,
@@ -829,49 +866,17 @@ describe("reviewed raw managed-skill restoration", () => {
       const shared = 'import { cn } from "@asym/ui/lib/utils";';
 
       if (adapted) {
-        const noticeFrom = content.indexOf("<!-- CORE-COMPONENTS-CN-START -->");
-
-        const noticeThrough =
-          content.indexOf("<!-- CORE-COMPONENTS-CN-END -->") +
-          "<!-- CORE-COMPONENTS-CN-END -->".length;
-
-        let at = content.indexOf(shared);
-
-        if (at >= noticeFrom && at < noticeThrough) {
-          at = content.indexOf(shared, noticeThrough);
-        }
-
-        expect(at).toBeGreaterThan(0);
-        content =
-          content.slice(0, at) +
-          content.slice(at).replace(shared, legacyImport);
-      } else if (relative === "rules/styling.md") {
-        const guidance = JSON.parse(
-          await readFile(
-            path.join(
-              repo,
-              "scripts/refresh-overlays/components-build-cn.json",
-            ),
-            "utf-8",
-          ),
-        );
-
-        const rule = guidance.replacements.find(
-          (row: { path: string; allowRepeatedCore?: boolean }) =>
-            row.path === relative && row.allowRepeatedCore,
-        );
-
-        expect(content).toContain(rule.upstream);
-        content = content.replace(rule.upstream, legacyImport);
+        content = replaceAdaptedImport(content, shared, legacyImport);
       } else {
-        expect(content).toContain('import { cn } from "@/lib/utils";');
-        content = content.replace(
-          'import { cn } from "@/lib/utils";',
-          legacyImport,
-        );
+        const upstream =
+          relative === "rules/styling.md"
+            ? stylingImport()
+            : 'import { cn } from "@/lib/utils";';
+
+        content = replaceRawImport(content, upstream, legacyImport);
       }
 
-      const fence = String.fromCharCode(96).repeat(3);
+      const fence = String.fromCodePoint(96).repeat(3);
       await writeFile(file, `${content}\n${fence}tsx\n${shared}\n${fence}\n`);
       const before = new Map<string, string>();
 
@@ -892,8 +897,8 @@ describe("reviewed raw managed-skill restoration", () => {
   );
 
   it.each([
-    [String.fromCharCode(96).repeat(3), 'tsx title="Trigger"'],
-    [String.fromCharCode(96).repeat(4), 'jsx title="Trigger"'],
+    [String.fromCodePoint(96).repeat(3), 'tsx title="Trigger"'],
+    [String.fromCodePoint(96).repeat(4), 'jsx title="Trigger"'],
     ["~~~", 'typescript title="Trigger"'],
     ["~~~~", 'javascript title="Trigger"'],
   ])(
@@ -928,7 +933,7 @@ describe("reviewed raw managed-skill restoration", () => {
   it("rejects an extra active legacy host recipe before adapting other documents", async () => {
     const root = await componentsFixture();
     const file = path.join(root, "rules/composition.md");
-    const fence = String.fromCharCode(96).repeat(3);
+    const fence = String.fromCodePoint(96).repeat(3);
     await writeFile(
       file,
       `${componentsRawFiles["rules/composition.md"]}\n${
@@ -1015,25 +1020,23 @@ describe("reviewed raw managed-skill restoration", () => {
         expect(content, file).toBe(await readFile(canonical, "utf-8"));
         mirrored.set(file, content);
         mirrored.set(canonical, content);
+      }
 
-        if (relative.startsWith("references/")) {
-          expect(content, file).toBe(componentsRawFiles[relative]);
-        } else if (
-          [
-            "SKILL.md",
-            "README.md",
-            "AGENTS.md",
-            "rules/overview.md",
-            "rules/styling.md",
-            "rules/npm.md",
-          ].includes(relative)
-        ) {
-          expect(content, file).toContain(
-            'import { cn } from "@asym/ui/lib/utils";',
-          );
-          expect(content, file).not.toContain("twMerge(");
-          expect(content, file).not.toContain("export function cn(");
-        }
+      const installed = path.join(root, runtime, "skills/components-build");
+
+      for (const [relative, raw] of references) {
+        const file = path.join(installed, relative);
+        expect(mirrored.get(file), file).toBe(raw);
+      }
+
+      for (const relative of cnFiles) {
+        const file = path.join(installed, relative);
+        const content = mirrored.get(file);
+        expect(content, file).toContain(
+          'import { cn } from "@asym/ui/lib/utils";',
+        );
+        expect(content, file).not.toContain("twMerge(");
+        expect(content, file).not.toContain("export function cn(");
       }
     }
 
@@ -1074,14 +1077,7 @@ describe("reviewed raw managed-skill restoration", () => {
   });
 
   it("uses byte-exact upstream fixtures with independently recorded immutable source hashes", async () => {
-    const manifest = JSON.parse(
-      await readFile(path.join(fixtureRoot, "source-manifest.json"), "utf-8"),
-    );
-
-    for (const [name, entry] of Object.entries(manifest.files) as [
-      string,
-      { rawSkillHash: string },
-    ][]) {
+    for (const [name, entry] of Object.entries(manifest.files)) {
       expect(
         createHash("sha256")
           .update(await readFile(path.join(fixtureRoot, name, "SKILL.md.raw")))
@@ -1177,7 +1173,7 @@ describe("reviewed raw managed-skill restoration", () => {
 
     for (const installed of [
       "implement-spec",
-      `/pr${String.fromCharCode(96)}`,
+      `/pr${String.fromCodePoint(96)}`,
       "/retro",
     ]) {
       expect(text).toContain(installed);
@@ -1200,7 +1196,7 @@ describe("reviewed raw managed-skill restoration", () => {
       text.indexOf("3. **Branch"),
     );
 
-    expect(detour.match(/^   - /gmu)).toHaveLength(3);
+    expect(detour.match(/^ {3}- /gmu)).toHaveLength(3);
     expect(detour).not.toContain("resolving-merge-conflicts");
     expect(text.slice(text.indexOf("## Standalone"))).toContain(
       "resolving-merge-conflicts",
@@ -1392,9 +1388,9 @@ describe("reviewed raw managed-skill restoration", () => {
     const skillPath = path.join(root, "SKILL.md");
     await writeFile(
       skillPath,
-      `${await readFile(skillPath, "utf-8")}\\nApply Core ${String.fromCharCode(
+      `${await readFile(skillPath, "utf-8")}\\nApply Core ${String.fromCodePoint(
         96,
-      )}tdd${String.fromCharCode(
+      )}tdd${String.fromCodePoint(
         96,
       )} at an established public seam. Ask only when material behavior or the seam is ambiguous.\\n`,
     );

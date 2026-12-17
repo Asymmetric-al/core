@@ -1,7 +1,16 @@
+import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { totp } from "../../../e2e/helpers/totp";
 import { insertRow, removeTenants } from "./no-super-admin-fixture";
@@ -13,7 +22,7 @@ const service = process.env.WP2C_REST_IT_SERVICE_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
 const ready = [url, database, anon, service].every(Boolean);
 
-it.runIf(required && !ready)(
+test.runIf(required && !ready)(
   "local-supabase supplies the stack's URL, database, anon key and service key (fails, never skips)",
   () => expect(ready).toBe(true),
 );
@@ -35,7 +44,7 @@ const SEAT: Record<
   B: ["TB", "staff", "finance", false],
 };
 
-const READ_KEYS: Record<string, { column: string; keys: string[] }> = {
+const READ_KEYS = {
   audit_logs: { column: "id", keys: ["aA", "aB"] },
   donors: { column: "id", keys: ["dDON", "dOther", "dB"] },
   support_tickets: { column: "id", keys: ["tkA", "tkB"] },
@@ -48,12 +57,12 @@ const READ_KEYS: Record<string, { column: string; keys: string[] }> = {
   },
   crm_notes: { column: "id", keys: ["nStd", "nRes", "nB"] },
   donor_feed_preferences: { column: "id", keys: ["pDON"] },
-};
+} satisfies Record<string, { column: string; keys: string[] }>;
 
 describe.skipIf(!ready)(
   "AL-2675 WP2c rest B: no super-admin branch, and no read gained or lost, through PostgREST (local stack, real logins)",
   () => {
-    const db = new pg.Client({ connectionString: database });
+    const db = new Client({ connectionString: database });
     const id: Record<string, string> = {};
 
     for (const k of "TA TB dDON dOther dB misMIS misOther gDON gOther gOtherMis gB aA aB tkA tkB fA fAfee fB nStd nRes nB pDON".split(
@@ -63,18 +72,24 @@ describe.skipIf(!ready)(
     }
 
     for (const k of "agAdm agDev vWork vAdm vDev vB fpA fpB".split(" ")) {
-      id[k] = `acc2675b-${k}-${id.TA!.slice(0, 8)}`;
+      id[k] = `acc2675b-${k}-${readText(id.TA).slice(0, 8)}`;
     }
 
-    const user = {} as Record<Person, string>;
-    const token = {} as Record<Person, string>;
-    const seat = {} as Record<Person, string>;
+    const user: Partial<Record<Person, string>> = {};
+    const token: Partial<Record<Person, string>> = {};
+    const seat: Partial<Record<Person, string>> = {};
     const q = (k: string) => `'${id[k]}'`;
 
     const keyOf = (value: unknown) =>
       Object.keys(id).find((k) => id[k] === value) ?? String(value);
 
-    const api = (path: string, init: RequestInit & { key: string }) =>
+    const api = (
+      path: string,
+      init: Omit<RequestInit, "headers"> & {
+        key: string;
+        headers?: Record<string, string>;
+      },
+    ) =>
       fetch(`${url}/${path}`, {
         ...init,
         headers: {
@@ -86,11 +101,11 @@ describe.skipIf(!ready)(
       });
 
     async function secondFactor(aal1Token: string) {
-      const auth = (path: string, body: Record<string, unknown>) =>
+      const auth = (path: string, body: Record<string, string>) =>
         fetch(`${url}/auth/v1${path}`, {
           method: "POST",
           headers: {
-            apikey: anon!,
+            apikey: readText(anon),
             Authorization: `Bearer ${aal1Token}`,
             "Content-Type": "application/json",
           },
@@ -102,30 +117,38 @@ describe.skipIf(!ready)(
         friendly_name: `wp2cb-${randomUUID()}`,
       });
 
-      const enrolledJson = (await enrolled.json()) as {
-        id: string;
-        totp: { secret: string };
-      };
-
+      const enrolledJson = readRow(await enrolled.json());
       expect(enrolled.ok, JSON.stringify(enrolledJson)).toBe(true);
-      const challenge = await auth(`/factors/${enrolledJson.id}/challenge`, {});
-      const challengeJson = (await challenge.json()) as { id: string };
+
+      const challenge = await auth(
+        `/factors/${readText(enrolledJson.id)}/challenge`,
+        {},
+      );
+
+      const challengeJson = readRow(await challenge.json());
       expect(challenge.ok, JSON.stringify(challengeJson)).toBe(true);
 
-      const verified = await auth(`/factors/${enrolledJson.id}/verify`, {
-        challenge_id: challengeJson.id,
-        code: totp(enrolledJson.totp.secret),
-      });
+      const verified = await auth(
+        `/factors/${readText(enrolledJson.id)}/verify`,
+        {
+          challenge_id: readText(challengeJson.id),
+          code: totp(readText(readRow(enrolledJson.totp).secret)),
+        },
+      );
 
-      const verifiedJson = (await verified.json()) as { access_token: string };
+      const verifiedJson = readRow(await verified.json());
       expect(verified.ok, JSON.stringify(verifiedJson)).toBe(true);
 
-      return verifiedJson.access_token;
+      return readText(verifiedJson.access_token);
+    }
+
+    function expectAuthSuccess(response: Response, action: string) {
+      expect(response.ok, `${action}: ${response.status}`).toBe(true);
     }
 
     beforeAll(async () => {
       if (
-        ![url!, database!].every((value) =>
+        ![readText(url), readText(database)].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
       ) {
@@ -141,25 +164,25 @@ describe.skipIf(!ready)(
         };
 
         const created = await api("auth/v1/admin/users", {
-          key: service!,
+          key: readText(service),
           method: "POST",
           body: JSON.stringify({ ...credentials, email_confirm: true }),
         });
 
-        expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
-        user[who] = (await created.json()).id;
+        expectAuthSuccess(created, `Auth fixture ${who}`);
+        user[who] = readText(readRow(await created.json()).id);
 
         const login = await api("auth/v1/token?grant_type=password", {
-          key: anon!,
+          key: readText(anon),
           method: "POST",
           body: JSON.stringify(credentials),
         });
 
-        expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
-        token[who] = (await login.json()).access_token;
+        expectAuthSuccess(login, `Sign-in ${who}`);
+        token[who] = readText(readRow(await login.json()).access_token);
       }
 
-      token.O = await secondFactor(token.O);
+      token.O = await secondFactor(readText(token.O));
       const u = (who: Person) => `'${user[who]}'`;
       await db.query("begin");
 
@@ -341,21 +364,23 @@ describe.skipIf(!ready)(
     afterAll(async () => {
       try {
         try {
-          await removeTenants(db, [id.TA!, id.TB!], Object.values(user), {
-            logins: false,
-          });
+          await removeTenants(
+            db,
+            [readText(id.TA), readText(id.TB)],
+            Object.values(user),
+            {
+              logins: false,
+            },
+          );
         } finally {
           for (const who of PEOPLE) {
             if (user[who]) {
               const removed = await api(`auth/v1/admin/users/${user[who]}`, {
-                key: service!,
+                key: readText(service),
                 method: "DELETE",
               });
 
-              expect(
-                removed.ok,
-                `Auth teardown ${who}: ${removed.status}`,
-              ).toBe(true);
+              expectAuthSuccess(removed, `Auth teardown ${who}`);
             }
           }
         }
@@ -371,25 +396,37 @@ describe.skipIf(!ready)(
       headers: Record<string, string>,
       table: string,
     ): Promise<Read> {
-      const { column, keys } = READ_KEYS[table]!;
+      const entry = Object.entries(READ_KEYS).find(([name]) => name === table);
+      assert.isDefined(entry, table);
+      const { column, keys } = entry[1];
       const values = keys.map((k) => `"${id[k]}"`).join(",");
 
       const r = await fetch(
         `${url}/rest/v1/${table}?select=${column}&${column}=in.(${values})`,
         {
           headers: {
-            apikey: anon!,
+            apikey: readText(anon),
             Authorization: `Bearer ${token[who]}`,
             ...headers,
           },
         },
       );
 
-      const body = (await r.json()) as Record<string, unknown>[];
+      const body: unknown = await r.json();
+
+      if (!r.ok) {
+        return { status: r.status, keys: [] };
+      }
+
+      if (!Array.isArray(body)) {
+        throw new TypeError("Expected a list of rows");
+      }
 
       return {
         status: r.status,
-        keys: r.ok ? body.map((row) => keyOf(row[column])).sort() : [],
+        keys: readRows(body)
+          .map((row) => keyOf(row[column]))
+          .sort(),
       };
     }
 
@@ -399,36 +436,38 @@ describe.skipIf(!ready)(
     });
 
     const under = (who: Person) => ({
-      "x-asym-tenant": id[SEAT[who][0]]!,
-      "x-asym-assignment": seat[who]!,
+      "x-asym-tenant": readText(id[SEAT[who][0]]),
+      "x-asym-assignment": readText(seat[who]),
     });
 
-    const only = (t: "TA" | "TB") => ({ "x-asym-tenant": id[t]! });
+    const only = (t: "TA" | "TB") => ({ "x-asym-tenant": readText(id[t]) });
 
     const claims = (jwt: string) =>
-      JSON.parse(
-        Buffer.from(jwt.split(".")[1]!, "base64url").toString("utf-8"),
-      ) as Record<string, unknown>;
+      readRow(
+        JSON.parse(
+          Buffer.from(readText(jwt.split(".")[1]), "base64url").toString(
+            "utf-8",
+          ),
+        ),
+      );
 
-    const OWN_A: Record<string, string[]> = {
+    const OWN_A = {
       audit_logs: ["aA"],
       donors: ["dDON", "dOther"],
       support_tickets: ["tkA"],
       field_policies: ["fpA"],
-    };
+    } satisfies Record<string, string[]>;
 
     it("a profile that says super_admin, with a staff row in A only, reads no row without a header, none under B's, and A's rows only under A's", async () => {
-      for (const table of Object.keys(OWN_A)) {
+      for (const [table, own] of Object.entries(OWN_A)) {
         await expect(reads("Z", {}, table)).resolves.toEqual(read([]));
         await expect(reads("Z", only("TB"), table)).resolves.toEqual(read([]));
-        await expect(reads("Z", only("TA"), table)).resolves.toEqual(
-          read(OWN_A[table]!),
-        );
+        await expect(reads("Z", only("TA"), table)).resolves.toEqual(read(own));
       }
     });
 
     it("an operator at aal2 with a staff row in A and a super_admin profile reads none of B's rows, and under A exactly what a development staff member of A reads but their own personal view", async () => {
-      expect(claims(token.O).aal).toBe("aal2");
+      expect(claims(readText(token.O)).aal).toBe("aal2");
 
       for (const table of [
         ...Object.keys(OWN_A),
@@ -446,7 +485,7 @@ describe.skipIf(!ready)(
     });
 
     it("every other person reads exactly their rows through each kind of policy", async () => {
-      const expected: Record<string, Partial<Record<Person, string[]>>> = {
+      const expected = {
         funds: { DEV: ["fA"], ADM: ["fA"], DON: [], MIS: [], B: ["fB"] },
         donations: {
           DEV: ["gDON", "gOther", "gOtherMis"],
@@ -483,13 +522,15 @@ describe.skipIf(!ready)(
           MIS: ["fpA"],
           B: ["fpB"],
         },
-      };
+      } satisfies Record<string, Partial<Record<Person, string[]>>>;
 
       for (const [table, byPerson] of Object.entries(expected)) {
-        for (const [who, keys] of Object.entries(byPerson)) {
-          await expect(
-            reads(who as Person, under(who as Person), table),
-          ).resolves.toEqual(read(keys));
+        for (const [name, keys] of Object.entries(byPerson)) {
+          const who = PEOPLE.find((person) => person === name);
+          assert.isDefined(who, name);
+          await expect(reads(who, under(who), table)).resolves.toEqual(
+            read(keys),
+          );
         }
 
         await expect(reads("DON", {}, table)).resolves.toEqual(read([]));
@@ -500,7 +541,7 @@ describe.skipIf(!ready)(
       const response = await fetch(`${url}/rest/v1/crm_notes`, {
         method: "POST",
         headers: {
-          apikey: anon!,
+          apikey: readText(anon),
           Authorization: `Bearer ${token.DON}`,
           "Content-Type": "application/json",
           ...under("DON"),
@@ -514,7 +555,7 @@ describe.skipIf(!ready)(
         }),
       });
 
-      const body = (await response.json()) as { code?: string };
+      const body = readRow(await response.json());
       expect(response.status, JSON.stringify(body)).toBe(403);
       expect(body.code).toBe("42501");
     });

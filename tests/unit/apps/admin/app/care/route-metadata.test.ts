@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
-it.each([
+test.each([
   ["care", "Member Care"],
   ["care/directory", "Care directory"],
   ["care/directory/[id]", "Member profile"],

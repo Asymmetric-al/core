@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 // Use the UI package's context under Bun's isolated peer graph.
 import {
@@ -32,7 +32,7 @@ function show(t: EngagementTransport, canComment: boolean) {
         updateId="update-1"
         transport={t}
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
         canComment={canComment}
       />
     </QueryClientProvider>,

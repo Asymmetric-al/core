@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { PlaywrightTestConfig } from "@playwright/test";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
+import { isString } from "../helpers/workflow-values";
 import admin from "../../../playwright.admin.config";
 import ordinary from "../../../playwright.config";
 import donor from "../../../playwright.donor.config";
@@ -18,13 +19,13 @@ function matches(rule: PlaywrightTestConfig["testMatch"], fallback: boolean) {
   return [rule]
     .flat()
     .some((pattern) =>
-      typeof pattern === "string"
+      isString(pattern)
         ? path.matchesGlob(repositoryPath, pattern)
         : pattern.test(file),
     );
 }
 
-it.each([
+test.each([
   ["root", ordinary, false],
   ["admin", admin, false],
   ["donor", donor, false],

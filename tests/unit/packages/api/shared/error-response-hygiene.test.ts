@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { repositoryGitEnvironment } from "../../../../../scripts/git/environment.mjs";
 
@@ -179,7 +179,7 @@ function isInsideSafeInstanceofGuard(
 ): boolean {
   let current: ts.Node | undefined = node.parent;
 
-  while (current) {
+  while (current !== undefined) {
     if (ts.isIfStatement(current)) {
       const inThen =
         current.thenStatement.pos <= node.pos &&
@@ -230,7 +230,7 @@ function isInsideSafeInstanceofGuard(
 function isInsideSanitizerCall(node: ts.Node, sf: ts.SourceFile): boolean {
   let current: ts.Node | undefined = node.parent;
 
-  while (current) {
+  while (current !== undefined) {
     if (
       ts.isCallExpression(current) &&
       ts.isIdentifier(current.expression) &&
@@ -274,7 +274,8 @@ function findDirectNextResponseErrorMessageHits(
       node.expression.name.text === "json" &&
       node.arguments.length > 0
     ) {
-      const bodyArg = node.arguments[0]!;
+      const bodyArg = node.arguments[0];
+      assert.isDefined(bodyArg);
 
       const walkBody = (inner: ts.Node) => {
         if (
@@ -334,7 +335,8 @@ function findErrorMessageAsFallbackHits(
         node.expression.text === "toErrorResponse") &&
       node.arguments.length >= 2
     ) {
-      const fallbackArg = node.arguments[1]!;
+      const fallbackArg = node.arguments[1];
+      assert.isDefined(fallbackArg);
 
       const walkArg = (inner: ts.Node) => {
         if (

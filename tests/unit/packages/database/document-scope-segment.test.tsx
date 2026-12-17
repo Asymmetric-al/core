@@ -11,19 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * nowhere else, and crossing the boundary is a document load, in and out.
  */
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-
-    return {
-      ...actual,
-      reloadDocument,
-    };
-  },
-);
+const reloadDocument = vi.fn();
 
 /** A scope whose address names no tenant, as the portal's is. */
 const PORTAL = {
@@ -46,16 +34,12 @@ async function load() {
  * and, when given, how it loaded it (the entry's type).
  */
 function documentLoadedAt(pathname: string, how?: NavigationTimingType) {
-  vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
-    type === "navigation"
-      ? ([
-          {
-            name: `http://localhost:3005${pathname}`,
-            ...(how ? { type: how } : {}),
-          },
-        ] as PerformanceEntryList)
-      : [],
-  );
+  const name = `http://localhost:3005${pathname}`;
+  const entry = how === undefined ? { name } : { name, type: how };
+  vi.stubGlobal("performance", {
+    getEntriesByType: (type: string) => (type === "navigation" ? [entry] : []),
+    now: performance.now.bind(performance),
+  });
 }
 
 function at(pathname: string) {
@@ -65,12 +49,28 @@ function at(pathname: string) {
 beforeEach(() => {
   vi.restoreAllMocks();
   reloadDocument.mockReset();
+  vi.stubGlobal("location", {
+    origin: document.location.origin,
+    protocol: document.location.protocol,
+    host: document.location.host,
+    hostname: document.location.hostname,
+    search: document.location.search,
+    hash: document.location.hash,
+    get href() {
+      return document.location.href;
+    },
+    get pathname() {
+      return document.location.pathname;
+    },
+    reload: reloadDocument,
+  });
   // The bounded reload's claim lives in session storage: no case inherits
   // another's (check of the fix lists, JR11).
   window.sessionStorage.clear();
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   at("/");
 });

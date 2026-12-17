@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   checkModuleMockInventory,
@@ -162,10 +163,16 @@ describe("MK-1 module mock inventory", () => {
       "utf-8",
     );
 
-    const parsed = JSON.parse(raw) as {
-      summary: { total: number; moduleMocks: number; namespaceSpies: number };
-      entries: unknown[];
-    };
+    const parsed = z
+      .object({
+        summary: z.object({
+          total: z.number(),
+          moduleMocks: z.number(),
+          namespaceSpies: z.number(),
+        }),
+        entries: z.array(z.unknown()),
+      })
+      .parse(JSON.parse(raw));
 
     expect(parsed.summary.namespaceSpies).toBe(0);
     expect(parsed.summary.total).toBe(parsed.summary.moduleMocks);

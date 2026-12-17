@@ -1,11 +1,12 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   readWebStudioCookie,
   signWebStudioSelection,
   WEB_STUDIO_TENANT_COOKIE,
 } from "../../../packages/auth/web-studio";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -48,14 +49,7 @@ const state = vi.hoisted(() => ({
   sessionReads: 0,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Deliver the same refreshed cookie with different assignment sets so verified-name admission can prove which organization's row survived and when the session was never read.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -89,6 +83,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Verified-name middleware must never construct its own lookup client. Throw at construction because even an unused client violates the proxy's ownership of the lookup.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     throw new Error("the middleware makes no lookup client");
@@ -151,9 +146,13 @@ async function studioCookie(tenantId: string, assignmentId: string) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.userId = USER;
   state.rows = P;
   state.sessionReads = 0;
+
+  return restorePublicEnv;
 });
 
 describe("on: which organization a page acts in", () => {
@@ -274,10 +273,12 @@ describe("on: Web Studio's gate takes the name", () => {
 
   it("sends Q to /no-access on name B, never the chooser", async () => {
     state.rows = Q;
+    const Q1 = Q[0];
+    assert.isDefined(Q1);
     expect(
       location(
         await adminProxy(
-          request("/web-studio", { cookie: await studioCookie(TA, Q[0]!.id) }),
+          request("/web-studio", { cookie: await studioCookie(TA, Q1.id) }),
           { nameTenantId: TB },
         ),
       ),
@@ -321,7 +322,9 @@ describe("on: Web Studio's gate takes the name", () => {
       { nameTenantId: TA },
     );
 
-    const target = new URL(location(response)!, "http://localhost:3330");
+    const redirect = location(response);
+    assert.isNotNull(redirect);
+    const target = new URL(redirect, "http://localhost:3330");
     expect(target.pathname).toBe("/web-studio/organization");
     expect(target.searchParams.has("from")).toBe(false);
   });
@@ -412,7 +415,12 @@ describe("off: a client's name header changes no decision and is never forwarded
   it("keeps today's entry-link chooser address, with no refused=1, whatever cookie is carried", async () => {
     const cookie = await studioCookie(TB, P_DEV_B.id);
 
-    for (const headers of [{ cookie }, { cookie, [NAME]: TA }]) {
+    const cases: Record<string, string>[] = [
+      { cookie },
+      { cookie, [NAME]: TA },
+    ];
+
+    for (const headers of cases) {
       expect(
         location(
           await adminProxy(

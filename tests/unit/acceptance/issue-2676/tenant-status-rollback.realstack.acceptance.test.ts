@@ -2,8 +2,11 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
@@ -18,14 +21,14 @@ const FORWARD = `${MIG}/${VERSION}_tenant_status_membership.sql`;
 const ROLLBACK = `${MIG}/rollback_${VERSION}_tenant_status_membership.sql`;
 const BOOTSTRAP = "scripts/sql/supabase-compat-bootstrap.sql";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
   const name = `acc2676_rb_${randomUUID().replaceAll("-", "")}`;
-  let admin: pg.Client;
-  let db: pg.Client;
+  let admin: Client;
+  let db: Client;
   let url: string;
   let created = false;
   let before: ReturnType<typeof captureFingerprint>;
@@ -63,26 +66,34 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
     try {
       await db.query(setup);
 
-      return await db.query(body).then(
-        () => null,
-        (error: Error) => error.message,
-      );
+      try {
+        await db.query(body);
+
+        return null;
+      } catch (error) {
+        if (!isRecord(error)) {
+          throw error;
+        }
+
+        return readText(error.message);
+      }
     } finally {
       await db.query("rollback");
     }
   };
 
-  beforeAll(async () => {
-    const target = new URL(ADMIN_URL!);
+  async function prepareRollbackDatabase() {
+    const target = new URL(ADMIN_URL);
     target.pathname = `/${name}`;
     url = target.toString();
-    admin = new pg.Client({ connectionString: ADMIN_URL });
-    db = new pg.Client({ connectionString: url });
+    admin = new Client({ connectionString: ADMIN_URL });
+    db = new Client({ connectionString: url });
     await admin.connect();
-    const [self] = (await admin.query("select current_database() as d")).rows;
-    expect(self.d, "the throwaway name differs from the CI database").not.toBe(
-      name,
-    );
+    const { rows } = await admin.query("select current_database() as d");
+    expect(
+      readColumn(rows[0], "d"),
+      "the throwaway name differs from the CI database",
+    ).not.toBe(name);
     await admin.query(`CREATE DATABASE ${name} TEMPLATE template0`);
     created = true;
 
@@ -112,7 +123,9 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
       "insert into public.tenants (id, name, slug) values ($1, 'Active', $2)",
       [randomUUID(), randomUUID()],
     );
-  }, 600_000);
+  }
+
+  beforeAll(prepareRollbackDatabase, 600_000);
 
   afterAll(async () => {
     try {

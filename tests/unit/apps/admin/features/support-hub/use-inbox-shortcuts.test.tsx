@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { useRef } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { InboxShortcutHints } from "../../../../../../apps/admin/features/support-hub/components/command/InboxShortcutHints";
 import { useInboxShortcuts } from "../../../../../../apps/admin/features/support-hub/components/command/use-inbox-shortcuts";
@@ -63,7 +71,7 @@ const handlers = () => ({
 describe("useInboxShortcuts", () => {
   it("runs each inbox action from its key while the inbox owns focus", () => {
     const actions = handlers();
-    render(<Inbox handlers={actions} onGlobalSearch={vi.fn()} />);
+    render(<Inbox handlers={actions} onGlobalSearch={vi.fn<() => void>()} />);
 
     for (const [key, action] of [
       ["j", "nextConversation"],
@@ -78,7 +86,7 @@ describe("useInboxShortcuts", () => {
 
   it("takes Ctrl+K inside the inbox and leaves it to the shell elsewhere", () => {
     const actions = handlers();
-    const onGlobalSearch = vi.fn();
+    const onGlobalSearch = vi.fn<() => void>();
     render(<Inbox handlers={actions} onGlobalSearch={onGlobalSearch} />);
     press("Conversation card", { key: "k", ctrlKey: true });
     expect(actions.openCommandPalette).toHaveBeenCalledOnce();
@@ -91,11 +99,19 @@ describe("useInboxShortcuts", () => {
 
   it("never treats typing, focus outside the inbox, or a disabled inbox as a shortcut", () => {
     const actions = handlers();
-    const view = render(<Inbox handlers={actions} onGlobalSearch={vi.fn()} />);
+
+    const view = render(
+      <Inbox handlers={actions} onGlobalSearch={vi.fn<() => void>()} />,
+    );
+
     expect(press("Reply", { key: "j" }, "textbox")).toBe(true);
     expect(press("Shell control", { key: "j" })).toBe(true);
     view.rerender(
-      <Inbox handlers={actions} enabled={false} onGlobalSearch={vi.fn()} />,
+      <Inbox
+        handlers={actions}
+        enabled={false}
+        onGlobalSearch={vi.fn<() => void>()}
+      />,
     );
     expect(press("Conversation card", { key: "j" })).toBe(true);
     expect(actions.nextConversation).not.toHaveBeenCalled();
@@ -106,7 +122,7 @@ describe("useInboxShortcuts", () => {
       SUPPORT_INBOX_KEYMAP.map((entry) => [entry.action, vi.fn()]),
     ) as SupportShortcutHandlers;
 
-    render(<Inbox handlers={every} onGlobalSearch={vi.fn()} />);
+    render(<Inbox handlers={every} onGlobalSearch={vi.fn<() => void>()} />);
     expect(press("Conversation card", { key: "Escape" })).toBe(true);
 
     for (const handler of Object.values(every)) {
@@ -116,13 +132,17 @@ describe("useInboxShortcuts", () => {
 
   it("runs the inbox keys in the open conversation sheet, outside the inbox, but never its typing", () => {
     function InboxWithSheet({
-      handlers,
+      handlers: sheetHandlers,
     }: {
       handlers: SupportShortcutHandlers;
     }) {
       const ref = useRef<HTMLDivElement>(null);
       const sheetRef = useRef<HTMLDivElement>(null);
-      useInboxShortcuts({ containerRef: ref, sheetRef, handlers });
+      useInboxShortcuts({
+        containerRef: ref,
+        sheetRef,
+        handlers: sheetHandlers,
+      });
 
       return (
         <>
@@ -162,8 +182,8 @@ describe("useInboxShortcuts", () => {
   it("leaves a key alone when the inbox gives it no handler", () => {
     render(
       <Inbox
-        handlers={{ nextConversation: vi.fn() }}
-        onGlobalSearch={vi.fn()}
+        handlers={{ nextConversation: vi.fn<() => void>() }}
+        onGlobalSearch={vi.fn<() => void>()}
       />,
     );
     expect(press("Conversation card", { key: "e" })).toBe(true);
@@ -183,11 +203,14 @@ describe("InboxShortcutHints", () => {
     // The visual chord is hidden from assistive technology; the spoken keys are not.
     const palette = items.find((item) =>
       item.textContent?.includes("Open command palette"),
-    )!;
+    );
+
+    assert.isDefined(palette);
 
     const spoken = [...palette.querySelectorAll("*")]
-      .filter((element) => !element.closest('[aria-hidden="true"]'))
-      .map((element) => element.textContent)
+      .flatMap((element) =>
+        element.closest('[aria-hidden="true"]') ? [] : [element.textContent],
+      )
       .join(" ");
 
     expect(spoken).toContain("Control+K");

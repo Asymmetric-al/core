@@ -122,8 +122,8 @@ export function lockHolderRunning(pid: number | undefined) {
 }
 
 export function endLockHolder(pid: number | undefined) {
-  if (lockHolderRunning(pid)) {
-    process.kill(pid!, "SIGKILL");
+  if (pid !== undefined && lockHolderRunning(pid)) {
+    process.kill(pid, "SIGKILL");
   }
 }
 
@@ -194,7 +194,7 @@ export function aptFixture(files: Record<string, string> = {}) {
     writeFileSync(path.join(aptDir, file), contents);
   }
 
-  const fakes: Record<string, string> = {
+  const fakes = {
     sudo: `for argument in "$@"; do
   case "$argument" in
     /*) case "$argument" in "$FIXTURE_ROOT"/*) ;; *) echo "refusing host path: $argument" >&2; exit 97 ;; esac ;;

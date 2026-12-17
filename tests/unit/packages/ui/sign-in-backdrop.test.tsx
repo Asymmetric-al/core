@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { Profiler, StrictMode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { AuthShell } from "../../../../packages/ui/components/auth/auth-primitives";
 import { AuthScreenSkeleton } from "../../../../packages/ui/components/auth/AuthScreenSkeleton";
@@ -16,21 +24,13 @@ const STILLS = { narrow: "/still-narrow.webp", wide: "/still-wide.webp" };
 const FRAME_MS = 1000 / 30;
 const MUTED = "rgb(242, 243, 245)";
 
-const PAINTABLE: Record<string, readonly number[]> = {
-  transparent: [0, 0, 0, 0],
-  [MUTED]: [242, 243, 245, 255],
-};
+const PAINTABLE = new Map([
+  ["transparent", [0, 0, 0, 0]],
+  [MUTED, [242, 243, 245, 255]],
+]);
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-
-  return { promise, resolve, reject };
+  return Promise.withResolvers<T>();
 }
 
 function createFakeGpu() {
@@ -101,7 +101,7 @@ function createFakeGpu() {
     queue: {
       writeBuffer: vi.fn(
         (_buffer: unknown, _offset: number, data: Float32Array) =>
-          uniforms.push(Array.from(data)),
+          uniforms.push([...data]),
       ),
       submit: vi.fn(),
     },
@@ -118,8 +118,10 @@ function createFakeGpu() {
 
   const context = {
     configure: vi.fn<GPUCanvasContext["configure"]>(),
-    unconfigure: vi.fn(),
-    getCurrentTexture: vi.fn(() => ({ createView: () => ({}) })),
+    unconfigure: vi.fn<GPUCanvasContext["unconfigure"]>(),
+    getCurrentTexture: vi.fn(() => ({ createView: () => ({ label: "" }) })),
+  } satisfies Pick<GPUCanvasContext, "configure" | "unconfigure"> & {
+    getCurrentTexture: () => Pick<GPUTexture, "createView">;
   };
 
   return {
@@ -159,14 +161,27 @@ let ultrawide = false;
 let layerBackground = MUTED;
 let fake: FakeGpu;
 
+function backdropLayer(container: HTMLElement) {
+  const layer = container.querySelector<HTMLElement>(
+    '[data-slot="sign-in-backdrop"]',
+  );
+
+  if (!layer) {
+    throw new Error("The backdrop layer is missing.");
+  }
+
+  return layer;
+}
+
 function runFrames(count: number, stepMs = FRAME_MS) {
   for (let index = 0; index < count; index += 1) {
     clock += stepMs;
+    const frameTime = clock;
     const pending = [...frames.values()];
     frames.clear();
     act(() => {
-      for (const callback of pending) {
-        callback(clock);
+      for (const onFrame of pending) {
+        onFrame(frameTime);
       }
     });
   }
@@ -186,14 +201,18 @@ function runUntilSettled(container: HTMLElement, stepMs = FRAME_MS) {
 
 async function flush() {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
   });
 }
 
 function setReducedMotion(next: boolean) {
   prefersReducedMotion = next;
   act(() => {
-    for (const listener of [...motionListeners]) {
+    const pending = [...motionListeners];
+
+    for (const listener of pending) {
       listener();
     }
   });
@@ -202,22 +221,12 @@ function setReducedMotion(next: boolean) {
 function setUltrawide(next: boolean) {
   ultrawide = next;
   act(() => {
-    for (const listener of [...ultrawideListeners]) {
+    const pending = [...ultrawideListeners];
+
+    for (const listener of pending) {
       listener();
     }
   });
-}
-
-function backdropLayer(container: HTMLElement) {
-  const layer = container.querySelector<HTMLElement>(
-    '[data-slot="sign-in-backdrop"]',
-  );
-
-  if (!layer) {
-    throw new Error("The backdrop layer is missing.");
-  }
-
-  return layer;
 }
 
 function canvasClasses(container: HTMLElement) {
@@ -266,10 +275,10 @@ beforeEach(() => {
     get: () => fake.gpu,
   });
 
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+  vi.stubGlobal("requestAnimationFrame", (onFrame: FrameRequestCallback) => {
     const id = nextFrameId;
     nextFrameId += 1;
-    frames.set(id, callback);
+    frames.set(id, onFrame);
 
     return id;
   });
@@ -279,23 +288,36 @@ beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      constructor(private readonly callback: ResizeObserverCallback) {}
-      observe() {
-        this.callback(
-          [{ contentRect: { width: 800, height: 600 } } as ResizeObserverEntry],
-          this as unknown as ResizeObserver,
+      private readonly onResize: ResizeObserverCallback;
+      constructor(onResize: ResizeObserverCallback) {
+        this.onResize = onResize;
+      }
+      observe(target: Element) {
+        const contentRect = new DOMRectReadOnly(0, 0, 800, 600);
+        const size = [{ blockSize: 600, inlineSize: 800 }];
+        this.onResize(
+          [
+            {
+              target,
+              contentRect,
+              borderBoxSize: size,
+              contentBoxSize: size,
+              devicePixelContentBoxSize: size,
+            },
+          ],
+          this,
         );
       }
+      unobserve() {}
       disconnect = resizeDisconnect;
     },
   );
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
+
+  function IntersectionObserver() {
+    return { observe() {}, disconnect() {} };
+  }
+
+  vi.stubGlobal("IntersectionObserver", IntersectionObserver);
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => {
@@ -317,33 +339,41 @@ beforeEach(() => {
   vi.spyOn(window, "getComputedStyle").mockImplementation((element) =>
     element instanceof HTMLElement &&
     element.dataset.slot === "sign-in-backdrop"
-      ? ({ backgroundColor: layerBackground } as CSSStyleDeclaration)
+      ? Object.assign(document.createElement("div").style, {
+          backgroundColor: layerBackground,
+        })
       : computedStyle(element),
   );
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((
-    type: string,
-  ) => {
-    if (type === "2d") {
-      let fill = "transparent";
+  const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
 
-      return {
-        get fillStyle() {
-          return fill;
-        },
-        set fillStyle(value: string) {
-          if (value in PAINTABLE) {
-            fill = value;
-          }
-        },
-        fillRect: vi.fn(),
-        getImageData: () => ({
-          data: new Uint8ClampedArray(PAINTABLE[fill] ?? [0, 0, 0, 0]),
-        }),
-      };
-    }
+  vi.mocked(getContext, { partial: true, deep: true }).mockImplementation(
+    (type) => {
+      if (type === "2d") {
+        let fill = "transparent";
 
-    return type === "webgpu" ? fake.context : null;
-  }) as unknown as HTMLCanvasElement["getContext"]);
+        return {
+          get fillStyle() {
+            return fill;
+          },
+          set fillStyle(value: string) {
+            if (PAINTABLE.has(value)) {
+              fill = value;
+            }
+          },
+          fillRect: vi.fn<CanvasRenderingContext2D["fillRect"]>(),
+          getImageData: () => ({
+            data: new Uint8ClampedArray(PAINTABLE.get(fill) ?? [0, 0, 0, 0]),
+          }),
+        } satisfies Pick<CanvasRenderingContext2D, "fillRect" | "fillStyle"> & {
+          getImageData: (
+            ...args: Parameters<CanvasRenderingContext2D["getImageData"]>
+          ) => Pick<ImageData, "data">;
+        };
+      }
+
+      return type === "webgpu" ? fake.context : null;
+    },
+  );
 });
 
 afterEach(() => {
@@ -552,8 +582,10 @@ describe("SignInBackdrop", () => {
     expect((configuration?.usage ?? 0) & 0x10).toBeTruthy();
     expect((configuration?.usage ?? 0) & 0x01).toBeTruthy();
     expect((destination?.bytesPerRow ?? 0) % 256).toBe(0);
+    const callOrder = fake.probe.mapAsync.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder);
     expect(fake.device.queue.submit.mock.invocationCallOrder[0]).toBeLessThan(
-      fake.probe.mapAsync.mock.invocationCallOrder[0]!,
+      callOrder,
     );
     expect(fake.times()).toEqual([SIGN_IN_SHADER_STILL_TIME]);
     expect(backdropLayer(container).dataset.state).toBe("still");
@@ -762,7 +794,7 @@ describe("SignInBackdrop", () => {
 
   it("reveals nothing when unmounted while the first frame is read back", async () => {
     fake.readback.held = deferred<undefined>();
-    const onRender = vi.fn();
+    const onRender = vi.fn<() => void>();
 
     const { container, unmount } = render(
       <Profiler id="backdrop" onRender={onRender}>
@@ -819,7 +851,7 @@ describe("SignInBackdrop", () => {
   });
 
   it("does not re-render React on every frame", async () => {
-    const onRender = vi.fn();
+    const onRender = vi.fn<() => void>();
     render(
       <Profiler id="backdrop" onRender={onRender}>
         <SignInBackdrop stills={STILLS}>

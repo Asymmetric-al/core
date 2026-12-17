@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -61,7 +62,11 @@ function splitTopLevel(text: string): string[] {
 
   parts.push(text.slice(start));
 
-  return parts.map((p) => p.trim()).filter(Boolean);
+  return parts.flatMap((part) => {
+    const trimmed = part.trim();
+
+    return trimmed.length === 0 ? [] : [trimmed];
+  });
 }
 
 function parseSelect(text: string): Item[] | null {
@@ -77,7 +82,12 @@ function parseSelect(text: string): Item[] | null {
       return null;
     }
 
-    const rest = m[3]!.trim();
+    assert.ok(
+      m[1] !== undefined && m[3] !== undefined && m[2] !== undefined,
+      "Malformed projection captures",
+    );
+
+    const rest = m[3].trim();
     let children: Item[] | null = null;
 
     if (rest) {
@@ -93,8 +103,8 @@ function parseSelect(text: string): Item[] | null {
     }
 
     items.push({
-      name: m[1]!,
-      hints: m[2]!
+      name: m[1],
+      hints: m[2]
         .split("!")
         .map((h) => h.trim())
         .filter(Boolean),
@@ -103,22 +113,6 @@ function parseSelect(text: string): Item[] | null {
   }
 
   return items;
-}
-
-function workerSelectProblems(items: Item[]): string[] {
-  const problems: string[] = [];
-
-  for (const item of items) {
-    if (item.children === null && NAME_COLUMNS.has(item.name)) {
-      problems.push(`a worker row's ${item.name}`);
-    }
-
-    if (item.children === null && item.name === "*") {
-      problems.push("every column of a worker row");
-    }
-  }
-
-  return [...problems, ...nestedProfileProblems(items)];
 }
 
 function nestedProfileProblems(items: Item[]): string[] {
@@ -141,6 +135,22 @@ function nestedProfileProblems(items: Item[]): string[] {
   }
 
   return problems;
+}
+
+function workerSelectProblems(items: Item[]): string[] {
+  const problems: string[] = [];
+
+  for (const item of items) {
+    if (item.children === null && NAME_COLUMNS.has(item.name)) {
+      problems.push(`a worker row's ${item.name}`);
+    }
+
+    if (item.children === null && item.name === "*") {
+      problems.push("every column of a worker row");
+    }
+  }
+
+  return [...problems, ...nestedProfileProblems(items)];
 }
 
 type Literal = { start: number; end: number; text: string; whole: boolean };
@@ -719,10 +729,15 @@ function embedsIn(text: string): Embed[] {
   const out: Embed[] = [];
 
   for (const m of text.matchAll(EMBED_RE)) {
+    assert.ok(
+      m[1] !== undefined && m[2] !== undefined,
+      "Malformed embed captures",
+    );
+
     const open = m.index + m[0].length - 1;
     out.push({
-      resource: m[1]!,
-      hints: m[2]!
+      resource: m[1],
+      hints: m[2]
         .split("!")
         .map((h) => h.trim())
         .filter(Boolean),
@@ -761,8 +776,9 @@ function scanSources(sources: Map<string, string>): Violation[] {
     const imported = imports.get(file)?.get(name);
     const resolved = imported && resolveModule(file, imported.specifier, files);
 
-    const theirs =
-      resolved && strings.get(resolved)?.get(imported.importedName);
+    const theirs = resolved
+      ? strings.get(resolved)?.get(imported.importedName)
+      : undefined;
 
     if (own && theirs) {
       return new Set([...own, ...theirs]);
@@ -774,13 +790,18 @@ function scanSources(sources: Map<string, string>): Violation[] {
   const facts = new Map<string, FileFacts>();
 
   for (const [file, sf] of parsed) {
-    facts.set(file, factsOf(file, sf, imports.get(file)!, valuesOf));
+    const imported = imports.get(file);
+
+    assert.ok(imported, file);
+    facts.set(file, factsOf(file, sf, imported, valuesOf));
   }
 
   const varRoots = new Map<string, Set<string>>();
 
   const bind = (file: string, name: string, root: string) => {
-    const f = facts.get(file)!;
+    const f = facts.get(file);
+
+    assert.ok(f, file);
     const targets: [string, string][] = [];
 
     if (f.varSpans.has(name)) {
@@ -790,8 +811,14 @@ function scanSources(sources: Map<string, string>): Violation[] {
     const imp = f.imports.get(name);
     const resolved = imp && resolveModule(file, imp.specifier, files);
 
-    if (resolved && facts.get(resolved)!.varSpans.has(imp!.importedName)) {
-      targets.push([resolved, imp!.importedName]);
+    if (resolved) {
+      const source = facts.get(resolved);
+
+      assert.ok(source, resolved);
+
+      if (source.varSpans.has(imp.importedName)) {
+        targets.push([resolved, imp.importedName]);
+      }
     }
 
     for (const [targetFile, targetName] of targets) {
@@ -1094,7 +1121,9 @@ function repoViolations(): Violation[] {
   for (const file of [...new Set(sourceFiles())].sort()) {
     try {
       sources.set(file, readFileSync(file, "utf-8"));
-    } catch {}
+    } catch {
+      continue;
+    }
   }
 
   cached = scanSources(sources);
@@ -1183,11 +1212,11 @@ const FAILS: [string, string][] = [
   ],
   [
     "a missionaries embed whose hint is interpolated before its parenthesis (C1b)",
-    'export const go = (db, h) => db.from("donations").select(`*, missionary:missionaries!${h}(*, profile:profiles(display_name))`);',
+    `export const go = (db, h) => db.from("donations").select(\`*, missionary:missionaries!\${h}(*, profile:profiles(display_name))\`);`,
   ],
   [
     "a profiles embed whose hint is interpolated before its parenthesis (C1b)",
-    'export const go = (db, h) => db.from("missionaries").select(`id, profile:profiles!${h}(display_name)`);',
+    `export const go = (db, h) => db.from("missionaries").select(\`id, profile:profiles!\${h}(display_name)\`);`,
   ],
 ];
 
@@ -1351,7 +1380,7 @@ const R2A_FAILS: [string, string, string | null][] = [
   ],
   [
     "P18 (F3.1): a commenter's profile in a post_comments embed whose hint is interpolated before its parenthesis",
-    'export const go = (db, h) => db.from("tenants").select(`id, comments:post_comments!${h}(id, author:profiles(display_name))`);',
+    `export const go = (db, h) => db.from("tenants").select(\`id, comments:post_comments!\${h}(id, author:profiles(display_name))\`);`,
     null,
   ],
   [
@@ -1433,7 +1462,7 @@ const R2A_FAILS: [string, string, string | null][] = [
   ],
   [
     "P32 (C3): a worker embed whose hint is interpolated with no ! before its parenthesis",
-    'export const go = (db, h) => db.from("donations").select(`id, missionary:missionaries${h}(*, profile:profiles(display_name))`);',
+    `export const go = (db, h) => db.from("donations").select(\`id, missionary:missionaries\${h}(*, profile:profiles(display_name))\`);`,
     null,
   ],
   [

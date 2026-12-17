@@ -11,6 +11,17 @@ import {
 const root = process.cwd();
 const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
 
+function compareRuleIds(a: string | null, b: string | null) {
+  const left = String(a);
+  const right = String(b);
+
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
+}
+
 describe("Core design-system lint", () => {
   it("excludes the generated Payload import map without exempting authored CMS modules", async () => {
     const generated = path.join(
@@ -26,8 +37,8 @@ describe("Core design-system lint", () => {
     for (const cwd of [root, path.join(root, "apps/admin")]) {
       const eslint = new ESLint({ cwd, overrideConfigFile: uiConfig });
       await expect(eslint.isPathIgnored(generated)).resolves.toBe(true);
-      const config = await eslint.calculateConfigForFile(authored);
-      expect(config.rules["shadcn/no-restyle"][0]).toBe(2);
+      const config: unknown = await eslint.calculateConfigForFile(authored);
+      expect(config).toHaveProperty("rules.shadcn/no-restyle[0]", 2);
     }
   });
 
@@ -86,9 +97,10 @@ describe("Core design-system lint", () => {
           },
         });
 
-        const config = await eslint.calculateConfigForFile(filePath);
-        expect(config.languageOptions.parser.meta.name).toContain(
-          "typescript-eslint",
+        const config: unknown = await eslint.calculateConfigForFile(filePath);
+        expect(config).toHaveProperty(
+          "languageOptions.parser.meta.name",
+          expect.stringContaining("typescript-eslint"),
         );
         const [result] = await eslint.lintText(source, { filePath });
         decisions.push(
@@ -112,7 +124,7 @@ describe("Core design-system lint", () => {
     expect(uiWorkspaces).toContain("apps/factory-console");
     const eslint = new ESLint({ cwd: root, overrideConfigFile: uiConfig });
 
-    const config = await eslint.calculateConfigForFile(
+    const config: unknown = await eslint.calculateConfigForFile(
       path.join(root, "apps/factory-console/src/components/console.tsx"),
     );
 
@@ -124,7 +136,7 @@ describe("Core design-system lint", () => {
       "no-unknown-classes",
       "require-static-classes",
     ]) {
-      expect(config.rules[`shadcn/${name}`]?.[0]).toBe(2);
+      expect(config).toHaveProperty(`rules.shadcn/${name}[0]`, 2);
     }
   });
 
@@ -136,7 +148,7 @@ describe("Core design-system lint", () => {
       "components/shadcn/new-feature.tsx",
       "components/studio/ReactEmailEditor.tsx",
     ]) {
-      const config = await eslint.calculateConfigForFile(
+      const config: unknown = await eslint.calculateConfigForFile(
         path.join(root, "packages/ui", file),
       );
 
@@ -145,16 +157,16 @@ describe("Core design-system lint", () => {
         "require-static-classes",
         "no-inline-styles",
       ]) {
-        expect(config.rules[`shadcn/${name}`][0]).toBe(2);
+        expect(config).toHaveProperty(`rules.shadcn/${name}[0]`, 2);
       }
     }
 
     for (const file of primitiveFiles) {
-      const config = await eslint.calculateConfigForFile(
+      const config: unknown = await eslint.calculateConfigForFile(
         path.join(root, "packages/ui", file),
       );
 
-      expect(config.rules["shadcn/no-restyle"][0]).toBe(0);
+      expect(config).toHaveProperty("rules.shadcn/no-restyle[0]", 0);
 
       for (const name of [
         "no-raw-colors",
@@ -162,7 +174,7 @@ describe("Core design-system lint", () => {
         "no-inline-styles",
         "no-unknown-classes",
       ]) {
-        expect(config.rules[`shadcn/${name}`][0]).toBe(2);
+        expect(config).toHaveProperty(`rules.shadcn/${name}[0]`, 2);
       }
     }
   });
@@ -175,8 +187,11 @@ describe("Core design-system lint", () => {
       "packages/email/templates/example.tsx",
       "packages/lib/cms/public-page-renderer.tsx",
     ]) {
-      const config = await eslint.calculateConfigForFile(path.join(root, file));
-      expect(config?.rules?.["shadcn/no-inline-styles"]).toBeUndefined();
+      const config: unknown = await eslint.calculateConfigForFile(
+        path.join(root, file),
+      );
+
+      expect(config).not.toHaveProperty("rules.shadcn/no-inline-styles");
     }
   });
 
@@ -241,7 +256,7 @@ describe("Core design-system lint", () => {
       result.messages
         .filter((m) => m.ruleId?.startsWith("shadcn/"))
         .map((m) => m.ruleId)
-        .sort(),
+        .sort(compareRuleIds),
     ).toEqual([
       "shadcn/no-arbitrary-values",
       "shadcn/no-raw-colors",
@@ -278,7 +293,7 @@ describe("Core design-system lint", () => {
             .filter((m) => m.ruleId?.startsWith("shadcn/"))
             .map((m) => m.ruleId),
         ),
-      ].sort(),
+      ].sort(compareRuleIds),
     ).toEqual([
       "shadcn/no-arbitrary-values",
       "shadcn/no-inline-styles",

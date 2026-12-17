@@ -1,8 +1,8 @@
-/** @vitest-environment jsdom */
-/** @vitest-environment-options {"url": "http://localhost/"} */
+// @vitest-environment jsdom
+// @vitest-environment-options {"url": "http://localhost/"}
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import {
   cleanup,
@@ -11,7 +11,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 // nuqs is installed in the admin workspace, not hoisted to the repo root.
 import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
@@ -21,31 +30,76 @@ import type { ReactElement, ReactNode } from "react";
 
 import type { AdminCrmReportResponse } from "@asym/database/types";
 
-const { useAdminCrmReportMock, ownApiDownloadMock } = vi.hoisted(() => ({
-  useAdminCrmReportMock: vi.fn(),
-  ownApiDownloadMock: vi.fn(async () => undefined),
-}));
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
 
-// WP2b, AL-2675: the export is an own-API call carrying the document's
-// tenant and assignment, not a link (a page load carries no header).
-vi.mock("@asym/database/own-api", () => ({
-  ownApiDownload: ownApiDownloadMock,
-  ownApiFetch: vi.fn(),
-}));
+const client = getQueryClient();
+const defaults = client.getDefaultOptions();
 
-vi.mock("@asym/database/hooks", async () => ({
-  ...(await vi.importActual(
-    "../../../../../packages/database/hooks/admin-crm-report",
-  )),
-  useAdminCrmReport: useAdminCrmReportMock,
-  useOrganizationFundsSummary: () => ({
-    summary: null,
-    isError: false,
-    isLoading: false,
-  }),
-}));
+const requests =
+  vi.fn<
+    (
+      slice: string,
+      period: { dateFrom: string | null; dateTo: string | null },
+    ) => void
+  >();
+
+let reportResponse: Response;
+let deferred: ReturnType<typeof Promise.withResolvers<Response>>;
+let delay = false;
+
+const transport = vi.fn(async (address: string, init: RequestInit) => {
+  if ((init.method ?? "GET") !== "GET") {
+    throw new Error("Unexpected report write");
+  }
+
+  const url = new URL(address, window.location.origin);
+  const slice = url.searchParams.get("slice");
+
+  const filters = {
+    dateFrom: url.searchParams.get("dateFrom"),
+    dateTo: url.searchParams.get("dateTo"),
+  };
+
+  if (url.pathname === "/api/admin/organization-funds/summary") {
+    return Response.json({
+      filters,
+      completeness: {
+        complete: true,
+        includedGiftCount: 0,
+        donationLimit: null,
+      },
+      funds: [],
+    });
+  }
+
+  if (address === "/api/admin/crm/reports/export?slice=funds") {
+    return new Response("fund,amount", {
+      headers: {
+        "content-type": "text/csv",
+        "content-disposition": 'attachment; filename="funds.csv"',
+      },
+    });
+  }
+
+  if (
+    url.pathname === "/api/admin/crm/reports" &&
+    slice &&
+    ["funds", "donors", "missionaries"].includes(slice)
+  ) {
+    requests(slice, filters);
+
+    if (delay) {
+      return await deferred.promise;
+    }
+
+    return reportResponse.clone();
+  }
+
+  throw new Error(`Unexpected report path: ${address}`);
+});
 
 const repoRoot = process.cwd();
+const dateString: unknown = expect.any(String);
 
 type ReportsPageComponent =
   typeof import("../../../../../apps/admin/app/(app)/reports/page-client").default;
@@ -73,26 +127,39 @@ let deriveGivingByFund: DeriveGivingByFund;
 let deriveDonorsByFund: DeriveDonorsByFund;
 
 /** Renders under a URL, as the route does, so grouping and period can live in it. */
-function renderWithUrl(
+async function renderWithUrl(
   ui: ReactElement,
   searchParams = "",
   onUrlUpdate?: OnUrlUpdateFunction,
 ) {
-  return render(ui, {
+  const view = render(ui, {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <NuqsTestingAdapter
-        hasMemory
-        searchParams={searchParams}
-        onUrlUpdate={onUrlUpdate}
-      >
-        {children}
-      </NuqsTestingAdapter>
+      <QueryProvider>
+        <NuqsTestingAdapter
+          hasMemory
+          searchParams={searchParams}
+          onUrlUpdate={onUrlUpdate}
+        >
+          {children}
+        </NuqsTestingAdapter>
+      </QueryProvider>
     ),
   });
+
+  if (!delay) {
+    await waitFor(() => {
+      if (client.isFetching()) {
+        throw new Error("Reports still loading");
+      }
+    });
+    view.rerender(ui);
+  }
+
+  return view;
 }
 
-function readRepoFile(path: string) {
-  return readFileSync(join(repoRoot, path), "utf-8");
+function readRepoFile(file: string) {
+  return readFileSync(path.join(repoRoot, file), "utf-8");
 }
 
 function createReport(
@@ -149,14 +216,19 @@ const emptyReport = createReport({
 
 describe("apps/admin/app/(app)/reports/page-client", () => {
   beforeEach(async () => {
-    useAdminCrmReportMock.mockReset();
+    delay = false;
+    deferred = Promise.withResolvers<Response>();
+    client.clear();
+    client.setDefaultOptions({
+      queries: { ...client.getDefaultOptions().queries, retry: false },
+    });
+    vi.stubGlobal("fetch", transport);
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
     // Vitest owns the jsdom Window; its document getter cannot be replaced.
     document.body.replaceChildren();
 
-    globalThis.requestAnimationFrame = (callback) =>
-      window.setTimeout(callback, 0);
+    globalThis.requestAnimationFrame = (frame) => window.setTimeout(frame, 0);
     globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id);
     Object.defineProperty(globalThis.window, "matchMedia", {
       configurable: true,
@@ -177,46 +249,42 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       disconnect() {}
     };
 
-    if (
-      !ReportsPage ||
-      !ReportsPageView ||
-      !deriveReportKpis ||
-      !describeReportPeriod ||
-      !deriveGivingByFund ||
-      !deriveDonorsByFund
-    ) {
-      const pageClient =
-        await import("../../../../../apps/admin/app/(app)/reports/page-client");
+    const pageClient =
+      await import("../../../../../apps/admin/app/(app)/reports/page-client");
 
-      const reportModel =
-        await import("../../../../../apps/admin/app/(app)/reports/report-model");
+    const reportModel =
+      await import("../../../../../apps/admin/app/(app)/reports/report-model");
 
-      ReportsPage = pageClient.default;
-      ReportsPageView = pageClient.ReportsPageView;
-      deriveReportKpis = reportModel.deriveReportKpis;
-      describeReportPeriod = reportModel.describeReportPeriod;
-      deriveGivingByFund = reportModel.deriveGivingByFund;
-      deriveDonorsByFund = reportModel.deriveDonorsByFund;
-    }
+    ReportsPage = pageClient.default;
+    ReportsPageView = pageClient.ReportsPageView;
+    deriveReportKpis = reportModel.deriveReportKpis;
+    describeReportPeriod = reportModel.describeReportPeriod;
+    deriveGivingByFund = reportModel.deriveGivingByFund;
+    deriveDonorsByFund = reportModel.deriveDonorsByFund;
   });
 
   afterEach(() => {
     cleanup();
-    vi.clearAllMocks();
+    client.clear();
+    client.setDefaultOptions(defaults);
+    deferred.resolve(Response.json({}));
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+
+    for (const result of transport.mock.settledResults) {
+      if (result.type === "rejected") {
+        throw result.value;
+      }
+    }
   });
 
-  it("reports an incomplete CRM report without presenting empty giving or enabling export", () => {
-    useAdminCrmReportMock.mockReturnValue({
-      report: {
-        slice: "funds",
-        filters: { dateFrom: null, dateTo: null, search: null },
-        rows: [],
-      },
-      isError: false,
-      isLoading: false,
-      isUpdating: false,
+  it("reports an incomplete CRM report without presenting empty giving or enabling export", async () => {
+    reportResponse = Response.json({
+      slice: "funds",
+      filters: { dateFrom: null, dateTo: null, search: null },
+      rows: [],
     });
-    const view = renderWithUrl(<ReportsPage />);
+    const view = await renderWithUrl(<ReportsPage />);
     expect(view.getByText("Could not load reports")).toBeTruthy();
     expect(view.queryByText("No settled giving to report yet")).toBeNull();
     expect(
@@ -253,16 +321,11 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     expect(view.queryByText("$0.00")).toBeNull();
   });
 
-  it("keeps the page up when a response has no completeness, and says it can't confirm the totals", () => {
+  it("keeps the page up when a response has no completeness, and says it can't confirm the totals", async () => {
     const { completeness: _omitted, ...withoutCompleteness } = createReport();
 
-    const view = render(
-      <ReportsPageView
-        isLoading={false}
-        isError={false}
-        report={withoutCompleteness as AdminCrmReportResponse}
-      />,
-    );
+    reportResponse = Response.json(withoutCompleteness);
+    const view = await renderWithUrl(<ReportsPage />);
 
     expect(view.getByRole("note").textContent).toContain(
       "Couldn’t confirm that these totals include every gift in this period.",
@@ -274,29 +337,24 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("shows the period by its label, not its stored key", () => {
-    useAdminCrmReportMock.mockReturnValue({
-      report: createReport(),
-      isError: false,
-      isLoading: false,
-      isUpdating: false,
-    });
-    const view = renderWithUrl(<ReportsPage />);
+  it("shows the period by its label, not its stored key", async () => {
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
     const period = view.getByRole("combobox", { name: "Period" });
     expect(period.textContent).toContain("All time");
     expect(period.textContent).not.toMatch(/\ball\b/);
   });
 
-  it("opens the grouping and period named in the URL", () => {
-    useAdminCrmReportMock.mockReturnValue({
-      report: createReport({ slice: "donors" }),
-      isError: false,
-      isLoading: false,
-      isUpdating: false,
-    });
-    const view = renderWithUrl(<ReportsPage />, "?group=donors&period=30d");
-    expect(useAdminCrmReportMock).toHaveBeenLastCalledWith("donors", {
-      dateFrom: expect.any(String),
+  it("opens the grouping and period named in the URL", async () => {
+    reportResponse = Response.json(createReport({ slice: "donors" }));
+
+    const view = await renderWithUrl(
+      <ReportsPage />,
+      "?group=donors&period=30d",
+    );
+
+    expect(requests).toHaveBeenLastCalledWith("donors", {
+      dateFrom: dateString,
       dateTo: null,
     });
     expect(
@@ -305,23 +363,16 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     const grouping = view.getByRole("group", { name: "Group by" });
     expect(
       within(grouping)
-        .getByRole("button", { name: "Donor", exact: true })
+        .getByRole("button", { name: "Donor" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
   });
 
   it("keeps a new grouping and period in the URL, so reloading or sharing keeps them", async () => {
-    useAdminCrmReportMock.mockReturnValue({
-      report: createReport(),
-      isError: false,
-      isLoading: false,
-      isUpdating: false,
-    });
+    reportResponse = Response.json(createReport());
     const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
-    const view = renderWithUrl(<ReportsPage />, "", onUrlUpdate);
-    fireEvent.click(
-      view.getByRole("button", { name: "Missionary", exact: true }),
-    );
+    const view = await renderWithUrl(<ReportsPage />, "", onUrlUpdate);
+    fireEvent.click(view.getByRole("button", { name: "Missionary" }));
     await waitFor(() =>
       expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("group")).toBe(
         "missionaries",
@@ -342,20 +393,15 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     );
   });
 
-  it("falls back to the default report for grouping or period values it does not know", () => {
-    useAdminCrmReportMock.mockReturnValue({
-      report: createReport(),
-      isError: false,
-      isLoading: false,
-      isUpdating: false,
-    });
+  it("falls back to the default report for grouping or period values it does not know", async () => {
+    reportResponse = Response.json(createReport());
 
-    const view = renderWithUrl(
+    const view = await renderWithUrl(
       <ReportsPage />,
       "?group=regions&period=forever",
     );
 
-    expect(useAdminCrmReportMock).toHaveBeenLastCalledWith("funds", {
+    expect(requests).toHaveBeenLastCalledWith("funds", {
       dateFrom: null,
       dateTo: null,
     });
@@ -365,28 +411,53 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
   });
 
   it("feeds grouping and period controls to the hook and exports the applied report", async () => {
-    useAdminCrmReportMock.mockReturnValue({
-      report: createReport(),
-      isError: false,
-      isLoading: false,
-      isUpdating: false,
-    });
-    const view = renderWithUrl(<ReportsPage />);
-    expect(useAdminCrmReportMock).toHaveBeenLastCalledWith("funds", {
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+    expect(requests).toHaveBeenLastCalledWith("funds", {
       dateFrom: null,
       dateTo: null,
     });
     // Was a link whose href this asserted; the export is now an own-API
     // download of the same address (WP2b, AL-2675).
-    fireEvent.click(view.getByRole("button", { name: "Export CSV" }));
-    expect(ownApiDownloadMock).toHaveBeenCalledWith(
-      "/api/admin/crm/reports/export?slice=funds",
-      {},
-    );
-    fireEvent.click(
-      view.getByRole("button", { name: "Missionary", exact: true }),
-    );
-    expect(useAdminCrmReportMock).toHaveBeenLastCalledWith("missionaries", {
+    const create = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+    const revoke = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+
+    const download = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    Object.defineProperties(URL, {
+      createObjectURL: { configurable: true, value: () => "blob:report" },
+      revokeObjectURL: { configurable: true, value: () => {} },
+    });
+
+    try {
+      fireEvent.click(view.getByRole("button", { name: "Export CSV" }));
+      expect(transport).toHaveBeenCalledWith(
+        "/api/admin/crm/reports/export?slice=funds",
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: new Headers(),
+          signal: undefined,
+        },
+      );
+      await waitFor(() => expect(download).toHaveBeenCalledOnce());
+    } finally {
+      for (const [name, descriptor] of Object.entries({
+        createObjectURL: create,
+        revokeObjectURL: revoke,
+      })) {
+        if (descriptor) {
+          Object.defineProperty(URL, name, descriptor);
+        } else {
+          Reflect.deleteProperty(URL, name);
+        }
+      }
+    }
+
+    fireEvent.click(view.getByRole("button", { name: "Missionary" }));
+    expect(requests).toHaveBeenLastCalledWith("missionaries", {
       dateFrom: null,
       dateTo: null,
     });
@@ -396,21 +467,18 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       { key: "Enter" },
     );
     await waitFor(() =>
-      expect(useAdminCrmReportMock).toHaveBeenLastCalledWith("missionaries", {
-        dateFrom: expect.any(String),
+      expect(requests).toHaveBeenLastCalledWith("missionaries", {
+        dateFrom: dateString,
         dateTo: null,
       }),
     );
   });
 
-  it("keeps the applied donor labels while updating and disables export with its reason", () => {
-    useAdminCrmReportMock.mockReturnValue({
-      report: createReport({ slice: "donors" }),
-      isError: false,
-      isLoading: false,
-      isUpdating: true,
-    });
-    const view = renderWithUrl(<ReportsPage />);
+  it("keeps the applied donor labels while updating and disables export with its reason", async () => {
+    reportResponse = Response.json(createReport({ slice: "donors" }));
+    const view = await renderWithUrl(<ReportsPage />, "?group=donors");
+    delay = true;
+    fireEvent.click(view.getByRole("button", { name: "Fund" }));
     expect(view.getByText(/Net giving by donor/)).toBeTruthy();
     expect(view.getByRole("region", { name: "Donors" })).toBeTruthy();
     expect(view.getByRole("status").textContent).toContain("Updating");
@@ -418,8 +486,9 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     const button = view.getByRole("button", { name: "Export CSV" });
     expect(button.hasAttribute("disabled")).toBe(true);
     expect(
-      document.getElementById(button.getAttribute("aria-describedby")!)
-        ?.textContent,
+      document.querySelector(
+        `[id="${button.getAttribute("aria-describedby")}"]`,
+      )?.textContent,
     ).toContain("Wait for the report to finish updating");
     expect(view.queryByText("Giving by fund")).toBeNull();
   });
@@ -434,16 +503,22 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       "Donors",
     ]);
     // 800000 cents == $8,000.00 ; avg 800000/35 cents == $228.57
+    assert.isDefined(kpis[0]);
     expect(kpis[0].value).toBe("$8,000.00");
+    assert.isDefined(kpis[1]);
     expect(kpis[1].value).toBe("35");
+    assert.isDefined(kpis[2]);
     expect(kpis[2].value).toBe("$228.57");
+    assert.isDefined(kpis[3]);
     expect(kpis[3].value).toBe("21");
   });
 
   it("derives zeroed KPI cards without fabricated numbers when there is no report", () => {
     const kpis = deriveReportKpis(null);
 
+    assert.isDefined(kpis[0]);
     expect(kpis[0].value).toBe("$0.00");
+    assert.isDefined(kpis[1]);
     expect(kpis[1].value).toBe("0");
     expect(kpis.some((kpi) => kpi.value.includes("26.4M"))).toBe(false);
     expect(kpis.some((kpi) => kpi.value.includes("88.4"))).toBe(false);
@@ -499,7 +574,9 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
 
     const water = within(funds)
       .getByText("Clean Water Initiative")
-      .closest("tr")!;
+      .closest("tr");
+
+    assert.isNotNull(water);
 
     expect(within(water).getByText("$5,000.00")).toBeTruthy();
     expect(within(water).getByText("62.5%")).toBeTruthy();
@@ -702,7 +779,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
   });
 
   it("offers Retry when the report fails to load", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
 
     const view = render(
       <ReportsPageView
@@ -878,15 +955,10 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     ).toBeTruthy();
   });
 
-  it("passes the server-streamed giving trend through the default export", () => {
-    useAdminCrmReportMock.mockReturnValue({
-      error: null,
-      isError: false,
-      isLoading: true,
-      report: null,
-    });
+  it("passes the server-streamed giving trend through the default export", async () => {
+    delay = true;
 
-    const view = renderWithUrl(
+    const view = await renderWithUrl(
       <ReportsPage
         givingTrend={<p data-testid="giving-trend">Trend slot</p>}
       />,
@@ -902,18 +974,16 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     );
   });
 
-  it("drives the default export from the useAdminCrmReport hook", () => {
-    useAdminCrmReportMock.mockReturnValue({
-      error: "Server returned a string failure",
-      isError: true,
-      isLoading: false,
-      report: null,
-    });
+  it("drives the default export from the useAdminCrmReport hook", async () => {
+    reportResponse = Response.json(
+      { error: "Server returned a string failure" },
+      { status: 503 },
+    );
 
-    const view = renderWithUrl(<ReportsPage />);
+    const view = await renderWithUrl(<ReportsPage />);
 
     // The URL adapter may render twice; what matters is the report it asks for.
-    expect(useAdminCrmReportMock).toHaveBeenLastCalledWith("funds", {
+    expect(requests).toHaveBeenLastCalledWith("funds", {
       dateFrom: null,
       dateTo: null,
     });
@@ -939,7 +1009,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
   });
 });
 
-it("keeps capped and unknown completeness warnings in copied giving summaries", async () => {
+test("keeps capped and unknown completeness warnings in copied giving summaries", async () => {
   const { buildGivingSummaryText } =
     await import("../../../../../apps/admin/app/(app)/reports/report-model");
 

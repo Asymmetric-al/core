@@ -32,7 +32,7 @@ async function loadSchemaWith(overrides: Record<string, string | undefined>) {
   for (const [key, value] of Object.entries(merged)) {
     if (value === undefined) {
       vi.stubEnv(key, "");
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     } else {
       vi.stubEnv(key, value);
     }

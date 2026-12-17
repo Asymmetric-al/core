@@ -101,7 +101,7 @@ export function useSupportCannedResponses() {
 export function useRunSupportMacro() {
   return {
     mutateAsync({ macroId }: { macroId: string }) {
-      const result = document.getElementById("support-layout-result");
+      const result = document.querySelector("#support-layout-result");
 
       if (result) {
         result.textContent = `Ran ${macroId}`;
@@ -119,7 +119,7 @@ export function useCurrentSupportAgentId() {
 export function useAssignSupportConversation() {
   return {
     mutate({ assigneeAgentId }: { assigneeAgentId: string | null }) {
-      const result = document.getElementById("support-layout-result");
+      const result = document.querySelector("#support-layout-result");
 
       if (result) {
         result.textContent = `Assigned ${assigneeAgentId}`;
@@ -129,7 +129,7 @@ export function useAssignSupportConversation() {
       return false;
     },
     readAgain() {
-      const result = document.getElementById("support-layout-result");
+      const result = document.querySelector("#support-layout-result");
 
       if (result) {
         result.textContent = "Read again requested";
@@ -142,7 +142,7 @@ export function useApplyRoundRobinAssignment() {
   return {
     isPending: false,
     mutateAsync() {
-      const result = document.getElementById("support-layout-result");
+      const result = document.querySelector("#support-layout-result");
 
       if (result) {
         result.textContent = "Round-robin requested";

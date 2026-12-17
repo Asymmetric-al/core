@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   FACTORY_MARKER,
@@ -31,7 +31,7 @@ const thread = (nodes: ThreadComment[], recent?: ThreadComment[]) => ({
   id: "T1",
   isResolved: false,
   comments: { nodes },
-  ...(recent ? { recent: { nodes: recent } } : {}),
+  ...(recent && { recent: { nodes: recent } }),
 });
 
 const dispose = {
@@ -54,8 +54,10 @@ describe("current feedback content accompanies its identity (F2)", () => {
     );
 
     const [item] = feedbackItems({ threads: [live] });
-    expect(item.lastComment).toBe("C51");
-    expect(item.lastReply).toMatchObject({ id: "C51", body: CURRENT });
+    expect(item).toMatchObject({
+      lastComment: "C51",
+      lastReply: { id: "C51", body: CURRENT },
+    });
     expect(JSON.stringify(item)).toContain(CURRENT);
   });
 
@@ -66,7 +68,10 @@ describe("current feedback content accompanies its identity (F2)", () => {
       threads: [thread([comment(1, "old ".repeat(4000)), comment(2, current)])],
     });
 
-    expect(item.lastReply.body).toBe(current);
+    expect(item).toMatchObject({ lastReply: { body: current } });
+    assert.isDefined(item);
+    assert("comments" in item);
+    assert.isString(item.comments);
     expect(item.comments.length).toBeLessThanOrEqual(4000);
   });
 
@@ -80,7 +85,10 @@ describe("current feedback content accompanies its identity (F2)", () => {
       ],
     });
 
-    expect(item.lastReply.body).toBe(CURRENT);
+    expect(item).toMatchObject({ lastReply: { body: CURRENT } });
+    assert.isDefined(item);
+    assert("comments" in item);
+    assert.isString(item.comments);
     expect(item.comments).toContain("edited context");
     expect(item.comments).not.toContain("stale content");
     expect(item.comments.match(/edited context/g)).toHaveLength(1);
@@ -93,7 +101,9 @@ describe("current feedback content accompanies its identity (F2)", () => {
     );
 
     expect(threadLastComment(live)).toBe("C1");
-    expect(feedbackItems({ threads: [live] })[0].lastReply.body).toBe(CURRENT);
+    expect(feedbackItems({ threads: [live] })[0]).toMatchObject({
+      lastReply: { body: CURRENT },
+    });
   });
 
   it("cannot certify an unseen last human reply across a factory-only pagination gap", () => {
@@ -143,6 +153,7 @@ describe("current feedback content accompanies its identity (F2)", () => {
       head: HEAD,
     });
 
+    assert("implementation" in plan);
     expect(plan.implementation[0]).toContain(CURRENT);
     expect(plan.implementation[0]).not.toContain("Obsolete allegation");
   });
@@ -166,8 +177,8 @@ describe("current feedback content accompanies its identity (F2)", () => {
         threadsToResolve({ threads: [live], dispositions, head: HEAD }),
       ).toEqual([]);
       expect(
-        planDispositions({ items: [item], dispose, head: HEAD }).blocked?.code,
-      ).toBe("feedback-content-unavailable");
+        planDispositions({ items: [item], dispose, head: HEAD }),
+      ).toMatchObject({ blocked: { code: "feedback-content-unavailable" } });
     },
   );
 

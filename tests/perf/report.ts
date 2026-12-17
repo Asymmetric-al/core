@@ -50,9 +50,9 @@ export function p95(values: number[]) {
     return null;
   }
 
-  return [...values].sort((a, b) => a - b)[
-    Math.ceil(values.length * 0.95) - 1
-  ]!;
+  const sorted = [...values].sort((a, b) => a - b);
+
+  return sorted[Math.ceil(values.length * 0.95) - 1] ?? null;
 }
 
 export type Samples = {
@@ -80,17 +80,18 @@ export function makeReport(
 ) {
   const pageMs = p95(s.pageMs);
   const imageMs = p95(s.imageMs);
-  const { requests, errors } = s.counts;
+  const { requests: totalRequests, errors } = s.counts;
   const breaches = [...setupFailures];
 
   function metric(label: string, requests: number, admissionReads: number) {
     if (requests > 0 && admissionReads !== requests) {
-      const reason =
-        admissionReads <= 0
-          ? "no admission read observed"
-          : admissionReads > requests
-            ? "more than one admission read per request"
-            : "fewer admission reads than requests";
+      let reason = "fewer admission reads than requests";
+
+      if (admissionReads <= 0) {
+        reason = "no admission read observed";
+      } else if (admissionReads > requests) {
+        reason = "more than one admission read per request";
+      }
 
       breaches.push(`${label}: ${reason}`);
     }
@@ -123,7 +124,7 @@ export function makeReport(
     breaches.push("thumbnail limit");
   }
 
-  if (!requests || !s.pages || !s.prefetches) {
+  if (!totalRequests || !s.pages || !s.prefetches) {
     breaches.push("missing load samples");
   }
 
@@ -143,7 +144,7 @@ export function makeReport(
     thumbnails: s.thumbnails,
     budgets,
     ...s.counts,
-    errorRate: requests ? errors / requests : null,
+    errorRate: totalRequests ? errors / totalRequests : null,
     page: {
       admitted,
       refused,

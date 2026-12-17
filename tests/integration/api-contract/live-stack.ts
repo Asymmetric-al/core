@@ -13,12 +13,17 @@
  */
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import pg from "pg";
+import type { Database, JsonObject } from "../../../packages/database/types";
+import { jsonObjectSchema } from "../../../packages/database/types/json";
+import { isRecord } from "../../../packages/api/src/shared/json-coerce";
+import { readColumn, readRow, readText } from "../../fixtures/pg-results";
+import { Client } from "pg";
 import { describe } from "vitest";
+import { z } from "zod";
 import { createProviderSession } from "../../unit/acceptance/shared/provider-session";
 
 import { claimsForAuthUser, mintToken } from "./tokens";
-import type { AuthUserRow, JwtClaims } from "./tokens";
+import type { JwtClaims } from "./tokens";
 
 export type LiveStack = {
   postgrestUrl: string;
@@ -54,7 +59,7 @@ export function describeLive(
   if (stack) {
     describe(name, () => body(stack));
   } else {
-    describe.skip(`${name} (no API contract stack)`, () => {});
+    describe.skip(`${name} (no API contract stack)`, () => undefined);
   }
 }
 
@@ -67,13 +72,13 @@ export function dataApiClient(
   stack: LiveStack,
   token: string,
   headers?: Record<string, string>,
-): SupabaseClient {
+) {
   const base = "http://api-contract.invalid";
 
-  return createClient(base, token, {
+  return createClient<Database>(base, token, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
-      ...(headers ? { headers } : {}),
+      ...(headers && { headers }),
       fetch: (input, init) =>
         fetch(
           String(input instanceof Request ? input.url : input).replace(
@@ -86,28 +91,32 @@ export function dataApiClient(
   });
 }
 
-export const serviceClient = (stack: LiveStack) =>
+export const serviceClient = (stack: LiveStack): SupabaseClient =>
   dataApiClient(stack, mintToken({ role: "service_role" }, stack.jwtSecret));
 
 export const anonClient = (stack: LiveStack) =>
   dataApiClient(stack, mintToken({ role: "anon" }, stack.jwtSecret));
 
+const authUser = z.looseObject({
+  id: z.string(),
+  email: z.string().nullable(),
+  raw_app_meta_data: jsonObjectSchema.nullable(),
+  raw_user_meta_data: jsonObjectSchema.nullable(),
+});
+
 /** The access-token claims GoTrue would issue for `userId`. */
-export async function claimsOfUser(
-  db: pg.Client,
-  userId: string,
-): Promise<JwtClaims> {
-  const { rows } = await db.query<AuthUserRow>(
+export async function claimsOfUser(db: Client, userId: string) {
+  const { rows } = await db.query(
     "select id::text, email, raw_app_meta_data, raw_user_meta_data from auth.users where id = $1",
     [userId],
   );
 
-  if (!rows[0]) {
+  if (rows[0] === undefined) {
     throw new Error(`auth.users has no row ${userId}`);
   }
 
   return {
-    ...claimsForAuthUser(rows[0]),
+    ...claimsForAuthUser(authUser.parse(rows[0])),
     session_id: await createProviderSession(db, userId),
   };
 }
@@ -122,19 +131,23 @@ export const claimsClient = (
 /** A client signed in as `userId`, with the claims GoTrue would issue. */
 export async function userClient(
   stack: LiveStack,
-  db: pg.Client,
+  db: Client,
   userId: string,
   headers?: Record<string, string>,
-): Promise<SupabaseClient> {
+) {
   return claimsClient(stack, await claimsOfUser(db, userId), headers);
 }
 
-export async function adminDatabase(stack: LiveStack): Promise<pg.Client> {
-  const client = new pg.Client({ connectionString: stack.databaseUrl });
+export async function adminDatabase(stack: LiveStack): Promise<Client> {
+  const client = new Client({ connectionString: stack.databaseUrl });
   await client.connect();
 
   return client;
 }
+
+export type FixtureDatabase = {
+  query: (text: string, values?: unknown[]) => Promise<{ rows: unknown[] }>;
+};
 
 const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
@@ -144,26 +157,28 @@ const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
  * break the fixture; a NOT NULL column it adds fails loudly by name.
  */
 export async function upsertFixture(
-  db: pg.Client,
+  db: FixtureDatabase,
   qualifiedTable: string,
-  values: Record<string, unknown>,
+  values: JsonObject,
   conflict: readonly string[] = ["id"],
-): Promise<Record<string, unknown>> {
+) {
   const [schema, table] = qualifiedTable.split(".");
 
-  const { rows: columns } = await db.query<{ column_name: string }>(
+  const { rows: columns } = await db.query(
     "select column_name from information_schema.columns where table_schema = $1 and table_name = $2",
     [schema, table],
   );
 
-  const present = new Set(columns.map((c) => c.column_name));
+  const present = new Set(
+    columns.map((c) => readText(readColumn(c, "column_name"))),
+  );
 
-  if (present.size === 0) {
+  if (present.size === 0 || schema === undefined || table === undefined) {
     throw new Error(`${qualifiedTable} does not exist`);
   }
 
   const keys = Object.keys(values).filter((key) => present.has(key));
-  const target = `${quoteIdent(schema!)}.${quoteIdent(table!)}`;
+  const target = `${quoteIdent(schema)}.${quoteIdent(table)}`;
 
   const updates = keys
     .filter((key) => !conflict.includes(key))
@@ -180,13 +195,9 @@ export async function upsertFixture(
     keys.map((key) => {
       const value = values[key];
 
-      return value !== null &&
-        typeof value === "object" &&
-        !Array.isArray(value)
-        ? JSON.stringify(value)
-        : value;
+      return isRecord(value) ? JSON.stringify(value) : value;
     }),
   );
 
-  return rows[0] ?? {};
+  return readRow(rows[0] ?? {});
 }

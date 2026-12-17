@@ -1,20 +1,22 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
+import { PENDING_FOLLOW_REQUESTS_QUERY_KEY } from "../../../../../../packages/database/hooks/missionary-portal";
 import { act, cleanup, waitFor } from "@testing-library/react";
 import { renderDraftHook as renderHook } from "../../../../fixtures/retained-drafts";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const mocks = vi.hoisted(() => ({ refresh: vi.fn() }));
-
-vi.mock("@asym/database/hooks", () => ({
-  refreshPendingFollowRequestCount: mocks.refresh,
-}));
-
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
-
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 import { useWorkerFeedPageView } from "../../../../../../apps/missionary/app/feed/use-worker-feed-page-view";
+
+const unexpected: string[] = [];
 
 const published = {
   id: "post-1",
@@ -29,20 +31,35 @@ const published = {
 };
 
 function json(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
+  return Response.json(body, { status });
 }
 
-const fetchMock = vi.fn<typeof fetch>();
+const fetchMock =
+  vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    const request = `${init?.method ?? "GET"} ${path}`;
+
+    if (
+      [
+        "GET /api/posts?status=published",
+        "GET /api/posts?status=draft",
+        "GET /api/follower-requests?status=pending",
+        "POST /api/posts",
+        "DELETE /api/posts/post-1",
+        "PATCH /api/follower-requests/req-1",
+      ].includes(request)
+    ) {
+      return await fetchMock(path, init);
+    }
+
+    unexpected.push(request);
+    throw new Error(request);
+  });
   vi.stubGlobal("scrollTo", vi.fn());
-  fetchMock.mockImplementation(async (input, init) => {
-    const url = String(input);
+  fetchMock.mockImplementation(async (url, init) => {
     const method = init?.method ?? "GET";
 
     if (url.startsWith("/api/posts?status=published")) {
@@ -78,6 +95,7 @@ beforeEach(() => {
       return json(200, {});
     }
 
+    unexpected.push(url);
     throw new Error(`unexpected ${method} ${url}`);
   });
 });
@@ -85,6 +103,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  getQueryClient().clear();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
 async function ready() {
@@ -114,7 +137,7 @@ describe("worker feed actions", () => {
       ([url, init]) => url === "/api/posts" && init?.method === "POST",
     );
 
-    expect(JSON.parse(String(call![1]!.body))).toMatchObject({
+    expect(JSON.parse(z.string().parse(call?.[1]?.body))).toMatchObject({
       title: "Water for every school",
       post_type: "Milestone",
       visibility: "partners",
@@ -125,7 +148,9 @@ describe("worker feed actions", () => {
 
   it("loads a post’s title, audience and photos when editing it, so saving keeps them", async () => {
     const { result } = await ready();
-    act(() => result.current.handleEditDraft(result.current.posts[0]!));
+    const [post] = result.current.posts;
+    assert.isDefined(post);
+    act(() => result.current.handleEditDraft(post));
     expect(result.current.postTitle).toBe("New classroom");
     expect(result.current.postPrivacy).toBe("partners");
     expect(result.current.selectedMedia).toEqual(published.media);
@@ -166,10 +191,12 @@ describe("worker feed actions", () => {
         }),
     );
     act(() => result.current.requestDeletePost("post-1"));
-    let deleting: Promise<void> = Promise.resolve();
+    const deleting: Promise<void>[] = [];
     act(() => {
-      deleting = result.current.confirmDeletePost();
-      void result.current.confirmDeletePost();
+      deleting.push(
+        result.current.confirmDeletePost(),
+        result.current.confirmDeletePost(),
+      );
     });
     expect(result.current.isDeleting).toBe(true);
     expect(deleteCalls()).toHaveLength(1);
@@ -180,7 +207,7 @@ describe("worker feed actions", () => {
 
     await act(async () => {
       respond(json(500, {}));
-      await deleting;
+      await Promise.all(deleting);
     });
     expect(result.current.isDeleting).toBe(false);
     expect(result.current.pendingDelete?.id).toBe("post-1");
@@ -196,10 +223,28 @@ describe("worker feed actions", () => {
 
   it("refreshes the follow-request count after accepting someone", async () => {
     const { result } = await ready();
+    const client = getQueryClient();
+    client.setQueryData(PENDING_FOLLOW_REQUESTS_QUERY_KEY, 1);
+    const invalidated = vi.fn();
+
+    const unsubscribe = client.getQueryCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.action.type === "invalidate" &&
+        event.query.queryKey === PENDING_FOLLOW_REQUESTS_QUERY_KEY
+      ) {
+        invalidated();
+      }
+    });
+
     await act(async () => {
       await result.current.handleResolveRequest("req-1", true);
     });
-    expect(mocks.refresh).toHaveBeenCalledOnce();
+    unsubscribe();
+    expect(invalidated).toHaveBeenCalledOnce();
+    expect(
+      client.getQueryState(PENDING_FOLLOW_REQUESTS_QUERY_KEY)?.isInvalidated,
+    ).toBe(true);
     expect(
       fetchMock.mock.calls.filter(
         ([url]) => url === "/api/follower-requests/req-1",
@@ -210,7 +255,9 @@ describe("worker feed actions", () => {
   it("asks before replacing unsaved writing with another post", async () => {
     const { result } = await ready();
     act(() => result.current.setPostContent("<p>Half-written thoughts</p>"));
-    act(() => result.current.requestEditPost(result.current.posts[0]!));
+    const [post] = result.current.posts;
+    assert.isDefined(post);
+    act(() => result.current.requestEditPost(post));
     expect(result.current.pendingEdit?.id).toBe("post-1");
     expect(result.current.editingPostId).toBeNull();
     act(() => result.current.confirmEditPost());
@@ -220,15 +267,15 @@ describe("worker feed actions", () => {
 
   it("edits straight away when nothing is unsaved", async () => {
     const { result } = await ready();
-    act(() => result.current.requestEditPost(result.current.posts[0]!));
+    const [post] = result.current.posts;
+    assert.isDefined(post);
+    act(() => result.current.requestEditPost(post));
     expect(result.current.editingPostId).toBe("post-1");
     expect(result.current.pendingEdit).toBeNull();
   });
 
   it("keeps failed draft and request loads distinct from empty lists", async () => {
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
+    fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts?status=published")) {
         return json(200, { posts: [] });
       }
@@ -241,6 +288,7 @@ describe("worker feed actions", () => {
         return json(500, { error: "down" });
       }
 
+      unexpected.push(url);
       throw new Error(`unexpected ${url}`);
     });
     const { result } = await ready();

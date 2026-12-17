@@ -1,8 +1,26 @@
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { createAdminEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
+import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import {
+  afterEach,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
 
 import { executeEveRuntimePolicyConsult } from "../../../../packages/api/src/eve/approval-budget/control";
 import { loadEveGovernanceOperatorView } from "../../../../packages/api/src/eve/governance/store";
@@ -38,6 +56,13 @@ import type {
   Caller,
   HumanContext,
 } from "../issue-2681/eve-human-commands-harness";
+import {
+  readColumn,
+  readOptionalColumn,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const RETIRED_EXCEPTIONS = [
   "eve_action_approvals",
@@ -70,7 +95,7 @@ function profilesTenantIdReads(source: string): string[] {
   for (const match of source.matchAll(
     /(?<![\w$])"?profiles"?\s+(?:AS\s+)?"?(\w+)/gi,
   )) {
-    names.add(match[1]!.toLowerCase());
+    names.add(readText(match[1]).toLowerCase());
   }
 
   return [...names]
@@ -82,7 +107,7 @@ function profilesTenantIdReads(source: string): string[] {
     .sort();
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -107,11 +132,20 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
   });
 
   it("retires all packages/api/src/eve allowlist sites except the 1-site server-attested launch-readiness boundary and leaves at most four ruled eve-runtime workers with zero key sites", () => {
-    const allowlist = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
-    ) as {
-      entries: { file: string; kind: string; count: number }[];
-    };
+    const allowlist = z
+      .object({
+        entries: z.array(
+          z.object({ file: z.string(), kind: z.string(), count: z.number() }),
+        ),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            "docs/security/service-role-client-allowlist.json",
+            "utf-8",
+          ),
+        ),
+      );
 
     const eveApiEntries = allowlist.entries.filter((e) =>
       e.file.startsWith("packages/api/src/eve/"),
@@ -158,12 +192,16 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
   }, 120_000);
 
   it("removes all fifteen Eve tables from rls-deny-by-default-exceptions.json", () => {
-    const exceptions = JSON.parse(
-      readFileSync(
-        "docs/security/rls-deny-by-default-exceptions.json",
-        "utf-8",
-      ),
-    ) as { entries: { table: string }[] };
+    const exceptions = z
+      .looseObject({ entries: z.array(z.looseObject({ table: z.string() })) })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            "docs/security/rls-deny-by-default-exceptions.json",
+            "utf-8",
+          ),
+        ),
+      );
 
     const listed = new Set(exceptions.entries.map((e) => e.table));
 
@@ -173,11 +211,50 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
   });
 });
 
+const transportErrors: unknown[] = [];
+
+function rpcResult(name: string, data: unknown) {
+  const worker = name === "read_eve_notification_worker_context";
+
+  const transport: typeof fetch = (input, init) => {
+    try {
+      expect(postgrestRequestUrl(input).pathname).toBe(`/rest/v1/rpc/${name}`);
+      expect(init?.method).toBe("POST");
+      expect(new Headers(init?.headers).get("apikey")).toBe(
+        worker ? "offline-worker" : "anon-key",
+      );
+
+      return Promise.resolve(Response.json(data));
+    } catch (error) {
+      transportErrors.push(error);
+      throw error;
+    }
+  };
+
+  if (!worker) {
+    return createFakeSupabaseClient(transport);
+  }
+
+  return createClient<Database>(FAKE_SUPABASE_URL, "offline-worker", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: transport },
+  });
+}
+
 describe.skipIf(!ADMIN_URL)(
   "AL-2677 WP4b Wave 2B: Assistant routes & runtime real-stack acceptance",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
+
+    afterEach(() => {
+      if (transportErrors.length) {
+        throw new AggregateError(
+          transportErrors.splice(0),
+          "Eve request errors",
+        );
+      }
+    });
 
     afterAll(() => db.end());
 
@@ -190,7 +267,7 @@ describe.skipIf(!ADMIN_URL)(
       const ctx = await humanContext(db, who);
 
       const claims = JSON.stringify({
-        ...(JSON.parse(ctx.claims) as Record<string, unknown>),
+        ...readRow(JSON.parse(ctx.claims)),
         aal,
       });
 
@@ -248,7 +325,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("gives all fifteen retired Eve tables explicit authenticated SELECT and tenant_guard_isolation policies", async () => {
       for (const table of RETIRED_EXCEPTIONS) {
-        const policies = await db.query(
+        const policies = await db.query<{
+          policyname: string;
+          cmd: string;
+          roles: string[];
+        }>(
           `SELECT policyname, cmd, roles::text[] AS roles
              FROM pg_policies
             WHERE schemaname = 'public' AND tablename = $1`,
@@ -258,16 +339,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           policies.rows.some(
             (p) =>
-              p.policyname === "tenant_guard_isolation" &&
-              (p.roles as string[]).includes("tenant_guard"),
+              readColumn(p, "policyname") === "tenant_guard_isolation" &&
+              p.roles.includes("tenant_guard"),
           ),
           `${table} tenant_guard_isolation`,
         ).toBe(true);
         expect(
           policies.rows.some(
             (p) =>
-              p.cmd === "SELECT" &&
-              (p.roles as string[]).includes("authenticated"),
+              readColumn(p, "cmd") === "SELECT" &&
+              p.roles.includes("authenticated"),
           ),
           `${table} authenticated SELECT policy`,
         ).toBe(true);
@@ -506,7 +587,9 @@ describe.skipIf(!ADMIN_URL)(
           [memBId],
         );
 
-        expect(memBStillThere.rows[0]?.is_deleted).toBe(false);
+        expect(readOptionalColumn(memBStillThere.rows[0], "is_deleted")).toBe(
+          false,
+        );
       }));
 
     it("separates platform operators (operator list + aal2) from tenant admins and refuses non-admin staff", () =>
@@ -519,11 +602,14 @@ describe.skipIf(!ADMIN_URL)(
         await onOperatorList(db, opA);
 
         const stateVersion = Number(
-          (
-            await db.query(
-              "SELECT state_version FROM public.eve_governance_state WHERE id = 'global'",
-            )
-          ).rows[0].state_version,
+          readColumn(
+            (
+              await db.query(
+                "SELECT state_version FROM public.eve_governance_state WHERE id = 'global'",
+              )
+            ).rows[0],
+            "state_version",
+          ),
         );
 
         for (const nonAdmin of [staffA, donorA]) {
@@ -759,25 +845,28 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(workerCtx.ok).toBe(true);
-        const payload = workerCtx.rows[0]?.r as Record<string, unknown>;
+        const payload = readRow(readColumn(workerCtx.rows[0], "r"));
         expect(payload.tenant_id).toBe(A);
         expect(payload.tenant_id).not.toBe(B);
 
         const parsedWorkerCtx = await loadEveNotificationWorkerContext({
           notificationId: notifIdA,
-          supabaseAdmin: {
-            rpc: async () => ({ data: payload, error: null }),
-          } as never,
+          supabaseAdmin: rpcResult(
+            "read_eve_notification_worker_context",
+            payload,
+          ),
+        });
+
+        const channelConfig: unknown = expect.objectContaining({
+          tenantId: A,
+          channel: "discord",
+          destinationKey: "discord:ops-primary",
         });
 
         expect(parsedWorkerCtx).toMatchObject({
           tenantId: A,
           channel: "discord",
-          channelConfig: expect.objectContaining({
-            tenantId: A,
-            channel: "discord",
-            destinationKey: "discord:ops-primary",
-          }),
+          channelConfig,
         });
 
         const unknownNotifId = randomUUID();
@@ -791,9 +880,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const parsedUnknown = await loadEveNotificationWorkerContext({
           notificationId: unknownNotifId,
-          supabaseAdmin: {
-            rpc: async () => ({ data: unknownCtx.rows[0]?.r, error: null }),
-          } as never,
+          supabaseAdmin: rpcResult(
+            "read_eve_notification_worker_context",
+            unknownCtx.rows[0]?.r,
+          ),
         });
 
         expect(parsedUnknown).toBeNull();
@@ -816,9 +906,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const parsedView = await loadEveGovernanceOperatorView({
           tenantId: A,
-          sessionClient: {
-            rpc: async () => ({ data: viewRes.rows[0]?.r, error: null }),
-          } as never,
+          sessionClient: rpcResult(
+            "read_eve_governance_view_for_operator",
+            viewRes.rows[0]?.r,
+          ),
         });
 
         expect(parsedView.system.source).toBe("persisted");
@@ -926,25 +1017,29 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(configuredConsult.ok, configuredConsult.message).toBe(true);
 
+        const adminIdentity = createAdminEveSessionIdentity({
+          userId: adminA.user,
+          profileId: adminA.user,
+          role: "admin",
+          email: null,
+          isAuthenticated: true,
+          tenantId: A,
+          memberships: membershipsForRole("admin", A),
+        });
+
+        if (!adminIdentity.ok) {
+          throw new Error(adminIdentity.reason);
+        }
+
         const parsedConfigured = await executeEveRuntimePolicyConsult({
           actionId: "engineering.shared_context.write",
-          identity: {
-            actorId: adminA.user,
-            actorProfileId: adminA.user,
-            actorRole: "admin",
-            identityMode: "admin",
-            initiatorId: adminA.user,
-            initiatorType: "authenticated_admin",
-            tenantId: A,
-          } as never,
+          identity: adminIdentity.identity,
           sessionId,
           targetKey: "shared:test",
-          sessionClient: {
-            rpc: async () => ({
-              data: configuredConsult.rows[0]?.r,
-              error: null,
-            }),
-          } as never,
+          sessionClient: rpcResult(
+            "consult_eve_runtime_budget_for_session",
+            configuredConsult.rows[0]?.r,
+          ),
         });
 
         expect(parsedConfigured).toMatchObject({
@@ -1104,12 +1199,14 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(decisionUpdate.ok, decisionUpdate.message).toBe(true);
 
-        const updatedStatus = (
-          await db.query(
-            "SELECT status, summary FROM public.eve_run_summaries WHERE id = $1",
-            [runSummaryId],
-          )
-        ).rows[0];
+        const updatedStatus = readRows(
+          (
+            await db.query(
+              "SELECT status, summary FROM public.eve_run_summaries WHERE id = $1",
+              [runSummaryId],
+            )
+          ).rows,
+        )[0];
 
         expect(updatedStatus).toEqual({
           status: "completed",
@@ -1233,21 +1330,27 @@ describe.skipIf(!ADMIN_URL)(
           [distinctProfileId, adminA.user],
         );
 
-        const resolvedForAdmin = (
-          await db.query(
-            "SELECT private.eve_actor_profile_id($1::uuid) AS pid",
-            [adminA.user],
-          )
-        ).rows[0]?.pid;
+        const resolvedForAdmin = readOptionalColumn(
+          (
+            await db.query(
+              "SELECT private.eve_actor_profile_id($1::uuid) AS pid",
+              [adminA.user],
+            )
+          ).rows[0],
+          "pid",
+        );
 
         expect(resolvedForAdmin).toBe(distinctProfileId);
 
-        const resolvedForStolenId = (
-          await db.query(
-            "SELECT private.eve_actor_profile_id($1::uuid) AS pid",
-            [distinctProfileId],
-          )
-        ).rows[0]?.pid;
+        const resolvedForStolenId = readOptionalColumn(
+          (
+            await db.query(
+              "SELECT private.eve_actor_profile_id($1::uuid) AS pid",
+              [distinctProfileId],
+            )
+          ).rows[0],
+          "pid",
+        );
 
         expect(resolvedForStolenId).toBeNull();
 
@@ -1301,12 +1404,14 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(appended.ok, appended.message).toBe(true);
 
-        const storedAudit = (
-          await db.query(
-            "SELECT actor_id, actor_profile_id, initiator_id FROM public.eve_audit_events WHERE id = $1",
-            [auditId],
-          )
-        ).rows[0];
+        const storedAudit = readRows(
+          (
+            await db.query(
+              "SELECT actor_id, actor_profile_id, initiator_id FROM public.eve_audit_events WHERE id = $1",
+              [auditId],
+            )
+          ).rows,
+        )[0];
 
         expect(storedAudit).toEqual({
           actor_id: adminA.user,
@@ -1374,9 +1479,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const binding = await loadActiveEveModelPolicyBinding({
           tenantId: A,
-          sessionClient: {
-            rpc: async () => ({ data: catalogRes.rows[0]?.r, error: null }),
-          } as never,
+          sessionClient: rpcResult(
+            "read_eve_model_policy_catalog",
+            catalogRes.rows[0]?.r,
+          ),
         });
 
         expect(binding).toEqual({ revision: activeHash, version: 1 });
@@ -1393,9 +1499,10 @@ describe.skipIf(!ADMIN_URL)(
         const loadedById = await loadEveModelPolicyById({
           tenantId: A,
           policyId: activeId,
-          sessionClient: {
-            rpc: async () => ({ data: byIdRes.rows[0]?.r, error: null }),
-          } as never,
+          sessionClient: rpcResult(
+            "read_eve_model_policy_by_id",
+            byIdRes.rows[0]?.r,
+          ),
         });
 
         expect(loadedById?.id).toBe(activeId);
@@ -1440,23 +1547,27 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(downSql);
 
-        const notifPrivs = (
-          await db.query(
-            `SELECT has_table_privilege('tenant_guard', 'public.eve_notification_records', 'SELECT') AS sel,
+        const notifPrivs = readRows(
+          (
+            await db.query(
+              `SELECT has_table_privilege('tenant_guard', 'public.eve_notification_records', 'SELECT') AS sel,
                     has_table_privilege('tenant_guard', 'public.eve_notification_records', 'DELETE') AS del`,
-          )
-        ).rows[0];
+            )
+          ).rows,
+        )[0];
 
         expect(notifPrivs).toEqual({ sel: true, del: true });
 
-        const summaryPrivs = (
-          await db.query(
-            `SELECT has_column_privilege('tenant_guard', 'public.eve_run_summaries', 'id', 'SELECT') AS sel_id,
+        const summaryPrivs = readRows(
+          (
+            await db.query(
+              `SELECT has_column_privilege('tenant_guard', 'public.eve_run_summaries', 'id', 'SELECT') AS sel_id,
                     has_column_privilege('tenant_guard', 'public.eve_run_summaries', 'expires_at', 'UPDATE') AS upd_exp,
                     has_table_privilege('tenant_guard', 'public.eve_run_summaries', 'DELETE') AS del,
                     has_column_privilege('tenant_guard', 'public.eve_run_summaries', 'action', 'SELECT') AS sel_action`,
-          )
-        ).rows[0];
+            )
+          ).rows,
+        )[0];
 
         expect(summaryPrivs).toEqual({
           sel_id: true,
@@ -1469,11 +1580,14 @@ describe.skipIf(!ADMIN_URL)(
     it("WP5 unblocker: private.derive_eve_run_summary_tenant() reads zero profiles.tenant_id and derives tenant from authz.memberships", () =>
       inTx(db, async () => {
         const src = String(
-          (
-            await db.query(
-              "SELECT prosrc FROM pg_proc WHERE oid = 'private.derive_eve_run_summary_tenant()'::regprocedure",
-            )
-          ).rows[0].prosrc,
+          readColumn(
+            (
+              await db.query(
+                "SELECT prosrc FROM pg_proc WHERE oid = 'private.derive_eve_run_summary_tenant()'::regprocedure",
+              )
+            ).rows[0],
+            "prosrc",
+          ),
         );
 
         expect(profilesTenantIdReads(src)).toEqual([]);
@@ -1494,12 +1608,15 @@ describe.skipIf(!ADMIN_URL)(
           [summaryId, adminA.user],
         );
 
-        const derived = (
-          await db.query(
-            "SELECT tenant_id FROM public.eve_run_summaries WHERE id = $1",
-            [summaryId],
-          )
-        ).rows[0]?.tenant_id;
+        const derived = readOptionalColumn(
+          (
+            await db.query(
+              "SELECT tenant_id FROM public.eve_run_summaries WHERE id = $1",
+              [summaryId],
+            )
+          ).rows[0],
+          "tenant_id",
+        );
 
         expect(derived).toBe(A);
       }));
@@ -1507,11 +1624,14 @@ describe.skipIf(!ADMIN_URL)(
     it("enforces governance FOR SHARE lock, cross-admin approval decisions, and server-derived model-policy evaluation (D-18, AL-2910 under ADR-0241:23: each acting administrator is a verified operator on an aal2 session)", () =>
       inTx(db, async () => {
         const runtimeBudgetDef = String(
-          (
-            await db.query(
-              "SELECT pg_get_functiondef('tenant_guard.consult_eve_runtime_budget_for_session(uuid,text,text,uuid,uuid,text)'::regprocedure) AS def",
-            )
-          ).rows[0]?.def,
+          readOptionalColumn(
+            (
+              await db.query(
+                "SELECT pg_get_functiondef('tenant_guard.consult_eve_runtime_budget_for_session(uuid,text,text,uuid,uuid,text)'::regprocedure) AS def",
+              )
+            ).rows[0],
+            "def",
+          ),
         );
 
         expect(runtimeBudgetDef).toContain(
@@ -1629,12 +1749,15 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(forgedEval.ok, forgedEval.message).toBe(true);
 
-        const badStored = (
-          await db.query(
-            "SELECT eval_status FROM public.eve_model_policies WHERE id = $1",
-            [badPolicyId],
-          )
-        ).rows[0]?.eval_status;
+        const badStored = readOptionalColumn(
+          (
+            await db.query(
+              "SELECT eval_status FROM public.eve_model_policies WHERE id = $1",
+              [badPolicyId],
+            )
+          ).rows[0],
+          "eval_status",
+        );
 
         expect(badStored).toBe("failed");
 
@@ -1685,24 +1808,29 @@ describe.skipIf(!ADMIN_URL)(
         expect(malformedDraft.code).toBe("22023");
 
         const malformedCount = Number(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.eve_model_policies WHERE policy_hash = $1",
-              [malformedHash],
-            )
-          ).rows[0]?.n,
+          readOptionalColumn(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.eve_model_policies WHERE policy_hash = $1",
+                [malformedHash],
+              )
+            ).rows[0],
+            "n",
+          ),
         );
 
         expect(malformedCount).toBe(0);
 
-        const attestState = (
-          await db.query(
-            `SELECT to_regprocedure('public.attest_eve_launch_runtime_for_operator(uuid,uuid,jsonb)') IS NULL AS operator_wrapper_removed,
+        const attestState = readRows(
+          (
+            await db.query(
+              `SELECT to_regprocedure('public.attest_eve_launch_runtime_for_operator(uuid,uuid,jsonb)') IS NULL AS operator_wrapper_removed,
                     to_regprocedure('platform.attest_eve_launch_runtime(uuid,uuid,jsonb)') IS NULL AS platform_fn_removed,
                     NOT has_function_privilege('authenticated', 'public.attest_eve_launch_runtime(uuid,uuid,uuid,jsonb)', 'EXECUTE') AS authenticated_cannot_attest,
                     has_function_privilege('service_role', 'public.attest_eve_launch_runtime(uuid,uuid,uuid,jsonb)', 'EXECUTE') AS service_role_can_attest`,
-          )
-        ).rows[0];
+            )
+          ).rows,
+        )[0];
 
         expect(attestState).toEqual({
           operator_wrapper_removed: true,
@@ -1711,12 +1839,15 @@ describe.skipIf(!ADMIN_URL)(
           service_role_can_attest: true,
         });
 
-        const goodStored = (
-          await db.query(
-            "SELECT eval_status FROM public.eve_model_policies WHERE id = $1",
-            [goodPolicyId],
-          )
-        ).rows[0]?.eval_status;
+        const goodStored = readOptionalColumn(
+          (
+            await db.query(
+              "SELECT eval_status FROM public.eve_model_policies WHERE id = $1",
+              [goodPolicyId],
+            )
+          ).rows[0],
+          "eval_status",
+        );
 
         expect(goodStored).toBe("passed");
       }));

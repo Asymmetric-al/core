@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
@@ -25,8 +25,8 @@ function Wrapper({ children }: { children: React.ReactNode }) {
   return <QueryProvider>{children}</QueryProvider>;
 }
 
-function echoFetch(body: (url: URL) => unknown) {
-  return vi.fn(async (input: RequestInfo | URL) => {
+function echoFetch<T>(body: (url: URL) => T) {
+  return vi.fn(async (input: string | URL) => {
     const url = new URL(String(input), "http://localhost");
 
     return { ok: true, status: 200, json: async () => body(url) };
@@ -128,7 +128,9 @@ describe("AL-2681 WP8d PR 2: useOrganizationFundsSummary", () => {
       { wrapper: Wrapper },
     );
 
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(result.current.summary).toBeNull();
   });
@@ -222,7 +224,9 @@ describe("AL-2681 WP8d PR 2: useOrganizationFundGifts", () => {
       wrapper: Wrapper,
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(result.current.gifts).toBeNull();
     expect(result.current.isLoading).toBe(false);

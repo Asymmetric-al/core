@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   branchPatternMatches,
@@ -17,6 +18,11 @@ import {
   FORBIDDEN_RUNTIME_ENV_NAMES,
   PROJECTS,
 } from "../../../scripts/verify/vercel-production-readiness.mjs";
+
+const requiredKey = z.union([
+  z.string(),
+  z.object({ key: z.string() }).transform(({ key }) => key),
+]);
 
 const project = {
   key: "donor",
@@ -533,26 +539,26 @@ PAYLOAD_SECRET="[sensitive]"
   });
 
   it("requires no migration connection string and a cms_runtime login for Payload", () => {
-    const admin = PROJECTS.find((item) => item.key === "admin")!;
+    const admin = PROJECTS.find((item) => item.key === "admin");
+    assert.isDefined(admin);
 
-    const keys = admin.requiredEnv.map((item) =>
-      typeof item === "string" ? item : item.key,
-    );
+    const keys = z.array(requiredKey).parse(admin.requiredEnv);
 
     expect(keys).not.toContain("SUPABASE_DB_URL");
 
     for (const item of PROJECTS) {
       for (const name of FORBIDDEN_RUNTIME_ENV_NAMES) {
-        expect(
-          item.requiredEnv.map((r) => (typeof r === "string" ? r : r.key)),
-        ).not.toContain(name);
+        expect(z.array(requiredKey).parse(item.requiredEnv)).not.toContain(
+          name,
+        );
       }
     }
 
     const payload = admin.requiredEnv.find(
-      (item) => typeof item !== "string" && item.key === "PAYLOAD_DATABASE_URI",
-    ) as { validate: (value: string) => boolean };
+      (item) => item.key === "PAYLOAD_DATABASE_URI",
+    );
 
+    assert.isDefined(payload);
     const ref = "abcdefghijklmnopqrst";
     expect(
       payload.validate(
@@ -584,9 +590,7 @@ PAYLOAD_SECRET="[sensitive]"
     ]);
 
     for (const item of PROJECTS) {
-      const keys = item.requiredEnv.map((r) =>
-        typeof r === "string" ? r : r.key,
-      );
+      const keys = z.array(requiredKey).parse(item.requiredEnv);
 
       expect(keys, `${item.key} requires INNGEST_EVENT_KEY`).toContain(
         "INNGEST_EVENT_KEY",
@@ -686,13 +690,12 @@ PAYLOAD_SECRET="[sensitive]"
     const literalPlaceholderReason =
       "holds the Vercel CLI's placeholder text `[SENSITIVE]`: the variable is not of type sensitive, so this is its stored value, or its type could not be confirmed";
 
-    const missionary = PROJECTS.find((item) => item.key === "missionary")!;
+    const missionary = PROJECTS.find((item) => item.key === "missionary");
+    assert.isDefined(missionary);
 
-    const requiredKeys = missionary.requiredEnv.map((r) =>
-      typeof r === "string" ? r : r.key,
-    );
+    const requiredKeys = z.array(requiredKey).parse(missionary.requiredEnv);
 
-    const validBaseValues: Record<string, string> = {
+    const validBaseValues = {
       NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon-key",
       SUPABASE_SERVICE_ROLE_KEY: "service-role-key",
@@ -785,7 +788,8 @@ PAYLOAD_SECRET="[sensitive]"
     const literalPlaceholderReason =
       "holds the Vercel CLI's placeholder text `[SENSITIVE]`: the variable is not of type sensitive, so this is its stored value, or its type could not be confirmed";
 
-    const admin = PROJECTS.find((item) => item.key === "admin")!;
+    const admin = PROJECTS.find((item) => item.key === "admin");
+    assert.isDefined(admin);
 
     const realEntry = (key: string, type: "sensitive" | "encrypted") =>
       type === "sensitive"
@@ -992,10 +996,11 @@ describe("AL-2681 WP8c fix round R1: the production readiness check names both T
     ] as const) {
       const report = ready({ [key]: value });
       expect(report.ready).toBe(false);
+      const reason: unknown = expect.stringMatching(/testing/);
       expect(report.invalidEnv).toEqual([
         expect.objectContaining({
           key,
-          reason: expect.stringMatching(/testing/),
+          reason,
         }),
       ]);
       expect(JSON.stringify(report)).not.toContain(value);

@@ -26,6 +26,9 @@
  */
 import { randomUUID } from "node:crypto";
 
+import { isObjectValue, isText } from "../../../packages/auth/guards";
+import { readRowId } from "../../fixtures/pg-results";
+import type { FixtureDatabase } from "./live-stack";
 import { upsertFixture } from "./live-stack";
 
 import type pg from "pg";
@@ -49,51 +52,8 @@ export type TenantFixture = {
   partyId: string;
 };
 
-/**
- * Writes a tenant fixture; `label` names its rows ("Tenant B",
- * tenant-b.test). If a write fails part-way, the rows already written are
- * removed before the error is rethrown, so a failed run leaves nothing
- * behind; if that removal fails too, the error says what is left.
- */
-export async function createTenantFixture(
-  db: pg.Client,
-  label = "B",
-): Promise<TenantFixture> {
-  const fixture: TenantFixture = {
-    tenantId: randomUUID(),
-    userId: randomUUID(),
-    missionaryId: randomUUID(),
-    donorId: randomUUID(),
-    taskId: randomUUID(),
-    donationId: randomUUID(),
-    pledgeId: randomUUID(),
-    draftPostId: randomUUID(),
-    draftLocationId: randomUUID(),
-    fundId: randomUUID(),
-    legalEntityId: randomUUID(),
-    partyId: randomUUID(),
-  };
-
-  try {
-    await writeTenantFixture(db, fixture, label);
-
-    return fixture;
-  } catch (error) {
-    const problems = await removeTenantFixture(db, fixture);
-
-    if (problems.length === 0) {
-      throw error;
-    }
-
-    throw new Error(
-      `creating tenant fixture ${label} failed (${error instanceof Error ? error.message : String(error)}), and removing what it wrote left: ${problems.join("; ")}`,
-      { cause: error },
-    );
-  }
-}
-
 async function writeTenantFixture(
-  db: pg.Client,
+  db: FixtureDatabase,
   fixture: TenantFixture,
   label: string,
 ): Promise<void> {
@@ -188,12 +148,14 @@ async function writeTenantFixture(
     tagline: `Tenant ${label} missionary`,
   });
 
-  const donorParty = (
-    await db.query(
-      "select coalesce((select party_id from public.donors where id = $1), public.donor_party_for_insert($2, null, $3, null)) as id",
-      [fixture.donorId, fixture.tenantId, `Tenant ${label} donor`],
-    )
-  ).rows[0].id as string;
+  const donorParty = readRowId(
+    (
+      await db.query(
+        "select coalesce((select party_id from public.donors where id = $1), public.donor_party_for_insert($2, null, $3, null)) as id",
+        [fixture.donorId, fixture.tenantId, `Tenant ${label} donor`],
+      )
+    ).rows[0],
+  );
 
   await upsertFixture(db, "public.donors", {
     id: fixture.donorId,
@@ -258,8 +220,8 @@ async function writeTenantFixture(
 
 /** Removes the fixture's rows; returns what it could not remove. */
 export async function removeTenantFixture(
-  db: pg.Client,
-  fixture: TenantFixture,
+  db: FixtureDatabase,
+  fixture: Pick<TenantFixture, "tenantId" | "userId">,
 ): Promise<string[]> {
   const problems: string[] = [];
 
@@ -295,6 +257,49 @@ export async function removeTenantFixture(
   return problems;
 }
 
+/**
+ * Writes a tenant fixture; `label` names its rows ("Tenant B",
+ * tenant-b.test). If a write fails part-way, the rows already written are
+ * removed before the error is rethrown, so a failed run leaves nothing
+ * behind; if that removal fails too, the error says what is left.
+ */
+export async function createTenantFixture(
+  db: FixtureDatabase,
+  label = "B",
+): Promise<TenantFixture> {
+  const fixture: TenantFixture = {
+    tenantId: randomUUID(),
+    userId: randomUUID(),
+    missionaryId: randomUUID(),
+    donorId: randomUUID(),
+    taskId: randomUUID(),
+    donationId: randomUUID(),
+    pledgeId: randomUUID(),
+    draftPostId: randomUUID(),
+    draftLocationId: randomUUID(),
+    fundId: randomUUID(),
+    legalEntityId: randomUUID(),
+    partyId: randomUUID(),
+  };
+
+  try {
+    await writeTenantFixture(db, fixture, label);
+
+    return fixture;
+  } catch (error) {
+    const problems = await removeTenantFixture(db, fixture);
+
+    if (problems.length === 0) {
+      throw error;
+    }
+
+    throw new Error(
+      `creating tenant fixture ${label} failed (${error instanceof Error ? error.message : String(error)}), and removing what it wrote left: ${problems.join("; ")}`,
+      { cause: error },
+    );
+  }
+}
+
 /** Active membership id for a user in a tenant with a given role. */
 export async function membershipIdForRole(
   db: pg.Client,
@@ -321,13 +326,13 @@ export async function membershipIdForRole(
 
 /** Every string anywhere in a value, for asserting on returned ids. */
 export function collectStrings(value: unknown, into = new Set<string>()) {
-  if (typeof value === "string") {
+  if (isText(value)) {
     into.add(value);
   } else if (Array.isArray(value)) {
     for (const item of value) {
       collectStrings(item, into);
     }
-  } else if (value && typeof value === "object") {
+  } else if (isObjectValue(value)) {
     for (const item of Object.values(value)) {
       collectStrings(item, into);
     }

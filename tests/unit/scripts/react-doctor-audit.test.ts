@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { repositoryGitEnvironment } from "../../../scripts/git/environment.mjs";
 import {
@@ -28,7 +29,16 @@ import {
   REACT_DOCTOR_VERSION,
 } from "../../../scripts/react-doctor-first-party.mjs";
 
-type Diagnostic = Record<string, unknown> & { filePath: string };
+type Diagnostic = {
+  filePath: string;
+  plugin: string;
+  rule: string;
+  severity: string;
+  fingerprint: string;
+  line: number;
+  column: number;
+  message: string;
+};
 
 type Scan = {
   target: string;
@@ -61,7 +71,10 @@ afterEach(() => {
     const snapshotRecord = path.join(root, "audit", "snapshot.json");
 
     if (existsSync(snapshotRecord)) {
-      const { snapshot } = JSON.parse(readFileSync(snapshotRecord, "utf-8"));
+      const { snapshot } = z
+        .looseObject({ snapshot: z.string() })
+        .parse(JSON.parse(readFileSync(snapshotRecord, "utf-8")));
+
       rmSync(path.dirname(snapshot), { recursive: true, force: true });
     }
 
@@ -72,7 +85,7 @@ afterEach(() => {
 function diagnostic(
   filePath: string,
   rule = "no-tiny-text",
-  extra: Record<string, unknown> = {},
+  extra: Partial<Diagnostic> = {},
 ): Diagnostic {
   return {
     filePath,
@@ -221,7 +234,7 @@ function findingsInEveryFixtureFile() {
 
 function fakeScanner(
   findings: Record<string, Diagnostic[]>,
-  projectOverrides: Record<string, Record<string, unknown>> = {},
+  projectOverrides: Record<string, Partial<Scan>> = {},
   onScan: (target: string) => void = () => {},
 ) {
   return ({ target, directory }: { target: string; directory: string }) => {
@@ -280,10 +293,19 @@ function runCommand(args: string[], root: string, scanTarget: Scanner) {
 
   const exitCode = runReactDoctorAuditCommand(args, {
     root,
-    log: (message: string) => logs.push(message),
-    logError: (message: string) => errors.push(message),
-    runAudit: (options: Record<string, unknown>) =>
-      runReactDoctorAudit({ ...options, scanTarget }),
+    log: (message: string) => {
+      logs.push(message);
+    },
+    logError: (message: string) => {
+      errors.push(message);
+    },
+    runAudit: (options: {
+      root: string;
+      raw: boolean;
+      outputDirectory?: string;
+      changedSince?: string;
+      log: (message: string) => void;
+    }) => runReactDoctorAudit({ ...options, scanTarget }),
   });
 
   return { exitCode, logs, errors };
@@ -346,7 +368,9 @@ describe("React Doctor advisory exit rules", () => {
     const exitCode = runReactDoctorAuditCommand([], {
       root: "/unused",
       log: () => {},
-      logError: (message: string) => errors.push(message),
+      logError: (message: string) => {
+        errors.push(message);
+      },
       runAudit: () => {
         throw new Error(
           "The audit did not complete every required target exactly once.",
@@ -367,7 +391,9 @@ describe("React Doctor advisory exit rules", () => {
     const exitCode = runReactDoctorAuditCommand(["--check"], {
       root: "/unused",
       log: () => {},
-      logError: (message: string) => errors.push(message),
+      logError: (message: string) => {
+        errors.push(message);
+      },
       runAudit,
     });
 
@@ -645,9 +671,15 @@ describe("React Doctor audit run", () => {
       expect(errors).toEqual([]);
       expect(exitCode).toBe(0);
 
-      const findings = JSON.parse(
-        readFileSync(path.join(output, "findings.json"), "utf-8"),
-      );
+      const findings = z
+        .looseObject({
+          profile: z.string(),
+          totals: z.looseObject({ findings: z.number() }),
+          baseRevision: z.looseObject({ revision: z.string() }),
+        })
+        .parse(
+          JSON.parse(readFileSync(path.join(output, "findings.json"), "utf-8")),
+        );
 
       expect(findings.profile).toBe(raw ? "raw" : "applicable");
       expect(findings.totals.findings).toBe(9);

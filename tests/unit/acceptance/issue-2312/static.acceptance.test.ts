@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import * as H from "./harness";
 import { expectRealstackStep } from "../shared/realstack-step";
@@ -58,8 +59,11 @@ function forwardViolations(text: string): string[] {
       rest,
     );
 
-    if (roles && /(^|[\s,"])(anon|public)("|\b)/i.test(roles[1]!)) {
-      out.push(`policy on ${m[1]} TO ${roles[1]!.trim()}`);
+    if (
+      roles &&
+      /(^|[\s,"])(anon|public)("|\b)/i.test(z.string().parse(roles[1]))
+    ) {
+      out.push(`policy on ${m[1]} TO ${z.string().parse(roles[1]).trim()}`);
     }
 
     if (/USING\s*\(\s*\(?\s*true\s*\)?\s*\)/i.test(rest)) {
@@ -90,14 +94,20 @@ describe("#2312 migration text (criterion 4)", () => {
         /^\d{14}_close_public_reads_tenant_scope\.sql$/.test(f),
       ),
     ).toEqual([H.MIGRATION_NAME]);
-    expect(ver(H.MIGRATION_NAME) > H.DEVELOP_LATEST).toBe(true);
+    expect(ver(H.MIGRATION_NAME)).toSatisfy(
+      (version: string) => version > H.DEVELOP_LATEST,
+    );
     expect(all.filter((f) => ver(f) === ver(H.MIGRATION_NAME))).toHaveLength(1);
   });
 
   it("4: has a -- Down: header that names the five policies and Blake's explicit call", () => {
     const raw = H.read(H.MIGRATION);
     expect(raw).toMatch(/^-- Down:/m);
-    const header = raw.slice(raw.search(/^-- Down:/m)).split(/\n(?!--)/)[0]!;
+
+    const header = z
+      .string()
+      .parse(raw.slice(raw.search(/^-- Down:/m)).split(/\n(?!--)/)[0]);
+
     expect(header).toMatch(/drop/i);
     expect(header).toMatch(/Blake/);
     expect(header).toMatch(/after[\s\S]*backlog|backlog[\s\S]*after/i);
@@ -164,7 +174,7 @@ describe("#2312 migration text (criterion 4)", () => {
     ).exec(body);
 
     expect(m, "follows policy").not.toBeNull();
-    const p = m![0].replaceAll(/\s+/g, " ");
+    const p = z.string().parse(m?.[0]).replaceAll(/\s+/g, " ");
 
     for (const s of [
       /tenant_id IS NOT NULL AND tenant_id = \( ?SELECT authz\.current_tenant_id\(\) ?\)/i,
@@ -303,7 +313,7 @@ deploy-order rule: the backlog first, as its own deploy :: backlog[\s\S]{0,400}(
 `
   .trim()
   .split("\n")
-  .map((l) => l.split(" :: ") as [string, string]);
+  .map((l) => z.tuple([z.string(), z.string()]).parse(l.split(" :: ")));
 
 describe("#2312 doc (criterion 7)", () => {
   it.each(DOC_RULES)(`7: ${H.DOC} covers %s`, (_l, re) => {
@@ -322,11 +332,13 @@ describe("#2312 unchanged (criterion 8)", () => {
     expect(sql()).not.toMatch(/person_id/i));
 
   it("8: #2253's service-role allowlist does not grow in either reviewed pool", () => {
-    const a = (
-      JSON.parse(H.read(H.ALLOWLIST)) as {
-        entries: { file: string; follow_up: string }[];
-      }
-    ).entries;
+    const a = z
+      .object({
+        entries: z.array(
+          z.object({ file: z.string(), follow_up: z.string().optional() }),
+        ),
+      })
+      .parse(JSON.parse(H.read(H.ALLOWLIST))).entries;
 
     // D-18: WP4a counts six existing bypass paths for WP4b, and AL-2681 (W8-R10) holds one temporary connected-accounts webhook intake row until Part 2 retires legacy webhooks.
     expect(
@@ -348,6 +360,7 @@ describe("#2312 unchanged (criterion 8)", () => {
 
   it(`8 (addendum 1 item 4): '${STEP}' runs ${H.REALSTACK}`, () => {
     // The path must be a vitest argument, not just a word on the line.
+    expect.hasAssertions();
     expectRealstackStep(STEP, [H.REALSTACK]);
   });
 

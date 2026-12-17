@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
+import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { donorHistoryTransactionsCollection as history } from "../../../../packages/database/collections/donor-history";
+import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
+import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 
 const thisYear = new Date().getFullYear();
 
@@ -23,43 +27,39 @@ const transactions = [
   gift("TX-4", "Nairobi Water Wells", 4),
 ];
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorHistoryTransactions: () => ({
-    data: transactions,
-    isLoading: false,
-    isError: false,
-  }),
-  useDonorPortalSnapshot: () => ({
-    data: { profile: { displayName: "Avery Donor" } },
-  }),
-}));
+function RouteLayer({ children }: { children: React.ReactNode }) {
+  return (
+    <ViewTransitionRouteLayerContext value>
+      <QueryClientProvider client={getQueryClient()}>
+        {children}
+      </QueryClientProvider>
+    </ViewTransitionRouteLayerContext>
+  );
+}
 
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => true,
-}));
+const unexpected: string[] = [];
 
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function MonthlyGivingChartStub() {
-      return <svg data-testid="monthly-giving-chart" />;
+beforeEach(async () => {
+  vi.stubGlobal("fetch", async (path: string) => {
+    unexpected.push(path);
+    throw new Error(path);
+  });
+
+  const client = getQueryClient();
+  client.setQueryData(["donor", "portal"], {
+    profile: { displayName: "Avery Donor" },
+  });
+  client.setQueryData(["donor", "history", "transactions"], transactions);
+  await history.preload();
+
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
     },
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
-
-beforeEach(() => {
+  );
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
@@ -76,10 +76,14 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
-it("names the signed-in giver and explains which offline gifts can be missing", () => {
-  render(<DonorHistoryPage />);
+test("names the signed-in giver and explains which offline gifts can be missing", () => {
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
   expect(screen.getByText(/giving activity for Avery Donor/i)).toBeTruthy();
   expect(screen.getByText(/checks and bank transfers.*import/i)).toBeTruthy();
 });
@@ -92,8 +96,8 @@ function announced() {
     .filter(Boolean);
 }
 
-it("says how many gifts match while a search narrows the list, from one region present from the start", () => {
-  render(<DonorHistoryPage />);
+test("says how many gifts match while a search narrows the list, from one region present from the start", () => {
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
   const atFirstPaint = screen.getAllByRole("status");
   expect(announced()).toEqual([]);
 
@@ -105,6 +109,7 @@ it("says how many gifts match while a search narrows the list, from one region p
     .getAllByRole("status")
     .find((status) => status.textContent === `2 gifts match in ${thisYear}`);
 
+  assert.isDefined(region);
   expect(atFirstPaint).toContain(region);
 
   fireEvent.change(search, { target: { value: "nairobi" } });
@@ -116,33 +121,35 @@ it("says how many gifts match while a search narrows the list, from one region p
     screen.getByText("Try another search, or clear the filters."),
   ).toBeTruthy();
   expect(announced()).toEqual([`No gifts match in ${thisYear}`]);
-  expect(region!.textContent).toBe(`No gifts match in ${thisYear}`);
+  expect(region.textContent).toBe(`No gifts match in ${thisYear}`);
 
   fireEvent.change(search, { target: { value: "" } });
   expect(announced()).toEqual([]);
 });
 
-it.each([
+test.each([
   ["Failed", `No gifts match in ${thisYear}: Failed`],
   ["Paid", `4 gifts match in ${thisYear}: Paid`],
 ])("counts the gifts the %s status filter leaves", async (choice, said) => {
-  render(<DonorHistoryPage />);
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
   fireEvent.click(screen.getByRole("button", { name: "Status: All statuses" }));
   fireEvent.click(await screen.findByRole("menuitemradio", { name: choice }));
   await screen.findByRole("button", { name: `Status: ${choice}` });
   expect(announced()).toEqual([said]);
 });
 
-it("clears a combined search and status filter and returns focus to search", async () => {
-  render(<DonorHistoryPage />);
+test("clears a combined search and status filter and returns focus to search", async () => {
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
   const search = screen.getByRole("textbox", { name: "Search giving history" });
   fireEvent.change(search, { target: { value: "missing" } });
   fireEvent.click(screen.getByRole("button", { name: "Status: All statuses" }));
   fireEvent.click(await screen.findByRole("menuitemradio", { name: "Failed" }));
-  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  const focused = document.activeElement;
+  assert.isNotNull(focused);
+  fireEvent.keyDown(focused, { key: "Escape" });
   const clear = await screen.findByRole("button", { name: "Clear filters" });
   fireEvent.click(clear);
-  expect((search as HTMLInputElement).value).toBe("");
+  expect(search).toHaveProperty("value", "");
   expect(
     screen.getByRole("button", { name: "Status: All statuses" }),
   ).toBeTruthy();
@@ -151,15 +158,17 @@ it("clears a combined search and status filter and returns focus to search", asy
   expect(announced()).toEqual([]);
 });
 
-it("names the filters, so two choices that leave the same count each get it said", async () => {
-  render(<DonorHistoryPage />);
+test("names the filters, so two choices that leave the same count each get it said", async () => {
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
   fireEvent.click(screen.getByRole("button", { name: "Status: All statuses" }));
   fireEvent.click(await screen.findByRole("menuitemradio", { name: "Failed" }));
   await screen.findByRole("button", { name: "Status: Failed" });
 
   const region = screen
     .getAllByRole("status")
-    .find((status) => status.textContent?.startsWith("No gifts match"))!;
+    .find((status) => status.textContent?.startsWith("No gifts match"));
+
+  assert.isDefined(region);
 
   const before = region.textContent;
   expect(before).toBe(`No gifts match in ${thisYear}: Failed`);

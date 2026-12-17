@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const script = path.resolve("scripts/verify/pdf-package-provenance.mjs");
 const roots: string[] = [];
@@ -149,27 +150,64 @@ function fixture() {
   return root;
 }
 
-type FixtureRecord = {
-  packages: {
-    name: string;
-    files: { path: string; bytes: number; sha256: string }[];
-  }[];
-};
+const jsonObject = z.record(z.string(), z.unknown());
 
-type FixtureManifest = {
-  [key: string]: unknown;
-  dependencies: Record<string, string>;
-  exports: Record<string, string>;
-};
+const releaseRecord = jsonObject.and(
+  z.object({
+    packages: z.array(
+      jsonObject.and(
+        z.object({
+          name: z.string(),
+          files: z.array(
+            jsonObject.and(
+              z.object({
+                path: z.string(),
+                bytes: z.number(),
+                sha256: z.string(),
+              }),
+            ),
+          ),
+        }),
+      ),
+    ),
+  }),
+);
+
+const releaseReceipt = jsonObject.and(
+  z.object({
+    sourceCommit: z.string(),
+    releaseRecord: jsonObject.and(z.object({ sha256: z.string() })),
+  }),
+);
+
+const packageManifest = z.looseObject({
+  name: z.string(),
+  version: z.string(),
+  license: z.string(),
+  repository: z.object({
+    type: z.string(),
+    url: z.string(),
+    directory: z.string().optional(),
+  }),
+  exports: z.record(z.string(), z.string()),
+  dependencies: z.record(z.string(), z.string()),
+});
+
+type FixtureRecord = z.infer<typeof releaseRecord>;
+
+type FixtureManifest = z.infer<typeof packageManifest>;
 
 function reviseRecord(root: string, change: (record: FixtureRecord) => void) {
-  const record = JSON.parse(readFileSync(path.join(root, recordPath), "utf-8"));
+  const record = releaseRecord.parse(
+    JSON.parse(readFileSync(path.join(root, recordPath), "utf-8")),
+  );
+
   change(record);
   const bytes = JSON.stringify(record);
   write(root, recordPath, bytes);
 
-  const receipt = JSON.parse(
-    readFileSync(path.join(root, receiptPath), "utf-8"),
+  const receipt = releaseReceipt.parse(
+    JSON.parse(readFileSync(path.join(root, receiptPath), "utf-8")),
   );
 
   receipt.releaseRecord.sha256 = digest(bytes);
@@ -181,7 +219,11 @@ function reviseManifest(
   change: (manifest: FixtureManifest) => void,
 ) {
   const file = "vendor/react-pdf-packages/asym-pdf-editor/package.json";
-  const manifest = JSON.parse(readFileSync(path.join(root, file), "utf-8"));
+
+  const manifest = packageManifest.parse(
+    JSON.parse(readFileSync(path.join(root, file), "utf-8")),
+  );
+
   change(manifest);
   const bytes = JSON.stringify(manifest);
   write(root, file, bytes);
@@ -260,8 +302,8 @@ describe("PDF package provenance gate", () => {
   it("rejects a different build source even when it is a valid commit ID", () => {
     const root = fixture();
 
-    const receipt = JSON.parse(
-      readFileSync(path.join(root, receiptPath), "utf-8"),
+    const receipt = releaseReceipt.parse(
+      JSON.parse(readFileSync(path.join(root, receiptPath), "utf-8")),
     );
 
     receipt.sourceCommit = "e".repeat(40);
@@ -329,7 +371,7 @@ describe("PDF package provenance gate", () => {
     (key, value) => {
       const root = fixture();
       reviseManifest(root, (manifest) => {
-        manifest[key] = value;
+        Object.assign(manifest, { [key]: value });
       });
       expect(check(root).stderr).toContain(
         "package manifest identity mismatch",

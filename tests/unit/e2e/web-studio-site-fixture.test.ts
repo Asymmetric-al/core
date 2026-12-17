@@ -1,12 +1,13 @@
 import { once } from "node:events";
+import { isString } from "../helpers/workflow-values";
 import { createServer } from "node:http";
 
 import { request } from "@playwright/test";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { siteOf } from "../../e2e/helpers/web-studio";
 
-it("finds the fixture Site after a single connection reset", async () => {
+test("finds the fixture Site after a single connection reset", async () => {
   let requests = 0;
 
   const server = createServer((incoming, response) => {
@@ -29,7 +30,7 @@ it("finds the fixture Site after a single connection reset", async () => {
     await once(server, "listening");
     const address = server.address();
 
-    if (!address || typeof address === "string") {
+    if (address === null || isString(address)) {
       throw new Error("Expected a loopback port for the fixture server.");
     }
 

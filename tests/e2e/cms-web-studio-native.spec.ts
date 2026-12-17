@@ -715,7 +715,12 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     const table = page.getByRole("table");
     const link = table.getByRole("link").first();
     await expect(link).toBeVisible();
-    const name = (await link.textContent()).trim();
+
+    const name = z
+      .string()
+      .parse(await link.textContent())
+      .trim();
+
     await expect(link).toHaveAccessibleName(name);
     await link.click();
     const inspector = page.getByRole("region", { name: "Details" });

@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * Smoke tests for the optional `devtoolsKey` prop on the shared `DataTable`.
@@ -20,6 +20,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { isCallable } from "../../../../../../packages/ui/lib/guards";
 
 import { DataTable } from "../../../../../../packages/ui/components/shadcn/data-table/data-table";
 
@@ -52,11 +53,13 @@ beforeAll(() => {
     },
   );
 
-  if (typeof Element.prototype.scrollIntoView !== "function") {
+  const elementMethods: { scrollIntoView?: unknown } = Element.prototype;
+
+  if (!isCallable(elementMethods.scrollIntoView)) {
     Element.prototype.scrollIntoView = () => {};
   }
 
-  if (typeof window.matchMedia !== "function") {
+  if (!isCallable(window.matchMedia)) {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
       writable: true,
@@ -74,12 +77,12 @@ beforeAll(() => {
   }
 });
 
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
-
 afterEach(() => {
   cleanup();
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("DataTable devtoolsKey", () => {

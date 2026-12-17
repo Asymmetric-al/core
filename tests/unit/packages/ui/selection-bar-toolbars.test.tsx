@@ -11,7 +11,15 @@ import {
 import { checkPattern } from "@ui-sdk/core/testing";
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   DataGridPanel,
@@ -64,11 +72,11 @@ const BAR_NAME = "Selected record actions";
 
 /** Every element inside `root` that Tab would stop on. */
 function tabStops(root: HTMLElement) {
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(
+  return [
+    ...root.querySelectorAll<HTMLElement>(
       "button, a[href], input, select, textarea, [tabindex]",
     ),
-  ).filter((element) => element.tabIndex >= 0 && !element.matches(":disabled"));
+  ].filter((element) => element.tabIndex >= 0 && !element.matches(":disabled"));
 }
 
 async function expectToolbarPattern(bar: HTMLElement) {
@@ -86,7 +94,9 @@ function focus(element: HTMLElement) {
 /** Base UI moves roving focus in a microtask after the key press. */
 async function press(key: string) {
   await act(async () => {
-    fireEvent.keyDown(document.activeElement!, { key });
+    const focused = document.activeElement;
+    assert.isNotNull(focused);
+    fireEvent.keyDown(focused, { key });
   });
 }
 
@@ -191,7 +201,7 @@ function PeopleGrid({ drawer = false }: { drawer?: boolean }) {
 describe("DataGridSelectionBar", () => {
   it("is a named toolbar with one tab stop, arrow keys, Home and End", async () => {
     render(
-      <DataGridSelectionBar count={2} noun="gift" onClear={vi.fn()}>
+      <DataGridSelectionBar count={2} noun="gift" onClear={vi.fn<() => void>()}>
         <p>1 hidden by filters won&apos;t be included</p>
         <Button size="sm">Send receipts…</Button>
         <Button size="sm" variant="outline">
@@ -208,9 +218,9 @@ describe("DataGridSelectionBar", () => {
   });
 
   it("takes the caller's Button children as toolbar items and leaves other content alone", async () => {
-    const onSend = vi.fn();
+    const onSend = vi.fn<() => void>();
     render(
-      <DataGridSelectionBar count={2} noun="gift" onClear={vi.fn()}>
+      <DataGridSelectionBar count={2} noun="gift" onClear={vi.fn<() => void>()}>
         <p>1 hidden by filters won&apos;t be included</p>
         <Button size="sm" onClick={onSend}>
           Send receipts…
@@ -331,7 +341,7 @@ describe("DataGridSelectionBar", () => {
 
   it("keeps a non-Button child's own controls out of the toolbar, so the toolbar claims only its items", async () => {
     render(
-      <DataGridSelectionBar count={1} noun="page" onClear={vi.fn()}>
+      <DataGridSelectionBar count={1} noun="page" onClear={vi.fn<() => void>()}>
         <span>
           <button type="button">Publish</button>
           <button type="button">Delete</button>
@@ -458,7 +468,9 @@ describe.each([
 ] as const)("%s", (_name, Bar) => {
   it("is a named toolbar with one tab stop, arrow keys, Home and End", async () => {
     render(<TableBar Bar={Bar} actionLabels={["Archive", "Export"]} />);
-    await expectToolbarPattern(screen.getByRole("toolbar", { name: BAR_NAME }));
+    const bar = screen.getByRole("toolbar", { name: BAR_NAME });
+    expect(bar.getAttribute("role")).toBe("toolbar");
+    await expectToolbarPattern(bar);
   });
 
   it("returns focus to where it came from when Clear selection removes the bar", () => {

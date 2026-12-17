@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   formatDeploymentDisciplineReport,
@@ -8,6 +9,17 @@ import {
   validateLocalVercelConfig,
   validateVercelProjectSettings,
 } from "../../../scripts/verify/deployment-discipline.mjs";
+
+const deploymentChecks = z
+  .array(z.object({ ok: z.boolean(), label: z.string() }))
+  .min(1);
+
+function failedLabels(checks: unknown) {
+  return deploymentChecks
+    .parse(checks)
+    .filter((item) => !item.ok)
+    .map((item) => item.label);
+}
 
 const project = {
   key: "admin",
@@ -91,9 +103,9 @@ describe("deployment discipline verifier", () => {
       "utf-8",
     );
 
-    const packageJson = JSON.parse(readFileSync("package.json", "utf-8")) as {
-      scripts: Record<string, string>;
-    };
+    const packageJson = z
+      .object({ scripts: z.record(z.string(), z.string()) })
+      .parse(JSON.parse(readFileSync("package.json", "utf-8")));
 
     expect(workflow).toContain("test-e2e-smoke:");
     expect(workflow).toContain("e2e-smoke-gate:");
@@ -136,7 +148,7 @@ describe("deployment discipline verifier", () => {
 
   it("accepts the source-controlled app Vercel configs", () => {
     for (const appProject of projects) {
-      const config = JSON.parse(
+      const config: unknown = JSON.parse(
         readFileSync(appProject.vercelConfigPath, "utf-8"),
       );
 
@@ -145,7 +157,7 @@ describe("deployment discipline verifier", () => {
         config,
       });
 
-      expect(checks.every((item) => item.ok)).toBe(true);
+      expect(failedLabels(checks)).toEqual([]);
     }
   });
 
@@ -155,7 +167,7 @@ describe("deployment discipline verifier", () => {
     expect(checks).toEqual(
       expect.arrayContaining([expect.objectContaining({ ok: true })]),
     );
-    expect(checks.every((item) => item.ok)).toBe(true);
+    expect(failedLabels(checks)).toEqual([]);
   });
 
   it("detects a production branch that Git still deploys outside the release job", () => {
@@ -172,7 +184,7 @@ describe("deployment discipline verifier", () => {
       },
     });
 
-    expect(checks.filter((item) => !item.ok).map((item) => item.label)).toEqual(
+    expect(failedLabels(checks)).toEqual(
       expect.arrayContaining([
         "admin disables production Git deployments (the release job deploys)",
       ]),
@@ -185,11 +197,9 @@ describe("deployment discipline verifier", () => {
       settings: { ...vercelSettings, autoAssignCustomDomains: true },
     });
 
-    expect(checks.filter((item) => !item.ok).map((item) => item.label)).toEqual(
-      [
-        "admin production deployments are staged (custom domains not auto-assigned)",
-      ],
-    );
+    expect(failedLabels(checks)).toEqual([
+      "admin production deployments are staged (custom domains not auto-assigned)",
+    ]);
   });
 
   it("detects bad local Vercel gates", () => {
@@ -201,7 +211,7 @@ describe("deployment discipline verifier", () => {
       },
     });
 
-    expect(checks.some((item) => !item.ok)).toBe(true);
+    expect(failedLabels(checks)).not.toHaveLength(0);
     expect(formatDeploymentDisciplineReport(checks)).toContain(
       "Overall: BLOCKED",
     );
@@ -224,8 +234,8 @@ describe("deployment discipline verifier", () => {
       forbiddenContexts: ["e2e-smoke-gate", "release-source-gate"],
     });
 
-    expect(developChecks.every((item) => item.ok)).toBe(true);
-    expect(productionChecks.every((item) => item.ok)).toBe(true);
+    expect(failedLabels(developChecks)).toEqual([]);
+    expect(failedLabels(productionChecks)).toEqual([]);
   });
 
   it("accepts the current native review settings without demanding commit identity", () => {
@@ -251,8 +261,8 @@ describe("deployment discipline verifier", () => {
       requiredContexts: ["ci-gate", "e2e-gate"],
     });
 
-    expect(develop.every((item) => item.ok)).toBe(true);
-    expect(production.every((item) => item.ok)).toBe(true);
+    expect(failedLabels(develop)).toEqual([]);
+    expect(failedLabels(production)).toEqual([]);
   });
 
   it("detects extra broad E2E requirements on develop branch protection", () => {
@@ -275,7 +285,7 @@ describe("deployment discipline verifier", () => {
       forbiddenContexts: ["e2e-gate", "e2e-smoke-gate", "release-source-gate"],
     });
 
-    expect(checks.filter((item) => !item.ok).map((item) => item.label)).toEqual(
+    expect(failedLabels(checks)).toEqual(
       expect.arrayContaining([
         "develop does not require e2e-gate",
         "develop does not require e2e-smoke-gate",
@@ -296,7 +306,7 @@ describe("deployment discipline verifier", () => {
       requiredContexts: ["ci-gate", "integration-gate", "e2e-gate"],
     });
 
-    expect(checks.filter((item) => !item.ok).map((item) => item.label)).toEqual(
+    expect(failedLabels(checks)).toEqual(
       expect.arrayContaining([
         "production force pushes disabled",
         "production requires up-to-date status checks",
@@ -324,7 +334,7 @@ describe("deployment discipline verifier", () => {
       forbiddenContexts: ["e2e-gate", "e2e-smoke-gate", "release-source-gate"],
     });
 
-    expect(checks.filter((item) => !item.ok).map((item) => item.label)).toEqual(
+    expect(failedLabels(checks)).toEqual(
       expect.arrayContaining([
         "develop does not require disabled Vercel Preview deployments",
       ]),
@@ -337,7 +347,7 @@ describe("deployment discipline verifier", () => {
       settings: vercelSettings,
     });
 
-    expect(checks.every((item) => item.ok)).toBe(true);
+    expect(failedLabels(checks)).toEqual([]);
   });
 
   it("detects disabled affected-project deployments and wrong build queue config", () => {
@@ -354,7 +364,7 @@ describe("deployment discipline verifier", () => {
       },
     });
 
-    expect(checks.filter((item) => !item.ok).map((item) => item.label)).toEqual(
+    expect(failedLabels(checks)).toEqual(
       expect.arrayContaining([
         "admin affected-project deployments enabled",
         "admin build queue is serialized per branch",

@@ -50,7 +50,7 @@ function skipSpacesAndComments(source: string, index: number): number {
   let i = index;
 
   while (i < source.length) {
-    const c = source[i]!;
+    const c = source.charAt(i);
 
     if (/\s/.test(c)) {
       i += 1;
@@ -82,21 +82,17 @@ function skipSpacesAndComments(source: string, index: number): number {
   return i;
 }
 
-/**
- * The inline writes of `profiles` whose object names `role` at its top level:
- * written out (`role: x`, `"role": x`) or shorthand (`role,`), before or after
- * nested objects, arrays, calls, strings and comments, which it steps over.
- */
-function countProfileRoleWrites(source: string): number {
-  let count = 0;
-
-  for (const write of source.matchAll(PROFILE_WRITE)) {
-    if (namesTopLevelRole(source, write.index + write[0].length)) {
-      count += 1;
+/** The index of the quote that closes the string opening at `start`. */
+function endOfString(source: string, start: number): number {
+  for (let i = start + 1; i < source.length; i += 1) {
+    if (source[i] === "\\") {
+      i += 1;
+    } else if (source[i] === source[start]) {
+      return i;
     }
   }
 
-  return count;
+  return source.length;
 }
 
 /** Whether the object literal whose body starts at `start` has a top-level `role` key. */
@@ -105,7 +101,7 @@ function namesTopLevelRole(source: string, start: number): boolean {
   let atKey = true;
 
   for (let i = start; i < source.length; i += 1) {
-    const c = source[i]!;
+    const c = source.charAt(i);
 
     if (/\s/.test(c)) {
       continue;
@@ -131,7 +127,7 @@ function namesTopLevelRole(source: string, start: number): boolean {
       if (ROLE_KEY.test(source)) {
         const after = skipSpacesAndComments(source, ROLE_KEY.lastIndex);
 
-        if (after < source.length && ":,}".includes(source[after]!)) {
+        if (after < source.length && ":,}".includes(source.charAt(after))) {
           return true;
         }
       }
@@ -157,17 +153,21 @@ function namesTopLevelRole(source: string, start: number): boolean {
   return false;
 }
 
-/** The index of the quote that closes the string opening at `start`. */
-function endOfString(source: string, start: number): number {
-  for (let i = start + 1; i < source.length; i += 1) {
-    if (source[i] === "\\") {
-      i += 1;
-    } else if (source[i] === source[start]) {
-      return i;
+/**
+ * The inline writes of `profiles` whose object names `role` at its top level:
+ * written out (`role: x`, `"role": x`) or shorthand (`role,`), before or after
+ * nested objects, arrays, calls, strings and comments, which it steps over.
+ */
+function countProfileRoleWrites(source: string): number {
+  let count = 0;
+
+  for (const write of source.matchAll(PROFILE_WRITE)) {
+    if (namesTopLevelRole(source, write.index + write[0].length)) {
+      count += 1;
     }
   }
 
-  return source.length;
+  return count;
 }
 
 /** Writes that stay, with the reason. */

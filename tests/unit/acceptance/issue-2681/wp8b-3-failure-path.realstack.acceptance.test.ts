@@ -1,5 +1,6 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { createProviderSession } from "../shared/provider-session";
 import {
@@ -21,9 +22,18 @@ import {
   seedTwoTenants,
   staff,
 } from "./wp8a-rest2a-harness";
-import type { Fixture, Row, Staff } from "./wp8a-rest2a-harness";
+import type { Fixture, Staff } from "./wp8a-rest2a-harness";
+import {
+  readBoolean,
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -164,14 +174,14 @@ type World = {
   financeA: Staff;
   id: string;
   donation: string;
-  w: pg.Client;
-  s: pg.Client;
+  w: Client;
+  s: Client;
 };
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 3, P1 fixes F2 and F3: after a failed automatic post the worker takes approval's locks before it counts when the failure leads to a hold, respects an organization suspended meanwhile, bounds its own lock waits after a caught cancel, and never writes an auto_post_failed hold a second time (real stack, committed sessions)",
   () => {
-    const db = new pg.Client(SESSION);
+    const db = new Client(SESSION);
     let dbPid = 0;
 
     beforeAll(async () => {
@@ -216,15 +226,23 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       await onBeforeGiftLookup?.(intake.donationId);
-      const id = (await giftOf(db, intake.donationId))?.id;
 
-      if (typeof id !== "string") {
+      const parsedId = z
+        .string()
+        .safeParse((await giftOf(db, intake.donationId))?.id);
+
+      if (!parsedId.success) {
         throw new Error("Fixture did not stage a gift");
       }
 
       await db.query("COMMIT");
 
-      return { fx, financeA, id, donation: intake.donationId as string };
+      return {
+        fx,
+        financeA,
+        id: parsedId.data,
+        donation: readText(intake.donationId),
+      };
     }
 
     type Lock = { advisory: number } | { table: string } | { row: true };
@@ -236,18 +254,22 @@ describe.skipIf(!ADMIN_URL)(
       lock: Lock,
       ms = WAIT_MS,
     ) {
-      const { waiting } = (
-        await db.query(
-          "SELECT p1_pause.waiting($1, $2, $3, $4, $5) AS waiting",
-          [
-            pid,
-            holder,
-            "advisory" in lock ? lock.advisory : null,
-            "table" in lock ? lock.table : null,
-            ms,
-          ],
-        )
-      ).rows[0] as { waiting: boolean };
+      const waiting = readBoolean(
+        readRow(
+          (
+            await db.query(
+              "SELECT p1_pause.waiting($1, $2, $3, $4, $5) AS waiting",
+              [
+                pid,
+                holder,
+                "advisory" in lock ? lock.advisory : null,
+                "table" in lock ? lock.table : null,
+                ms,
+              ],
+            )
+          ).rows[0],
+        ).waiting,
+      );
 
       if (!waiting) {
         throw new Error(
@@ -260,10 +282,7 @@ describe.skipIf(!ADMIN_URL)(
       let timer: ReturnType<typeof setTimeout> | undefined;
 
       const settled = await Promise.race([
-        work.then(
-          () => true,
-          () => true,
-        ),
+        Promise.allSettled([work]).then(() => true),
         new Promise<false>((resolve) => {
           timer = setTimeout(() => resolve(false), ms);
         }),
@@ -274,12 +293,18 @@ describe.skipIf(!ADMIN_URL)(
       return settled;
     }
 
+    function isOperation<T>(
+      work: Promise<T> | (() => Promise<T>),
+    ): work is () => Promise<T> {
+      return typeof work === "function";
+    }
+
     async function within<T>(
       wait: string,
       work: Promise<T> | (() => Promise<T>),
       ms = WAIT_MS,
     ): Promise<T> {
-      const pending = typeof work === "function" ? work() : work;
+      const pending = isOperation(work) ? work() : work;
 
       if (!(await settlesWithin(pending, ms))) {
         await pending.catch(() => undefined);
@@ -290,9 +315,15 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function holdPause() {
-      const { held } = (
-        await db.query("SELECT pg_try_advisory_lock($1) AS held", [PAUSE_KEY])
-      ).rows[0] as { held: boolean };
+      const held = readBoolean(
+        readRow(
+          (
+            await db.query("SELECT pg_try_advisory_lock($1) AS held", [
+              PAUSE_KEY,
+            ])
+          ).rows[0],
+        ).held,
+      );
 
       if (!held) {
         throw new Error(
@@ -302,9 +333,15 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function releasePause() {
-      const { released } = (
-        await db.query("SELECT pg_advisory_unlock($1) AS released", [PAUSE_KEY])
-      ).rows[0] as { released: boolean };
+      const released = readBoolean(
+        readRow(
+          (
+            await db.query("SELECT pg_advisory_unlock($1) AS released", [
+              PAUSE_KEY,
+            ])
+          ).rows[0],
+        ).released,
+      );
 
       if (!released) {
         throw new Error(
@@ -313,7 +350,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function closeWorkers(workers: pg.Client[], pids: number[]) {
+    async function closeWorkers(workers: Client[], pids: number[]) {
       const closing = Promise.allSettled(workers.map((c) => c.end()));
 
       if (await settlesWithin(closing, 2000)) {
@@ -341,8 +378,8 @@ describe.skipIf(!ADMIN_URL)(
       fn: (world: World) => Promise<void>,
       onBeforeGiftLookup?: (donationId: string) => Promise<void>,
     ) {
-      const w = new pg.Client(SESSION);
-      const s = new pg.Client(SESSION);
+      const w = new Client(SESSION);
+      const s = new Client(SESSION);
       const pids: number[] = [];
       let fx: Fixture | undefined;
 
@@ -386,7 +423,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function prepare(
-      client: pg.Client,
+      client: Client,
       giftId: string,
       sqlstate: string,
       wait: boolean,
@@ -402,22 +439,24 @@ describe.skipIf(!ADMIN_URL)(
       await client.query("SET LOCAL ROLE service_role");
     }
 
-    async function finish(client: pg.Client, run: ReturnType<typeof launch>) {
+    async function finish(client: Client, run: ReturnType<typeof launch>) {
       const answer = await run;
       await client.query(answer.ok ? "COMMIT" : "ROLLBACK");
 
-      return answer.ok ? (answer.rows[0]!.r as Row) : said(answer);
+      return answer.ok ? readCommand(answer.rows[0]) : said(answer);
     }
 
     async function failuresOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT failed_runs, last_sqlstate FROM private.staged_gift_auto_post_failures WHERE staged_gift_id = $1",
-          [giftId],
-        )
-      ).rows as Row[];
+      return readRows(
+        (
+          await db.query(
+            "SELECT failed_runs, last_sqlstate FROM private.staged_gift_auto_post_failures WHERE staged_gift_id = $1",
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function heldAuditOf(giftId: string) {
@@ -428,11 +467,11 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT details FROM public.audit_logs WHERE action = 'staged_gift_held' AND resource_id = $1",
           [giftId],
         )
-      ).rows.map((r) => r.details) as Row[];
+      ).rows.map((r) => readRow(readRow(r).details));
     }
 
     async function cancelBlockedPost(
-      w: pg.Client,
+      w: Client,
       id: string,
       recoveryTimeoutMs = WAIT_MS,
     ) {
@@ -440,13 +479,18 @@ describe.skipIf(!ADMIN_URL)(
       await prepare(w, id, "40001", false);
       const run = launch(w, AUTO_POST, [id]);
 
-      const waitStarted = async (after: number, ms: number) =>
-        (
-          await db.query(
-            "SELECT p1_pause.wait_started($1, $2, $3) AS started",
-            [pid, after, ms],
-          )
-        ).rows[0].started as number | null;
+      const waitStarted = async (after: number, ms: number) => {
+        const started = readRow(
+          (
+            await db.query(
+              "SELECT p1_pause.wait_started($1, $2, $3) AS started",
+              [pid, after, ms],
+            )
+          ).rows[0],
+        ).started;
+
+        return started === null ? null : z.number().parse(started);
+      };
 
       const blockedAt = await waitStarted(0, WAIT_MS);
 
@@ -457,8 +501,10 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(
-        (await db.query("SELECT pg_cancel_backend($1) AS cancelled", [pid]))
-          .rows[0].cancelled,
+        readRow(
+          (await db.query("SELECT pg_cancel_backend($1) AS cancelled", [pid]))
+            .rows[0],
+        ).cancelled,
       ).toBe(true);
       const recoveredAt = await waitStarted(blockedAt, recoveryTimeoutMs);
 
@@ -469,7 +515,7 @@ describe.skipIf(!ADMIN_URL)(
       return { run, pid, recoveredAt };
     }
 
-    async function pausedRun(w: pg.Client, giftId: string) {
+    async function pausedRun(w: Client, giftId: string) {
       const worker = await pidOf(w);
       await holdPause();
       await prepare(w, giftId, "P0001", true);
@@ -501,7 +547,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     async function takeWhilePaused(
-      s: pg.Client,
+      s: Client,
       paused: Awaited<ReturnType<typeof pausedRun>>,
       { table, sql, id }: Take,
       {
@@ -511,7 +557,7 @@ describe.skipIf(!ADMIN_URL)(
       }: {
         workerAhead?: boolean;
         boundMs?: number;
-        beforeGate?: () => Promise<unknown>;
+        beforeGate?: () => Promise<void>;
       } = {},
     ) {
       const other = await pidOf(s);
@@ -577,7 +623,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("keeps the staged gift private until its fixture lookup succeeds", async () => {
-      const observer = new pg.Client({ connectionString: ADMIN_URL });
+      const observer = new Client({ connectionString: ADMIN_URL });
       await observer.connect();
       let visible: number | null = null;
 
@@ -663,9 +709,9 @@ describe.skipIf(!ADMIN_URL)(
           await expect(failuresOf(id)).resolves.toEqual(before);
           await expect(holdsOf(db, id)).resolves.toEqual([]);
           await expect(heldAuditOf(id)).resolves.toEqual([]);
-          expect((await db.query(AUTO_POST, [id])).rows[0].r).toMatchObject(
-            expected,
-          );
+          expect(
+            readRow((await db.query(AUTO_POST, [id])).rows[0]).r,
+          ).toMatchObject(expected);
         }),
     );
 
@@ -687,9 +733,9 @@ describe.skipIf(!ADMIN_URL)(
         await expect(failuresOf(id)).resolves.toHaveLength(1);
         await expect(holdsOf(db, id)).resolves.toHaveLength(1);
         await expect(heldAuditOf(id)).resolves.toHaveLength(1);
-        expect((await w.query("SHOW lock_timeout")).rows[0].lock_timeout).toBe(
-          "100ms",
-        );
+        expect(
+          readRow((await w.query("SHOW lock_timeout")).rows[0]).lock_timeout,
+        ).toBe("100ms");
       }));
 
     it("(a) a first failure that is not transient takes approval's locks before it counts: a session that holds the donation and then asks for the gift, in approval's order, meets no deadlock, and the gift is held", () =>
@@ -720,14 +766,16 @@ describe.skipIf(!ADMIN_URL)(
           finish(w, paused.run),
         );
 
+        const held: unknown = expect.objectContaining({
+          outcome: "held",
+          recorded: ["auto_post_failed"],
+          failed_sqlstate: "P0001",
+          failed_runs: 1,
+        });
+
         expect({ giftLock: said(giftLock), answer }).toEqual({
           giftLock: "committed",
-          answer: expect.objectContaining({
-            outcome: "held",
-            recorded: ["auto_post_failed"],
-            failed_sqlstate: "P0001",
-            failed_runs: 1,
-          }),
+          answer: held,
         });
         await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 1, last_sqlstate: "P0001" },
@@ -753,9 +801,9 @@ describe.skipIf(!ADMIN_URL)(
 
           const settled = await Promise.race([
             run,
-            new Promise<null>((resolve) =>
-              setTimeout(() => resolve(null), STALL_MS),
-            ),
+            new Promise<null>((resolve) => {
+              setTimeout(() => resolve(null), STALL_MS);
+            }),
           ]);
 
           const elapsed = Date.now() - started;
@@ -770,18 +818,23 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const runs of [1, 2]) {
           const { elapsed, answer } = await timedRun();
+
+          const failure: unknown = expect.objectContaining({
+            outcome: "failed",
+            failed_sqlstate: "57014",
+            failed_runs: runs,
+          });
+
           expect({ runs, answer }).toEqual({
             runs,
-            answer: expect.objectContaining({
-              outcome: "failed",
-              failed_sqlstate: "57014",
-              failed_runs: runs,
-            }),
+            answer: failure,
           });
           expect(elapsed).toBeLessThan(DEADLINE_MS + LOCK_BOUND_MS);
         }
 
         const third = await timedRun();
+        const timeout: unknown = expect.stringMatching(/^55P03 /);
+
         expect({
           answer: third.answer,
           endedByTheBound:
@@ -789,7 +842,7 @@ describe.skipIf(!ADMIN_URL)(
             third.elapsed < DEADLINE_MS + LOCK_BOUND_MS + 1500,
           released,
         }).toEqual({
-          answer: expect.stringMatching(/^55P03 /),
+          answer: timeout,
           endedByTheBound: true,
           released: false,
         });
@@ -837,17 +890,19 @@ describe.skipIf(!ADMIN_URL)(
           { advisory: PAUSE_KEY },
         );
 
-        const asked = (
-          await within(
-            "s asking for the organization row and the donation with NOWAIT",
-            s.query(
-              `SELECT p1_pause.ask_nowait('SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE NOWAIT', $1) AS organization,
+        const asked = readRow(
+          (
+            await within(
+              "s asking for the organization row and the donation with NOWAIT",
+              s.query(
+                `SELECT p1_pause.ask_nowait('SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE NOWAIT', $1) AS organization,
                       p1_pause.ask_nowait('SELECT 1 FROM public.donations WHERE id = $1 FOR NO KEY UPDATE NOWAIT', $2) AS donation,
                       p1_pause.ask_nowait('SELECT 1 FROM public.donations WHERE id = $1 FOR SHARE NOWAIT', $2) AS "donationForShare"`,
-              [fx.A.tenant, donation],
-            ),
-          )
-        ).rows[0] as Row;
+                [fx.A.tenant, donation],
+              ),
+            )
+          ).rows[0],
+        );
 
         await releasePause();
 
@@ -855,6 +910,13 @@ describe.skipIf(!ADMIN_URL)(
           "the worker's answer once its count went on",
           finish(w, run),
         );
+
+        const held: unknown = expect.objectContaining({
+          outcome: "held",
+          recorded: ["auto_post_failed"],
+          failed_sqlstate: "P0001",
+          failed_runs: 1,
+        });
 
         expect({ asked, answer }).toEqual({
           asked: {
@@ -865,12 +927,7 @@ describe.skipIf(!ADMIN_URL)(
             donationForShare:
               '55P03 could not obtain lock on row in relation "donations"',
           },
-          answer: expect.objectContaining({
-            outcome: "held",
-            recorded: ["auto_post_failed"],
-            failed_sqlstate: "P0001",
-            failed_runs: 1,
-          }),
+          answer: held,
         });
         await expect(failuresOf(id)).resolves.toEqual([
           { failed_runs: 1, last_sqlstate: "P0001" },
@@ -973,7 +1030,7 @@ describe.skipIf(!ADMIN_URL)(
           expect.objectContaining({ reason: "auto_post_failed" }),
         ]);
         await expect(giftOf(db, donation)).resolves.toMatchObject({
-          status: before!.status,
+          status: readStagedGift(before).status,
           review_reason: "held",
         });
       }));
@@ -1062,12 +1119,14 @@ describe.skipIf(!ADMIN_URL)(
               run,
             );
 
-            const ended = (
-              await s.query(
-                "SELECT (extract(epoch FROM state_change) * 1000)::float8 AS at, state FROM pg_stat_activity WHERE pid = $1",
-                [pid],
-              )
-            ).rows[0] as { at: number; state: string };
+            const ended = readRow(
+              (
+                await s.query(
+                  "SELECT (extract(epoch FROM state_change) * 1000)::float8 AS at, state FROM pg_stat_activity WHERE pid = $1",
+                  [pid],
+                )
+              ).rows[0],
+            );
 
             expect({ ok: answer.ok, state: ended.state }).toEqual({
               ok: false,
@@ -1076,8 +1135,9 @@ describe.skipIf(!ADMIN_URL)(
             await expect(finish(w, run)).resolves.toEqual(
               expect.stringMatching(/^55P03 /),
             );
-            expect(ended.at - recoveredAt).toBeGreaterThanOrEqual(budget - 100);
-            expect(ended.at - recoveredAt).toBeLessThan(budget + 400);
+            const endedAt = z.number().parse(ended.at);
+            expect(endedAt - recoveredAt).toBeGreaterThanOrEqual(budget - 100);
+            expect(endedAt - recoveredAt).toBeLessThan(budget + 400);
           } finally {
             await onPolicy.catch(() => undefined);
             await db.query("COMMIT");
@@ -1088,12 +1148,14 @@ describe.skipIf(!ADMIN_URL)(
           await expect(holdsOf(db, id)).resolves.toEqual([]);
 
           await prepare(w, id, "40001", false);
-          expect((await w.query(AUTO_POST, [id])).rows[0]!.r).toMatchObject({
+          expect(
+            readRow((await w.query(AUTO_POST, [id])).rows[0]).r,
+          ).toMatchObject({
             outcome: "failed",
             failed_runs: 1,
           });
           expect(
-            (await w.query("SHOW lock_timeout")).rows[0]!.lock_timeout,
+            readRow((await w.query("SHOW lock_timeout")).rows[0]).lock_timeout,
           ).toBe(caller);
           await w.query("COMMIT");
         }),
@@ -1124,15 +1186,17 @@ describe.skipIf(!ADMIN_URL)(
           let hold = "";
           await takeWhilePaused(s, paused, organizationRow(fx), {
             beforeGate: async () => {
-              hold = (
-                await replica(
-                  s,
-                  `INSERT INTO public.staged_gift_holds (tenant_id, staged_gift_id, donation_id, legal_entity_id, reason, details)
+              hold = readRowId(
+                (
+                  await replica(
+                    s,
+                    `INSERT INTO public.staged_gift_holds (tenant_id, staged_gift_id, donation_id, legal_entity_id, reason, details)
                  VALUES ($1, $2, $3, $4, $5, '{"sqlstate": "P0001", "failed_runs": 1}'::jsonb)
                  RETURNING id`,
-                  [fx.A.tenant, id, donation, fx.A.entity, reason],
-                )
-              )[0]!.id as string;
+                    [fx.A.tenant, id, donation, fx.A.entity, reason],
+                  )
+                )[0],
+              );
               await s.query(
                 `SELECT set_config('request.jwt.claims', $1, true),
                         set_config('request.jwt.claim.sub', '', true),

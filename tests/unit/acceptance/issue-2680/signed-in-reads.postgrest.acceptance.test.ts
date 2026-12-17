@@ -1,3 +1,4 @@
+import { readRowId, readText } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -28,7 +29,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     };
 
     beforeAll(async () => {
-      const db = fx.db!;
+      const db = fx.db;
+
       await db.query(
         `insert into public.locations (id, tenant_id, title, lat, lng, status) values
            ($1, $4, 'Published in A', 1, 1, 'published'),
@@ -67,9 +69,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(response.status, `${who} reading ${table}`).toBe(200);
 
-      return ((await fx.body(response)) as { id: string }[])
-        .map((row) => row.id)
-        .sort();
+      const rows: unknown = await fx.body(response);
+
+      if (!Array.isArray(rows)) {
+        throw new TypeError("Expected a PostgREST result array");
+      }
+
+      return rows.map(readRowId).sort();
     };
 
     const sorted = (...ids: string[]) => [...ids].sort();
@@ -78,8 +84,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       "the %s of tenant A reads its tenant's approved posts and their comments, likes, prayers and fires",
       async (who) => {
         await expect(
-          visible(who, "posts", [fx.ids.postW!, fx.ids.postX!]),
-        ).resolves.toEqual(sorted(fx.ids.postW!, fx.ids.postX!));
+          visible(who, "posts", [
+            readText(fx.ids.postW),
+            readText(fx.ids.postX),
+          ]),
+        ).resolves.toEqual(
+          sorted(readText(fx.ids.postW), readText(fx.ids.postX)),
+        );
 
         for (const [table, id] of [
           ["post_comments", seeded.comment],
@@ -121,7 +132,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("staff of tenant B read none of tenant A's posts or their children", async () => {
       await expect(
-        visible("staffB", "posts", [fx.ids.postW!, fx.ids.postX!]),
+        visible("staffB", "posts", [
+          readText(fx.ids.postW),
+          readText(fx.ids.postX),
+        ]),
       ).resolves.toEqual([]);
 
       for (const [table, id] of [

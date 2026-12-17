@@ -2,12 +2,22 @@
   "$schema": "https://json.schemastore.org/tsconfig",
   "extends": "../tooling/typescript-config/library-transitional.json",
   "compilerOptions": {
+    "lib": [
+      "DOM",
+      "DOM.Iterable",
+      "ES2022",
+      "ES2023.Intl",
+      "ES2023.Array",
+      "ES2024.Promise"
+    ],
     "types": ["node"],
     "allowJs": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "incremental": false,
     "paths": {
+      "@sentry/nextjs": ["../packages/lib/node_modules/@sentry/nextjs"],
+      "@supabase/ssr": ["../packages/auth/node_modules/@supabase/ssr"],
       "@tanstack/react-query": [
         "../packages/database/node_modules/@tanstack/react-query/build/modern/index.d.ts"
       ]

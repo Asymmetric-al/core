@@ -2,7 +2,8 @@ import { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   FULL_PASS_LINE,
@@ -20,13 +21,32 @@ import {
 
 const PREFLIGHT_PATH = "scripts/verify/ci-preflight.mjs";
 
-type Stage = {
-  id: string;
-  script?: string;
-  runs?: { args: string[]; env?: Record<string, string> }[];
-  env?: Record<string, string>;
-  skip?: string;
-};
+const stageSchema = z.object({
+  id: z.string(),
+  script: z.string().optional(),
+  runs: z
+    .array(
+      z.object({
+        args: z.array(z.string()),
+        env: z.record(z.string(), z.string()).optional(),
+      }),
+    )
+    .optional(),
+  env: z.record(z.string(), z.string()).optional(),
+  skip: z.string().optional(),
+});
+
+const packageJsonSchema = z.object({
+  scripts: z.record(z.string(), z.string()),
+});
+
+const teedResultSchema = z.object({
+  status: z.number().nullable(),
+  tail: z.string(),
+  error: z.string().optional(),
+});
+
+type Stage = z.infer<typeof stageSchema>;
 
 const EXPECTED_STAGES: { id: string; script: string }[] = [
   { id: "runtime", script: "verify:node-version" },
@@ -119,10 +139,10 @@ const SCOPED_STAGE_IDS = [
   "verify-cms-public-sole-entry",
   "verify-cms-override-inventory",
   "verify-workspace-contract",
-];
+] as const;
 
 // One path each stage reads, from a trace of every file it opened.
-const STAGE_INPUT_SAMPLES: Record<string, string[]> = {
+const STAGE_INPUT_SAMPLES = {
   "verify-phase25-spec": [
     "docs/prds/sitestacker-parity/phase-25-donor-dashboard-depth/traceability.json",
     "docs/prds/sitestacker-parity/phase-25-donor-dashboard-depth.md",
@@ -237,7 +257,7 @@ const STAGE_INPUT_SAMPLES: Record<string, string[]> = {
     "vendor/react-pdf-packages/asym-pdf-editor/package.json",
     "docs/maintenance/modernization/pdf-owner-release.json",
   ],
-};
+} satisfies Record<(typeof SCOPED_STAGE_IDS)[number], string[]>;
 
 // A change to any of these can alter every scoped stage's result.
 const SHARED_INPUT_SAMPLES = [
@@ -268,21 +288,20 @@ const AFFECTED_FILTERS = [
 const everyFileExists = () => true;
 
 function fastStages(changedFiles: string[] | null, exists = everyFileExists) {
-  return getFastStages({
-    changedFiles,
-    exists,
-  }) as Stage[];
+  return z.array(stageSchema).parse(
+    getFastStages({
+      changedFiles,
+      exists,
+    }),
+  );
 }
 
 function stage(stages: Stage[], id: string): Stage {
   const found = stages.find((candidate) => candidate.id === id);
   expect(found, id).toBeDefined();
+  assert.isDefined(found, id);
 
-  return found as Stage;
-}
-
-function integritySteps() {
-  return jobSteps("integrity");
+  return found;
 }
 
 function jobSteps(job: string) {
@@ -294,14 +313,18 @@ function jobSteps(job: string) {
   expect(start).toBeGreaterThanOrEqual(0);
 
   const end = lines.findIndex(
-    (line, index) => index > start && /^  \S[^:]*:\s*$/.test(line),
+    (line, index) => index > start && /^ {2}\S[^:]*:\s*$/.test(line),
   );
 
   return lines
     .slice(start + 1, end === -1 ? undefined : end)
     .join("\n")
-    .split(/^      - /m)
+    .split(/^ {6}- /m)
     .slice(1);
+}
+
+function integritySteps() {
+  return jobSteps("integrity");
 }
 
 describe("ci-preflight contract", () => {
@@ -313,9 +336,9 @@ describe("ci-preflight contract", () => {
       changedFiles: ["apps/donor/app/page.tsx"],
     });
 
-    expect(selected.map((stage: Stage) => stage.script)).toEqual(
-      EXPECTED_STAGES.filter((stage) => stage.id !== "build").map(
-        (stage) => stage.script,
+    expect(selected.map((entry: Stage) => entry.script)).toEqual(
+      EXPECTED_STAGES.flatMap((entry) =>
+        entry.id === "build" ? [] : [entry.script],
       ),
     );
   });
@@ -324,7 +347,7 @@ describe("ci-preflight contract", () => {
     for (const options of [{ full: true }, { branch: "production" }]) {
       expect(
         getPreflightStages({ changedFiles: ["docs/ci.md"], ...options }).map(
-          (stage: Stage) => stage.script,
+          (entry: Stage) => entry.script,
         ),
       ).toContain("build");
     }
@@ -334,7 +357,7 @@ describe("ci-preflight contract", () => {
     const scripts = getPreflightStages({
       branch: "feature/example",
       changedFiles: ["apps/factory-console/src/app/page.tsx"],
-    }).map((stage: Stage) => stage.script);
+    }).map((entry: Stage) => entry.script);
 
     expect(scripts).toContain("build:factory-console");
     expect(scripts).not.toContain("build");
@@ -348,7 +371,7 @@ describe("ci-preflight contract", () => {
       branch: "feature/example",
       changedFiles: ["bun.lock"],
     })
-      .map((stage: Stage) => stage.script)
+      .map((entry: Stage) => entry.script)
       .filter((script: string) => script.startsWith("build"));
 
     expect(builds).toEqual(["build", "build:factory-console"]);
@@ -365,7 +388,7 @@ describe("ci-preflight contract", () => {
 
   it("runs the acceptance suite as its own full-profile stage after the unit suite, and the oracle laws last", () => {
     const ids = getPreflightStages(FULL_DOCS_CHANGE).map(
-      (stage: Stage) => stage.id,
+      (entry: Stage) => entry.id,
     );
 
     expect(ids.at(-3)).toBe("test-unit");
@@ -404,7 +427,11 @@ describe("ci-preflight contract", () => {
     expect(oracles).toBeGreaterThanOrEqual(0);
     expect(steps[oracles]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
     expect(steps[oracles]).not.toContain("--explore");
-    const scripts = JSON.parse(readFileSync("package.json", "utf-8")).scripts;
+
+    const { scripts } = packageJsonSchema.parse(
+      JSON.parse(readFileSync("package.json", "utf-8")),
+    );
+
     expect(scripts["test:oracles"]).toBe("node scripts/oracles/run.mjs");
     expect(scripts["verify:oracles"]).toBe("node scripts/oracles/verify.mjs");
   });
@@ -438,7 +465,11 @@ describe("ci-preflight contract", () => {
 
     expect(phase28).toBe(phase27 + 1);
     expect(steps[phase28]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
-    const scripts = JSON.parse(readFileSync("package.json", "utf-8")).scripts;
+
+    const { scripts } = packageJsonSchema.parse(
+      JSON.parse(readFileSync("package.json", "utf-8")),
+    );
+
     expect(scripts["verify:phase28-spec"]).toContain("render-spec.mjs --check");
     expect(scripts["verify:phase28-spec"]).toContain("verify-evidence.mjs");
     expect(scripts["verify:phase28-spec"]).not.toContain("--write");
@@ -477,17 +508,21 @@ describe("ci-preflight contract", () => {
       fastStages(null),
       fastStages(["apps/donor/app/page.tsx"]),
     ]) {
-      expect(stages.map((stage: Stage) => stage.script)).not.toContain(
+      expect(stages.map((entry: Stage) => entry.script)).not.toContain(
         "verify:deployment-discipline",
       );
     }
   });
 
   it("does not run the networked shadcn upstream review inside preflight", () => {
-    const source = readFileSync("scripts/verify/ci-preflight.mjs", "utf-8");
-    expect(source).not.toContain("verify:shadcn-diff");
+    const preflightSource = readFileSync(
+      "scripts/verify/ci-preflight.mjs",
+      "utf-8",
+    );
+
+    expect(preflightSource).not.toContain("verify:shadcn-diff");
     const stages = getPreflightStages(FULL_DOCS_CHANGE) as Stage[];
-    expect(stages.map((stage: Stage) => stage.script)).not.toContain(
+    expect(stages.map((entry: Stage) => entry.script)).not.toContain(
       "verify:shadcn-diff",
     );
   });
@@ -593,7 +628,7 @@ describe("fast pre-push profile", () => {
       (_, index) => `apps/admin/features/example/very/long/path/${index}.tsx`,
     );
 
-    const chunks = formatChunks(files) as string[][];
+    const chunks = z.array(z.array(z.string())).parse(formatChunks(files));
     expect(chunks.flat()).toEqual(files);
 
     for (const chunk of chunks) {
@@ -699,7 +734,7 @@ describe("fast profile stages scoped to their inputs", () => {
       expect(start, job).toBeGreaterThanOrEqual(0);
 
       const end = lines.findIndex(
-        (line, index) => index > start && /^  \S[^:]*:\s*$/.test(line),
+        (line, index) => index > start && /^ {2}\S[^:]*:\s*$/.test(line),
       );
 
       return lines.slice(start + 1, end === -1 ? undefined : end).join("\n");
@@ -731,7 +766,10 @@ describe("fast profile stages scoped to their inputs", () => {
     });
 
     const scoped = fastStages(["README.md"]).filter(
-      (candidate) => candidate.skip && candidate.id !== "format",
+      (candidate) =>
+        candidate.skip !== undefined &&
+        candidate.skip.length > 0 &&
+        candidate.id !== "format",
     );
 
     expect(scoped.map((candidate) => candidate.id)).toEqual(SCOPED_STAGE_IDS);
@@ -782,12 +820,15 @@ describe("preflight arguments and output", () => {
 
   it("selects one stage by id and names the known ids otherwise", () => {
     const stages = fastStages(["README.md"]);
-    expect(selectStages(stages, "lint").map((s: Stage) => s.id)).toEqual([
-      "lint",
-    ]);
-    expect(() => selectStages(stages, "test-unit")).toThrow(
-      /Unknown stage "test-unit".*runtime, format/s,
-    );
+    expect(
+      z
+        .array(stageSchema)
+        .parse(selectStages(stages, "lint"))
+        .map((s) => s.id),
+    ).toEqual(["lint"]);
+    expect(() => {
+      selectStages(stages, "test-unit");
+    }).toThrow(/Unknown stage "test-unit".*runtime, format/s);
   });
 
   it("gives every failed stage a command that re-runs it alone", () => {
@@ -821,7 +862,7 @@ describe("preflight arguments and output", () => {
       profile: "full",
       exit: 1,
       tail: output.join("\n"),
-    }) as string[];
+    });
 
     expect(lines[0]).toBe("==> FAIL lint (exit 1)");
     expect(lines).toContain("==> Re-run this stage alone: bun run lint");
@@ -896,7 +937,7 @@ describe("preflight arguments and output", () => {
       seconds: 0,
       only: "verify-phase25-spec",
       onlySkipped: skipped,
-    }) as string[];
+    });
 
     expect(lines.join("\n")).not.toMatch(/PASS/);
     expect(lines.join("\n")).toMatch(
@@ -980,7 +1021,7 @@ describe("runTeed child completion", () => {
     child.emit("exit", 0, null);
     child.stderr.write("trailing flush\n");
 
-    const result = await pending;
+    const result = teedResultSchema.parse(await pending);
     expect(result).toEqual({
       status: 0,
       tail: "Tasks: 0 successful, 0 total\ntrailing flush\n",
@@ -1009,7 +1050,7 @@ describe("runTeed child completion", () => {
     child.stderr.write("TS2322: type error\n");
     child.emit("exit", 1, null);
 
-    const result = await pending;
+    const result = teedResultSchema.parse(await pending);
     expect(result).toEqual({
       status: 1,
       tail: "TS2322: type error\n",
@@ -1044,7 +1085,7 @@ describe("runTeed child completion", () => {
     }, 10);
 
     try {
-      const result = await pending;
+      const result = teedResultSchema.parse(await pending);
       expect(result.status).toBe(0);
       expect(child.stdout.destroyed).toBe(true);
       expect(child.stderr.destroyed).toBe(true);
@@ -1054,14 +1095,16 @@ describe("runTeed child completion", () => {
   });
 
   it("returns an error result when spawning fails", async () => {
-    const result = await runTeed(
-      ["run", "lint"],
-      {},
-      {
-        spawnProcess: () => {
-          throw new Error("spawn ENOENT");
+    const result = teedResultSchema.parse(
+      await runTeed(
+        ["run", "lint"],
+        {},
+        {
+          spawnProcess: () => {
+            throw new Error("spawn ENOENT");
+          },
         },
-      },
+      ),
     );
 
     expect(result).toEqual({

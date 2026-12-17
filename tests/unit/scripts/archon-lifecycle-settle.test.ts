@@ -12,7 +12,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { StateConflict } from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
 import { settleRound } from "../../../scripts/archon-factory/pack/deliver/scripts/record-logic.mjs";
@@ -103,6 +104,9 @@ type Doc<Value extends StoredValue = WorkItemValue> = {
   value: Value;
   lease: { runId: string; live: boolean } | null;
 };
+
+const storedObject = z.looseObject({});
+const snapshot = z.object({ workItem: storedObject, ledger: storedObject });
 
 function present<Value>(value: Value | null | undefined): Value {
   if (value === null || value === undefined) {
@@ -196,7 +200,7 @@ function activeItem(
 ): Doc {
   const waiting = { ...assign(endState), status: "waiting", route, round: 4 };
 
-  const plan = planClaim(
+  const plan: Pick<Doc, "value"> = planClaim(
     {
       name: "core/issues/12",
       revision: 10,
@@ -239,10 +243,36 @@ const nativeFault = (action: string) => ({
   automaticRetry: false,
 });
 
+type RoundOverride =
+  | string
+  | null
+  | { node_id: string; state: string; error?: string }[]
+  | (Omit<NativeFaultReport, "faults"> & { faults: object[] })
+  | { maxRounds: number; maxFeedbackRounds: number; noProgressRepeats: number }
+  | ((input: { cleanup: CleanupEvidence }) => Promise<object>)
+  | ((input: {
+      cleanup: { receiptReference: { path: string } };
+      labels: Record<string, string>;
+    }) => Promise<object>);
+
 function settle(
   seed: Record<string, Doc<StoredValue>>,
-  ledger: Record<string, unknown>,
-  extra: Record<string, unknown> = {},
+  ledger: {
+    claim?: object;
+    "claim-lease"?: object;
+    context?: object;
+    "executor-capacity"?: object;
+    freeze?: object;
+    publish?: object;
+    readiness?: object;
+    "mcp-cleanup-first"?: object;
+    "mcp-cleanup-second"?: object;
+    "executor-cleanup"?: object;
+    "after-define"?: object;
+    "after-assess"?: object;
+    "after-scope"?: object;
+  },
+  extra: Record<string, RoundOverride> = {},
 ) {
   const state = store({
     "core/factory": { revision: 3, value: RUNNING, lease: null },
@@ -319,7 +349,9 @@ describe("executor capacity and native faults", () => {
         },
         lease: { live: false },
       });
-      expect(state.doc("core/issues/12")!.value.brief?.repair).toBeUndefined();
+      expect(
+        present(state.doc("core/issues/12")).value.brief?.repair,
+      ).toBeUndefined();
       expect(fire).not.toHaveBeenCalled();
     },
   );
@@ -351,7 +383,7 @@ describe("executor capacity and native faults", () => {
         },
         lease: { live: true },
       });
-      expect(state.doc("core/reservations")!.value.areas).toEqual({
+      expect(present(state.doc("core/reservations")).value.areas).toEqual({
         lockfile: 12,
       });
       expect(fire).not.toHaveBeenCalled();
@@ -402,7 +434,9 @@ describe("executor capacity and native faults", () => {
         },
         lease: active.lease,
       });
-      expect(state.doc("core/issues/12")!.value.brief?.repair).toBeUndefined();
+      expect(
+        present(state.doc("core/issues/12")).value.brief?.repair,
+      ).toBeUndefined();
       expect(state.doc("core/reservations")?.value.areas).toEqual({
         lockfile: 12,
       });
@@ -663,13 +697,13 @@ describe("executor capacity and native faults", () => {
             preserveOwnership: true,
             automaticRetry: false,
           },
-          blocker: {
-            code: "reconcile",
-            recovery: expect.stringMatching(/external.*readback/i),
-          },
+          blocker: { code: "reconcile" },
         },
         lease: active.lease,
       });
+      expect(state.doc("core/issues/12")?.value.blocker?.recovery).toMatch(
+        /external.*readback/i,
+      );
       expect(state.doc("core/reservations")?.value.areas).toEqual({
         lockfile: 12,
       });
@@ -713,7 +747,7 @@ describe("executor capacity and native faults", () => {
           nativePending: true,
           reservations: "kept",
         });
-        const document = state.doc("core/issues/12")!;
+        const document = present(state.doc("core/issues/12"));
         expect(document.lease?.live).toBe(true);
         expect(
           Buffer.byteLength(JSON.stringify(document.value), "utf-8"),
@@ -726,29 +760,30 @@ describe("executor capacity and native faults", () => {
           preserveOwnership: true,
         });
 
-        if (fault === "snapshot") {
-          const artifact = present(
-            present(document.value.nativeFaults).artifact,
-          );
-
-          const archived = readFileSync(path.join(artifactsDir, artifact.path));
-          expect(artifact.bytes).toBe(archived.byteLength);
-          expect(artifact.sha256).toBe(
-            createHash("sha256").update(archived).digest("hex"),
-          );
-          expect(
-            JSON.parse(archived.toString("utf-8")).workItem.nativeFaults,
-          ).toEqual(nativeFaults);
-        } else {
-          expect(present(document.value.blocker).recovery).toContain(
-            "archival failed",
-          );
-        }
-
         expect(state.doc("core/reservations")?.value.areas).toEqual({
           lockfile: 12,
         });
         expect(fire).not.toHaveBeenCalled();
+
+        const recovery = document.value.blocker?.recovery;
+        expect(recovery?.includes("archival failed") ?? false).toBe(
+          fault !== "snapshot",
+        );
+
+        if (fault !== "snapshot") {
+          return;
+        }
+
+        const artifact = present(present(document.value.nativeFaults).artifact);
+
+        const archived = readFileSync(path.join(artifactsDir, artifact.path));
+        expect(artifact.bytes).toBe(archived.byteLength);
+        expect(artifact.sha256).toBe(
+          createHash("sha256").update(archived).digest("hex"),
+        );
+        const retained = snapshot.parse(JSON.parse(archived.toString("utf-8")));
+
+        expect(retained.workItem.nativeFaults).toEqual(nativeFaults);
       } finally {
         rmSync(artifactsDir, { recursive: true, force: true });
       }
@@ -833,7 +868,7 @@ describe("freeze cleanup settlement", () => {
           cleanupPending: !confirmed,
           reservations: "kept",
         });
-        const document = state.doc("core/issues/12")!;
+        const document = present(state.doc("core/issues/12"));
         expect(document.value.cleanup).toEqual(cleanup);
         expect(present(document.value.cleanupReconciliation).confirmed).toBe(
           confirmed,
@@ -859,10 +894,13 @@ describe("freeze cleanup settlement", () => {
         expect(present(document.value.cleanupStateArtifact).sha256).toBe(
           createHash("sha256").update(archived).digest("hex"),
         );
-        expect(
-          JSON.parse(archived.toString("utf-8")).workItem.cleanupReconciliation
-            .evidence,
-        ).toEqual(evidence);
+        const retained = snapshot.parse(JSON.parse(archived.toString("utf-8")));
+
+        const reconciliation = storedObject.parse(
+          retained.workItem.cleanupReconciliation,
+        );
+
+        expect(reconciliation.evidence).toEqual(evidence);
         expect(fire).toHaveBeenCalledTimes(confirmed ? 1 : 0);
       } finally {
         rmSync(artifactsDir, { recursive: true, force: true });
@@ -906,7 +944,7 @@ describe("freeze cleanup settlement", () => {
         cleanupPending: true,
         reservations: "kept",
       });
-      const document = state.doc("core/issues/12")!;
+      const document = present(state.doc("core/issues/12"));
       expect(document.value.cleanup).toEqual(cleanup);
       expect(present(document.value.cleanupReconciliation).confirmed).toBe(
         false,
@@ -1094,19 +1132,21 @@ describe("freeze cleanup settlement", () => {
       const outcome = await result;
       expect(reconcileCleanup).toHaveBeenCalledTimes(2);
 
+      expect(outcome).toHaveProperty("cleanupPending", !allConfirmed);
+
       if (allConfirmed) {
-        expect(outcome.cleanupPending).toBe(false);
-      } else {
-        expect(outcome).toMatchObject({
-          cleanupPending: true,
-          reservations: "kept",
-        });
-        expect(state.doc("core/issues/12")).toMatchObject({
-          value: { cleanup: { additionalCleanups: [second] } },
-          lease: { live: true },
-        });
-        expect(fire).not.toHaveBeenCalled();
+        return;
       }
+
+      expect(outcome).toMatchObject({
+        cleanupPending: true,
+        reservations: "kept",
+      });
+      expect(state.doc("core/issues/12")).toMatchObject({
+        value: { cleanup: { additionalCleanups: [second] } },
+        lease: { live: true },
+      });
+      expect(fire).not.toHaveBeenCalled();
     },
   );
 
@@ -1321,12 +1361,12 @@ describe("freeze cleanup settlement", () => {
       "core/reservations": reservations({ lockfile: 12 }),
     });
 
-    const originalPut = state.archon.put.getMockImplementation()!;
+    const originalPut = present(state.archon.put.getMockImplementation());
     let raced = false;
     state.archon.put.mockImplementation(async (name, value, options) => {
       if (name === "core/issues/12" && confirmsCleanup(value) && !raced) {
         raced = true;
-        const holder = state.doc(name)!;
+        const holder = present(state.doc(name));
         const replacement = activeItem("repair", "PR_READY", "run-9");
         replacement.value.cleanup = structuredClone(holder.value.cleanup);
         replacement.value.blocker = structuredClone(holder.value.blocker);
@@ -1428,7 +1468,7 @@ describe("freeze cleanup settlement", () => {
           cleanupPending: true,
           reservations: "kept",
         });
-        const held = state.doc("core/issues/12")!;
+        const held = present(state.doc("core/issues/12"));
         expect(held.lease?.live).toBe(true);
         expect(present(held.value.blocker).code).toBe("cleanup-unconfirmed");
         expect(present(held.value.blocker).recovery).toContain(
@@ -1517,7 +1557,7 @@ describe("freeze cleanup settlement", () => {
         outcome: "cleanup-unconfirmed",
         cleanupPending: true,
       });
-      const held = state.doc("core/issues/12")!;
+      const held = present(state.doc("core/issues/12"));
       expect(
         Buffer.byteLength(JSON.stringify(held.value), "utf-8"),
       ).toBeLessThanOrEqual(65_536);
@@ -1526,15 +1566,19 @@ describe("freeze cleanup settlement", () => {
         path.join(artifactsDir, "round", "cleanup-state.json"),
       );
 
-      const retained = JSON.parse(
-        readFileSync(
-          path.join(artifactsDir, "round", "cleanup-item-state.json"),
-          "utf-8",
+      const retained = snapshot.parse(
+        JSON.parse(
+          readFileSync(
+            path.join(artifactsDir, "round", "cleanup-item-state.json"),
+            "utf-8",
+          ),
         ),
       );
 
       expect(retained.workItem.brief).toEqual(active.value.brief);
-      expect(retained.ledger.freeze.cleanup).toEqual(cleanup);
+      expect(storedObject.parse(retained.ledger.freeze).cleanup).toEqual(
+        cleanup,
+      );
       expect(state.doc("core/reservations")?.value.areas).toEqual({
         lockfile: 12,
       });
@@ -1572,7 +1616,7 @@ describe("freeze cleanup settlement", () => {
       outcome: "continue",
       cleanupPending: false,
     });
-    expect(state.doc("core/issues/12")!.value.route).toBe("repair");
+    expect(present(state.doc("core/issues/12")).value.route).toBe("repair");
   });
 
   it.each(["absent", "tampered"])(
@@ -1598,7 +1642,7 @@ describe("freeze cleanup settlement", () => {
         await result;
 
         const original = structuredClone(
-          present(state.doc("core/issues/12")!.value.cleanup),
+          present(present(state.doc("core/issues/12")).value.cleanup),
         );
 
         if (fault === "absent") {
@@ -1780,15 +1824,14 @@ describe("freeze cleanup settlement", () => {
           value: {
             status: "active",
             cleanup: active.value.cleanup,
-            cleanupReconciliation: {
-              confirmed: false,
-              evidence: {
-                error: { message: expect.stringMatching(/trusted|no-follow/i) },
-              },
-            },
+            cleanupReconciliation: { confirmed: false },
           },
           lease: active.lease,
         });
+        expect(state.doc("core/issues/12")).toHaveProperty(
+          "value.cleanupReconciliation.evidence.error.message",
+          expect.stringMatching(/trusted|no-follow/i),
+        );
         expect(state.doc("core/reservations")?.value.areas).toEqual({
           lockfile: 12,
         });
@@ -1817,9 +1860,13 @@ describe("freeze cleanup settlement", () => {
         labels: Record<string, string>;
       }) => {
         const content = readFileSync(retained.receiptReference.path);
-        const receipt = JSON.parse(content.toString("utf-8"));
+        const receipt: unknown = JSON.parse(content.toString("utf-8"));
 
-        if (JSON.stringify(receipt.labels) !== JSON.stringify(labels)) {
+        if (
+          !(receipt instanceof Object) ||
+          !("labels" in receipt) ||
+          JSON.stringify(receipt.labels) !== JSON.stringify(labels)
+        ) {
           throw new Error("Exact labels were not supplied");
         }
 
@@ -1849,7 +1896,7 @@ describe("freeze cleanup settlement", () => {
         cleanupPending: false,
         reservations: "kept",
       });
-      const settled = state.doc("core/issues/12")!;
+      const settled = present(state.doc("core/issues/12"));
       expect(settled.value.route).toBe("repair");
       expect(settled.lease?.live).toBe(false);
       expect(present(settled.value.cleanup).receipt).toBeUndefined();
@@ -1907,7 +1954,7 @@ describe("freeze cleanup settlement", () => {
           cleanupPending: true,
           reservations: "kept",
         });
-        const held = state.doc("core/issues/12")!;
+        const held = present(state.doc("core/issues/12"));
 
         const receiptPath = path.join(
           artifactsDir,
@@ -2005,8 +2052,10 @@ describe("freeze cleanup settlement", () => {
         },
         lease: { live: false },
       });
-      expect(state.doc("core/issues/12")!.value.brief?.repair).toBeUndefined();
-      expect(state.doc("core/reservations")!.value.areas).toEqual({
+      expect(
+        present(state.doc("core/issues/12")).value.brief?.repair,
+      ).toBeUndefined();
+      expect(present(state.doc("core/reservations")).value.areas).toEqual({
         lockfile: 12,
       });
       expect(fire).toHaveBeenCalledOnce();
@@ -2023,9 +2072,10 @@ describe("oversized repair settlement", () => {
       );
 
       const repair = {
-        implementation: ["x".repeat(2000)].concat(
-          Array.from({ length: 39 }, () => "y".repeat(2000)),
-        ),
+        implementation: [
+          "x".repeat(2000),
+          ...Array.from({ length: 39 }, () => "y".repeat(2000)),
+        ],
         source: "after-assess",
       };
 
@@ -2065,7 +2115,7 @@ describe("oversized repair settlement", () => {
           outcome: "BLOCKED",
           reservations: "released",
         });
-        const settled = state.doc("core/issues/12")!;
+        const settled = present(state.doc("core/issues/12"));
         expect(settled.lease?.live).toBe(false);
         expect(settled.value.blocker).toMatchObject({
           code: "repair-state-limit",
@@ -2081,26 +2131,42 @@ describe("oversized repair settlement", () => {
           ),
         ).toBe(original);
 
-        if (fault === "large-checkpoint") {
-          const retained = JSON.parse(
-            readFileSync(
-              path.join(artifactsDir, "round", "repair-state.json"),
-              "utf-8",
-            ),
-          );
-
-          expect(retained.workItem.reviews).toEqual(active.value.reviews);
-          expect(retained.ledger["after-assess"].repair).toEqual(repair);
-        } else {
-          expect(
-            present(present(settled.value.brief).repairArtifact).path,
-          ).toBe("round/after-assess.json");
-          expect(present(settled.value.blocker).recovery).toContain(
-            "Snapshot write failed",
-          );
-        }
-
         expect(fire).not.toHaveBeenCalled();
+
+        const retained =
+          fault === "large-checkpoint"
+            ? snapshot.parse(
+                JSON.parse(
+                  readFileSync(
+                    path.join(artifactsDir, "round", "repair-state.json"),
+                    "utf-8",
+                  ),
+                ),
+              )
+            : null;
+
+        const evidence =
+          retained === null
+            ? {
+                path: present(present(settled.value.brief).repairArtifact).path,
+                snapshotFailed: present(
+                  settled.value.blocker,
+                ).recovery?.includes("Snapshot write failed"),
+              }
+            : {
+                reviews: retained.workItem.reviews,
+                repair: storedObject.parse(retained.ledger["after-assess"])
+                  .repair,
+              };
+
+        expect(evidence).toEqual(
+          fault === "large-checkpoint"
+            ? { reviews: active.value.reviews, repair }
+            : {
+                path: "round/after-assess.json",
+                snapshotFailed: true,
+              },
+        );
       } finally {
         rmSync(artifactsDir, { recursive: true, force: true });
       }
@@ -2159,7 +2225,7 @@ describe("oversized repair settlement", () => {
           outcome: "BLOCKED",
           next: "",
         });
-        const settled = state.doc("core/issues/12")!;
+        const settled = present(state.doc("core/issues/12"));
         expect(settled.lease?.live).toBe(false);
         expect(settled.value).toMatchObject({
           status: "BLOCKED",
@@ -2186,15 +2252,21 @@ describe("oversized repair settlement", () => {
           ),
         ).toBe(original);
 
-        const retained = JSON.parse(
-          readFileSync(
-            path.join(artifactsDir, "round", "repair-state.json"),
-            "utf-8",
+        const retained = snapshot.parse(
+          JSON.parse(
+            readFileSync(
+              path.join(artifactsDir, "round", "repair-state.json"),
+              "utf-8",
+            ),
           ),
         );
 
-        expect(retained.ledger["after-assess"].repair).toEqual(repair);
-        expect(retained.workItem.brief.repair).toEqual(repair);
+        expect(
+          storedObject.parse(retained.ledger["after-assess"]).repair,
+        ).toEqual(repair);
+        expect(storedObject.parse(retained.workItem.brief).repair).toEqual(
+          repair,
+        );
       } finally {
         rmSync(artifactsDir, { recursive: true, force: true });
       }
@@ -2221,8 +2293,10 @@ describe("a round that never took the lease", () => {
       },
     );
 
+    const outcome: unknown = (await result).outcome;
+    assert.isString(outcome);
     expect({
-      outcome: (await result).outcome,
+      outcome,
       revision: state.doc("core/issues/12")?.revision,
       marker: state.doc("core/issues/12")?.value.lastRefusal,
       fired: fire.mock.calls.length,
@@ -2258,7 +2332,7 @@ describe("a round that never took the lease", () => {
       outcome: "not-claimed",
       marked: true,
     });
-    expect(state.doc("core/issues/12")!.value.lastRefusal).toEqual({
+    expect(present(state.doc("core/issues/12")).value.lastRefusal).toEqual({
       run: "run-5",
       code: "factory-stopped",
       at: T1,
@@ -2317,8 +2391,10 @@ describe("terminal rounds release the issue's reservations", () => {
       },
     );
 
+    const outcome: unknown = (await result).outcome;
+    assert.isString(outcome);
     expect({
-      outcome: (await result).outcome,
+      outcome,
       status: state.doc("core/issues/12")?.value.status,
       areas: state.doc("core/reservations")?.value.areas,
     }).toEqual({
@@ -2344,8 +2420,10 @@ describe("terminal rounds release the issue's reservations", () => {
       },
     );
 
+    const outcome: unknown = (await result).outcome;
+    assert.isString(outcome);
     expect({
-      outcome: (await result).outcome,
+      outcome,
       status: state.doc("core/issues/12")?.value.status,
       areas: state.doc("core/reservations")?.value.areas,
     }).toEqual({
@@ -2361,16 +2439,16 @@ describe("terminal rounds release the issue's reservations", () => {
       "core/reservations": reservations({ lockfile: 12, migrations: 20 }),
     });
 
-    const originalPut = state.archon.put.getMockImplementation()!;
+    const originalPut = present(state.archon.put.getMockImplementation());
     let reacquired = false;
     state.archon.put.mockImplementation(async (name, value, options) => {
       if (name === "core/reservations" && !reacquired) {
         reacquired = true;
-        const holder = state.doc("core/issues/12")!;
+        const holder = present(state.doc("core/issues/12"));
         Object.assign(holder, activeItem("repair", "PR_READY", "run-9"), {
           revision: holder.revision + 1,
         });
-        state.doc("core/reservations")!.revision += 1;
+        present(state.doc("core/reservations")).revision += 1;
       }
 
       return await originalPut(name, value, options);
@@ -2412,8 +2490,10 @@ describe("terminal rounds release the issue's reservations", () => {
       { ...claimed, readiness: { verdict: "PR_READY", reason: "Ready" } },
     );
 
+    const outcome: unknown = (await result).outcome;
+    assert.isString(outcome);
     expect({
-      outcome: (await result).outcome,
+      outcome,
       areas: state.doc("core/reservations")?.value.areas,
     }).toEqual({ outcome: "unrecorded", areas: { migrations: 12 } });
   });
@@ -2441,8 +2521,10 @@ describe("the successor round", () => {
       { ...claimed, readiness: { verdict: "WAIT", reason: "Checks pending" } },
     );
 
+    const outcome: unknown = (await result).outcome;
+    assert.isString(outcome);
     expect({
-      outcome: (await result).outcome,
+      outcome,
       next: (await result).next,
       fired: fire.mock.calls.map(([args]) => ({
         round: args.value.round,
@@ -2511,8 +2593,10 @@ describe("the successor round", () => {
       { limits: { maxRounds: 8, maxFeedbackRounds: 0, noProgressRepeats: 2 } },
     );
 
+    const outcome: unknown = (await result).outcome;
+    assert.isString(outcome);
     expect({
-      outcome: (await result).outcome,
+      outcome,
       blocker: state.doc("core/issues/12")?.value.blocker?.code,
     }).toEqual({ outcome: "BLOCKED", blocker: "feedback-limit" });
   });

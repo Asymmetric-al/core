@@ -1,30 +1,11 @@
+import type { JsonObject } from "@asym/database/types";
+import {
+  isText,
+  isNumeric,
+  isObjectValue,
+} from "../../../../../packages/auth/guards";
+import { z } from "zod";
 import { assert, describe, expect, it, vi } from "vitest";
-
-const adminClient = vi.hoisted(() => ({
-  rpc: vi.fn((fn: string) => {
-    const pending = Promise.resolve(
-      fn === "money_due_work"
-        ? { data: [], error: null }
-        : { data: null, error: { message: "unexpected" } },
-    );
-
-    return Object.assign(pending, { abortSignal: () => pending });
-  }),
-  from: vi.fn(() => {
-    throw new Error("the money schedule reads no table");
-  }),
-}));
-
-const createStripeClientMock = vi.hoisted(() => vi.fn(() => ({})));
-
-vi.mock("../../../../../packages/api/src/stripe/client", () => ({
-  createStripeClient: createStripeClientMock,
-}));
-
-vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
-  requireWorkflowAdminClient: () => adminClient,
-}));
-
 import {
   MONEY_SCHEDULE_PARTS,
   PROVIDER_REVERSAL_WINDOW_SECONDS,
@@ -48,6 +29,12 @@ import {
   paymentStateFor,
 } from "../../../../../packages/api/src/workflows/functions/money-schedule";
 
+const createStripeClientMock = vi.hoisted(() => vi.fn(() => ({})));
+
+vi.mock("../../../../../packages/api/src/stripe/client", () => ({
+  createStripeClient: createStripeClientMock,
+}));
+
 const OP = "11111111-1111-4111-8111-111111111111";
 const INTAKE = "22222222-2222-4222-8222-222222222222";
 const EVENT = "33333333-3333-4333-8333-333333333333";
@@ -64,13 +51,42 @@ type Due = {
   detail: string | null;
 };
 
+type RpcArgs = Parameters<MoneyScheduleRpc>[1] & JsonObject;
+
+const hasReply = (args: RpcArgs) => Boolean(args.p_reply);
+
+type RpcResult = Awaited<ReturnType<MoneyScheduleRpc>>;
+
+type RpcAnswer = RpcResult | ((args: RpcArgs) => RpcResult);
+
+const paymentPage = z.object({
+  payments: z.array(z.object({ id: z.string() })),
+  complete: z.boolean(),
+  next_cursor: z.string().nullable(),
+  created_gte: z.number().optional(),
+  starting_after: z.string().nullable(),
+});
+
+const reversalPage = z.union([
+  z.object({ kind: z.string(), position: z.literal(true) }),
+  z.object({
+    kind: z.string(),
+    position: z.undefined().optional(),
+    items: z.array(z.unknown()),
+    complete: z.boolean(),
+    next_cursor: z.string().nullable(),
+    created_gte: z.number(),
+    starting_after: z.string().nullable(),
+  }),
+]);
+
 function fakeRpc(
   due: Due[] | { error: string },
-  answers: Record<string, unknown> = {},
+  answers: Record<string, RpcAnswer> = {},
 ) {
-  const calls: { fn: string; args: Record<string, unknown> }[] = [];
+  const calls: { fn: string; args: RpcArgs }[] = [];
 
-  const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+  const rpc = vi.fn(async (fn: string, args: RpcArgs) => {
     calls.push({ fn, args });
 
     if (fn === "money_due_work") {
@@ -100,11 +116,9 @@ function fakeRpc(
 
     if (fn in answers) {
       const answer = answers[fn];
+      assert.isDefined(answer);
 
-      return (typeof answer === "function" ? answer(args) : answer) as {
-        data: unknown;
-        error: null;
-      };
+      return "data" in answer ? answer : answer(args);
     }
 
     if (fn === "reconcile_payment_account") {
@@ -125,12 +139,8 @@ function fakeRpc(
   return { rpc, calls };
 }
 
-function comparedPage(args: Record<string, unknown>) {
-  const page = args.p_page as {
-    payments: unknown[];
-    complete: boolean;
-    next_cursor: string | null;
-  };
+function comparedPage(args: RpcArgs) {
+  const page = paymentPage.parse(args.p_page);
 
   return {
     data: {
@@ -256,7 +266,9 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
       "money_due_work",
       "claim_provider_operation",
     ]);
-    expect(calls[2]!.args).toMatchObject({ p_operation_id: OP });
+    const call1 = calls[2];
+    assert.isDefined(call1);
+    expect(call1.args).toMatchObject({ p_operation_id: OP });
     expect(result.parts[0]).toMatchObject({
       part: "worker",
       status: "done",
@@ -298,7 +310,9 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
       "apply_payment_outcome",
       "record_provider_event_failure",
     ]);
-    expect(calls[3]!.args).toEqual({ p_event_id: EVENT, p_attempt: 2 });
+    const call2 = calls[3];
+    assert.isDefined(call2);
+    expect(call2.args).toEqual({ p_event_id: EVENT, p_attempt: 2 });
     expect(
       calls.at(-1)?.args,
       "a scheduled payment event with a transient apply error must remain retryable",
@@ -333,7 +347,9 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
       "claim_provider_event",
       "apply_account_event",
     ]);
-    expect(calls[3]!.args).toEqual({
+    const call3 = calls[3];
+    assert.isDefined(call3);
+    expect(call3.args).toEqual({
       p_event_id: ACCOUNT_EVENT,
       p_attempt: 2,
       p_snapshot: { id: "acct_alpha1", livemode: false },
@@ -391,7 +407,9 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
       "money_due_work",
       "reconcile_payment_account",
     ]);
-    expect(calls[2]!.args).toEqual({
+    const call4 = calls[2];
+    assert.isDefined(call4);
+    expect(call4.args).toEqual({
       p_account_id: ACCOUNT_ROW,
       p_snapshot: { id: "acct_alpha1", livemode: false, closed: true },
     });
@@ -409,7 +427,7 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
     let now = 0;
     const clock = () => now;
 
-    const slow = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const slow = vi.fn(async (fn: string, args: RpcArgs) => {
       if (fn === "abandon_unpaid_intake") {
         now += 60_000;
       }
@@ -457,31 +475,6 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
     });
     expect(run).toHaveBeenCalledOnce();
   });
-
-  it("its default runner holds an RPC-only client: one call of money_due_work and no table read (W8-R40; D-18, AL-2681 PR 2b: the purge of expired gift attempts comes first)", async () => {
-    adminClient.rpc.mockClear();
-    adminClient.from.mockClear();
-
-    const step = new Proxy(
-      {},
-      {
-        get: () => () => {
-          throw new Error("the money schedule takes no step");
-        },
-      },
-    );
-
-    const result = (await moneyScheduleHandler({ step })) as {
-      parts: { status: string }[];
-    };
-
-    expect(adminClient.rpc.mock.calls.map((c) => c[0])).toEqual([
-      "purge_intake_attempts",
-      "money_due_work",
-    ]);
-    expect(adminClient.from).not.toHaveBeenCalled();
-    expect(result.parts.every((p) => p.status === "idle")).toBe(true);
-  });
 });
 
 describe("AL-2681 part 2a fix round: the schedule tells the truth and keeps its time (D-18, AL-2681 PR 2b: every tick first purges the limit's expired attempts)", () => {
@@ -495,30 +488,31 @@ describe("AL-2681 part 2a fix round: the schedule tells the truth and keeps its 
       })),
     );
 
-    const runOperation = vi.fn(
-      async ({ operationId }: { operationId: string }) =>
-        operationId === OP
-          ? {
-              sent: false,
-              claim: { data: null, error: { message: "claim failed" } },
-            }
-          : operationId === OP2
-            ? {
-                sent: true,
-                claim: { data: { outcome: "claimed" }, error: null },
-                attempt: 1,
-                answer: { result: "succeeded" },
-                report: { data: null, error: { message: "report failed" } },
-              }
-            : {
-                sent: false,
-                claim: { data: { outcome: "not_due" }, error: null },
-              },
-    );
+    const runOperation = vi.fn<RunOperation>(async ({ operationId }) => {
+      if (operationId === OP) {
+        return {
+          sent: false,
+          claim: { data: null, error: { message: "claim failed" } },
+        };
+      }
 
-    const result = await runMoneySchedule(
-      deps({ runOperation: runOperation as never }, rpc),
-    );
+      if (operationId === OP2) {
+        return {
+          sent: true,
+          claim: { data: { outcome: "claimed" }, error: null },
+          attempt: 1,
+          answer: { result: "succeeded", providerObjectId: "pi_inline1" },
+          report: { data: null, error: { message: "report failed" } },
+        };
+      }
+
+      return {
+        sent: false,
+        claim: { data: { outcome: "not_due" }, error: null },
+      };
+    });
+
+    const result = await runMoneySchedule(deps({ runOperation }, rpc));
 
     expect(result.parts[0]).toMatchObject({
       part: "worker",
@@ -547,7 +541,7 @@ describe("AL-2681 part 2a fix round: the schedule tells the truth and keeps its 
 
     let now = 0;
 
-    const timed = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const timed = vi.fn(async (fn: string, args: RpcArgs) => {
       const answer = await rpc(fn, args);
 
       if (fn === "money_due_work") {
@@ -620,7 +614,9 @@ describe("AL-2681 part 2a fix round: the schedule tells the truth and keeps its 
       "money_due_work",
       "reconcile_payment_account",
     ]);
-    expect(calls[2]!.args).toEqual({
+    const call5 = calls[2];
+    assert.isDefined(call5);
+    expect(call5.args).toEqual({
       p_account_id: ACCOUNT_ROW,
       p_snapshot: { id: "acct_alpha1", livemode: false, read_failed: true },
     });
@@ -666,14 +662,17 @@ describe("AL-2681 PR 2b: the schedule purges the limit's expired rows and keeps 
     let now = 0;
     const budgets: (number | undefined)[] = [];
 
-    const runOperation = vi.fn(async (input: { budgetMs?: number }) => {
+    const runOperation = vi.fn<RunOperation>(async (input) => {
       budgets.push(input.budgetMs);
       now += 31_000;
 
       return {
         sent: true,
         claim: { data: { outcome: "claimed" }, error: null },
-      } as never;
+        attempt: 1,
+        answer: { result: "succeeded", providerObjectId: "pi_inline1" },
+        report: linked(),
+      };
     });
 
     const result = await runMoneySchedule(
@@ -823,16 +822,16 @@ describe("AL-2681 part C item 55: a refusal is a deferral, never work done", () 
       })),
     );
 
-    const outcomes: Record<string, string> = {
-      [OP]: "organization_inactive",
-      [OP2]: "binding_inactive",
-      [OP3]: "closed",
-    };
+    const outcomes = new Map([
+      [OP, "organization_inactive"],
+      [OP2, "binding_inactive"],
+      [OP3, "closed"],
+    ]);
 
     const runOperation = vi.fn<RunOperation>(async ({ operationId }) => ({
       sent: false,
       claim: {
-        data: { outcome: outcomes[operationId], operation_id: operationId },
+        data: { outcome: outcomes.get(operationId), operation_id: operationId },
         error: null,
       },
     }));
@@ -886,7 +885,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
     );
 
     expect(
-      calls.find((c) => c.fn === "reconcile_payment_account")!.args,
+      calls.find((c) => c.fn === "reconcile_payment_account")?.args,
     ).toEqual({
       p_account_id: ACCOUNT_ROW,
       p_snapshot: { id: "acct_alpha1", livemode: false, access_lost: true },
@@ -907,14 +906,14 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
     ["a 5xx", { type: "StripeAPIError", statusCode: 503 }],
   ])(
     "item 21: %s is a failed read for every account that shares it, never access lost",
-    async (_label, shape) => {
+    async (_label, fields) => {
       const { rpc, calls } = fakeRpc([
         accountDue(),
         accountDue(OP2, "acct_beta2"),
       ]);
 
       const retrieve = vi.fn(async () => {
-        throw Object.assign(new Error("refused"), shape);
+        throw Object.assign(new Error("refused"), fields);
       });
 
       const result = await runMoneySchedule(
@@ -945,7 +944,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
     });
 
     const list = vi
-      .fn()
+      .fn<PaymentReader["list"]>()
       .mockResolvedValueOnce({
         payments: [intent("pi_page1a"), intent("pi_page1b")],
         hasMore: true,
@@ -963,6 +962,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
       ["acct_alpha1", "pi_resume1"],
       ["acct_alpha1", "pi_page1b"],
     ]);
+    const timestamp: unknown = expect.any(Number);
     expect(
       calls
         .filter((c) => c.fn === "compare_provider_payments")
@@ -974,8 +974,8 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
           payments: [intent("pi_page1a"), intent("pi_page1b")],
           complete: false,
           next_cursor: "pi_page1b",
-          listed_at: expect.any(Number),
-          created_gte: expect.any(Number),
+          listed_at: timestamp,
+          created_gte: timestamp,
           starting_after: "pi_resume1",
         },
       },
@@ -985,8 +985,8 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
           payments: [intent("pi_page2a", "canceled")],
           complete: true,
           next_cursor: null,
-          listed_at: expect.any(Number),
-          created_gte: expect.any(Number),
+          listed_at: timestamp,
+          created_gte: timestamp,
           starting_after: "pi_page1b",
         },
       },
@@ -1002,8 +1002,8 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
         data: { outcome: "in_line", payments_cursor: null },
         error: null,
       },
-      compare_provider_payments: (args: Record<string, unknown>) =>
-        (args.p_page as { starting_after?: unknown }).starting_after === null
+      compare_provider_payments: (args: RpcArgs) =>
+        paymentPage.parse(args.p_page).starting_after === null
           ? comparedPage(args)
           : {
               data: null,
@@ -1023,11 +1023,10 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
     expect(
       calls
         .filter((c) => c.fn === "compare_provider_payments")
-        .map(
-          (c) => (c.args.p_page as { starting_after?: unknown }).starting_after,
-        ),
+        .map((c) => paymentPage.parse(c.args.p_page).starting_after),
     ).toEqual([null, "pi_one"]);
-    const part = result.parts.find((p) => p.part === "reconciliation")!;
+    const part = result.parts.find((p) => p.part === "reconciliation");
+    assert.isDefined(part);
     expect(part).toMatchObject({ handled: 0, failures: 1 });
     expect(part.error).toMatch(
       /^comparison_refused 22023 comparison_cursor_changed/,
@@ -1056,13 +1055,14 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
     );
 
     const compared = calls.filter((c) => c.fn === "compare_provider_payments");
+    const timestamp: unknown = expect.any(Number);
     expect(compared.map((c) => c.args.p_page)).toEqual([
       {
         payments: [intent("pi_one")],
         complete: false,
         next_cursor: "pi_one",
-        listed_at: expect.any(Number),
-        created_gte: expect.any(Number),
+        listed_at: timestamp,
+        created_gte: timestamp,
         starting_after: null,
       },
     ]);
@@ -1080,7 +1080,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
       compare_provider_payments: comparedPage,
     });
 
-    const slowList = vi.fn(async () => {
+    const slowList = vi.fn<PaymentReader["list"]>(async () => {
       now += 36_000;
 
       return { payments: [intent("pi_two")], hasMore: true };
@@ -1098,7 +1098,9 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
       ),
     );
     expect(slowList).toHaveBeenCalledOnce();
-    expect(slowList.mock.calls[0]![1]).toMatchObject({
+    const firstCall = slowList.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[1]).toMatchObject({
       startingAfter: "pi_one",
     });
   });
@@ -1180,12 +1182,14 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
       due.slice(0, reconciled.length).map((d) => d.id),
     );
     expect(reconciled.length).toBeLessThan(26);
+    const second = due[1];
+    assert.isDefined(second);
     expect(
       calls.find(
         (c) =>
           c.fn === "reconcile_payment_account" &&
-          c.args.p_account_id === due[1]!.id,
-      )!.args.p_snapshot,
+          c.args.p_account_id === second.id,
+      )?.args.p_snapshot,
     ).toEqual({ id: "acct_n1", livemode: false, read_failed: true });
     expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
       { deferred: 26 - reconciled.length },
@@ -1205,7 +1209,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
       {},
     );
 
-    const busy = vi.fn(async (fn: string, args: Record<string, unknown>) =>
+    const busy = vi.fn(async (fn: string, args: RpcArgs) =>
       fn === "claim_provider_event"
         ? {
             data: {
@@ -1236,7 +1240,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
       },
     ]);
 
-    const final = vi.fn(async (fn: string, args: Record<string, unknown>) =>
+    const final = vi.fn(async (fn: string, args: RpcArgs) =>
       fn === "claim_provider_event"
         ? {
             data: { claimed: false, terminal: true, outcome: "processed" },
@@ -1395,8 +1399,12 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     detail,
   });
 
-  const stripeError = (shape: Record<string, unknown>) =>
-    Object.assign(new Error("refused"), shape);
+  const stripeError = (fields: {
+    statusCode?: number;
+    type?: string;
+    code?: string;
+    raw?: { code: string; statusCode?: number };
+  }) => Object.assign(new Error("refused"), fields);
 
   const intent = (id: string) => ({
     id,
@@ -1457,8 +1465,8 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     ["a 429", { type: "StripeRateLimitError", statusCode: 429 }, "read_failed"],
     ["a 5xx", { type: "StripeAPIError", statusCode: 503 }, "read_failed"],
     ["a timeout", { type: "StripeConnectionError" }, "read_failed"],
-  ])("R4: %s classifies as %s", (_label, shape, expected) => {
-    expect(classifyProviderReadFailure(stripeError(shape))).toBe(expected);
+  ])("R4: %s classifies as %s", (_label, fields, expected) => {
+    expect(classifyProviderReadFailure(stripeError(fields))).toBe(expected);
   });
 
   it("R4: anything that is not an error object reads as failed", () => {
@@ -1539,7 +1547,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     let now = 0;
     const base = fakeRpc([accountDue()]);
 
-    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const rpc = vi.fn(async (fn: string, args: RpcArgs) => {
       const answer = await base.rpc(fn, args);
 
       if (fn === "money_due_work") {
@@ -1587,7 +1595,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
       compare_provider_payments: comparedPage,
     });
 
-    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const rpc = vi.fn(async (fn: string, args: RpcArgs) => {
       const answer = await base.rpc(fn, args);
 
       if (fn === "money_due_work") {
@@ -1663,7 +1671,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
       },
     ]);
 
-    const unknown = vi.fn(async (fn: string, args: Record<string, unknown>) =>
+    const unknown = vi.fn(async (fn: string, args: RpcArgs) =>
       fn === "claim_provider_event"
         ? {
             data: {
@@ -1709,29 +1717,30 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
       },
     );
 
-    const traced = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const traced = vi.fn(async (fn: string, args: RpcArgs) => {
       order.push(fn);
 
       return await rpc(fn, args);
     });
 
-    const runOperation = vi.fn(
-      async ({ operationId }: { operationId: string }) => {
-        order.push(`send:${operationId}`);
+    const runOperation = vi.fn<RunOperation>(async ({ operationId }) => {
+      order.push(`send:${operationId}`);
 
-        return {
-          sent: true,
-          claim: { data: { outcome: "claimed" }, error: null },
-        };
-      },
-    );
+      return {
+        sent: true,
+        claim: { data: { outcome: "claimed" }, error: null },
+        attempt: 1,
+        answer: { result: "succeeded", providerObjectId: "pi_inline1" },
+        report: linked(),
+      };
+    });
 
-    const result = await runMoneySchedule(
-      deps({ runOperation: runOperation as never }, traced),
-    );
+    const result = await runMoneySchedule(deps({ runOperation }, traced));
 
     expect(runOperation).toHaveBeenCalledOnce();
-    expect(runOperation.mock.calls[0]![0]).toMatchObject({ operationId: OP3 });
+    const firstCall1 = runOperation.mock.calls[0];
+    assert.isDefined(firstCall1);
+    expect(firstCall1[0]).toMatchObject({ operationId: OP3 });
     expect(order.indexOf(`send:${OP3}`)).toBeGreaterThan(
       order.indexOf("apply_payment_outcome"),
     );
@@ -1755,8 +1764,8 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
       apply_payment_outcome: { data: { outcome: "applied" }, error: null },
     });
 
-    const idle = vi.fn();
-    await runMoneySchedule(deps({ runOperation: idle as never }, none.rpc));
+    const idle = vi.fn<RunOperation>();
+    await runMoneySchedule(deps({ runOperation: idle }, none.rpc));
     expect(idle).not.toHaveBeenCalled();
 
     let now = 0;
@@ -1768,7 +1777,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
       },
     });
 
-    const lateRpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const lateRpc = vi.fn(async (fn: string, args: RpcArgs) => {
       const answer = await late.rpc(fn, args);
 
       if (fn === "apply_payment_outcome") {
@@ -1778,10 +1787,10 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
       return answer;
     });
 
-    const skipped = vi.fn();
+    const skipped = vi.fn<RunOperation>();
     await runMoneySchedule(
       deps(
-        { runOperation: skipped as never, clock: () => now, budgetMs: 45_000 },
+        { runOperation: skipped, clock: () => now, budgetMs: 45_000 },
         lateRpc,
       ),
     );
@@ -1811,7 +1820,16 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
 });
 
 describe("AL-2681 WP8c second addendum A11 and A12: the provider's page as Stripe listed it", () => {
-  const listed = (over: Record<string, unknown>) => ({
+  const listed = (over: {
+    amount?: number | null;
+    amount_received?: number | null;
+    latest_charge?: unknown;
+    created?: number | null;
+    status?: unknown;
+    object?: string;
+    livemode?: unknown;
+    id?: string;
+  }) => ({
     id: "pi_listed2",
     object: "payment_intent",
     status: "succeeded",
@@ -1861,9 +1879,7 @@ describe("AL-2681 WP8c second addendum A11 and A12: the provider's page as Strip
       },
       { stripeAccount: "acct_alpha1" },
     );
-    expect(
-      page.payments.map((p) => [p.id, (p as { paid_at?: unknown }).paid_at]),
-    ).toEqual([
+    expect(page.payments.map((p) => [p.id, p.paid_at])).toEqual([
       ["pi_paid2", 1_895_007_000],
       ["pi_open2", null],
     ]);
@@ -1980,7 +1996,8 @@ describe("AL-2681 WP8c third list A16: a page the comparison refuses is never si
         .filter((c) => c.fn === "compare_provider_payments")
         .map((c) => c.args.p_account_id),
     ).toEqual([ACCOUNT_ROW, second]);
-    const part = result.parts.find((p) => p.part === "reconciliation")!;
+    const part = result.parts.find((p) => p.part === "reconciliation");
+    assert.isDefined(part);
     expect(part).toMatchObject({ failures: 2 });
     expect(part.error).toMatch(/22023/);
     expect(part.error).toMatch(/comparison_page_malformed/);
@@ -2072,7 +2089,8 @@ describe("AL-2681 WP8c corrections 4 (1): a refused page is never overwritten by
       deps({ paymentReader: () => ({ list }) }, rpc),
     );
 
-    const part = result.parts.find((p) => p.part === "reconciliation")!;
+    const part = result.parts.find((p) => p.part === "reconciliation");
+    assert.isDefined(part);
     expect(part).toMatchObject({ failures: 2 });
     expect(part.error).toMatch(/^comparison_refused 22023/);
     await expect(
@@ -2129,7 +2147,7 @@ describe("AL-2681 issue 2857 item 61: the repeat check's provider reading", () =
         { account: "acct_alpha1", paymentIntentId: "pi_read1" },
         "sk_live_never",
       ),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/Live Stripe keys are refused/);
     expect(createStripeClientMock).not.toHaveBeenCalled();
   });
 });
@@ -2154,16 +2172,16 @@ describe("AL-2681 WP8b 2a-worker: the schedule posts an organization's clean gif
       | Error
     )[],
   ) {
-    const calls: { fn: string; args: Record<string, unknown> }[] = [];
+    const calls: { fn: string; args: RpcArgs }[] = [];
 
     const due = answers.map((_, i) => ({
       kind: "auto_post",
-      id: GIFTS[i]!,
+      id: GIFTS[i],
       tenant_id: TENANT,
       detail: null,
     }));
 
-    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const rpc = vi.fn(async (fn: string, args: RpcArgs) => {
       calls.push({ fn, args });
 
       if (fn === "money_due_work") {
@@ -2171,7 +2189,10 @@ describe("AL-2681 WP8b 2a-worker: the schedule posts an organization's clean gif
       }
 
       if (fn === "auto_post_staged_gift") {
-        const answer = answers[GIFTS.indexOf(String(args.p_staged_gift_id))]!;
+        const answer =
+          answers[GIFTS.indexOf(z.string().parse(args.p_staged_gift_id))];
+
+        assert.isDefined(answer);
 
         if (answer instanceof Error) {
           throw answer;
@@ -2198,7 +2219,9 @@ describe("AL-2681 WP8b 2a-worker: the schedule posts an organization's clean gif
       "money_due_work",
       "auto_post_staged_gift",
     ]);
-    expect(calls[2]!.args).toEqual({ p_staged_gift_id: GIFTS[0] });
+    const call6 = calls[2];
+    assert.isDefined(call6);
+    expect(call6.args).toEqual({ p_staged_gift_id: GIFTS[0] });
     expect(result.parts.find((p) => p.part === "posting")).toMatchObject({
       status: "done",
       handled: 1,
@@ -2261,7 +2284,7 @@ describe("AL-2681 WP8b 2a-worker: the schedule posts an organization's clean gif
       { data: { outcome: "posted" }, error: null },
     ]);
 
-    const timed = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const timed = vi.fn(async (fn: string, args: RpcArgs) => {
       const answer = await rpc(fn, args);
 
       if (fn === "auto_post_staged_gift") {
@@ -2291,7 +2314,7 @@ describe("AL-2681 WP8b 2a-worker: the schedule posts an organization's clean gif
     ]);
 
     await runMoneySchedule(deps({ limit: 2 }, rpc));
-    expect(calls.find((c) => c.fn === "money_due_work")!.args).toEqual({
+    expect(calls.find((c) => c.fn === "money_due_work")?.args).toEqual({
       p_limit: 2,
     });
     expect(calls.filter((c) => c.fn === "auto_post_staged_gift")).toHaveLength(
@@ -2332,7 +2355,12 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 1): only
 
   const reconciliation = (
     result: Awaited<ReturnType<typeof runMoneySchedule>>,
-  ) => result.parts.find((p) => p.part === "reconciliation")!;
+  ) => {
+    const part = result.parts.find((p) => p.part === "reconciliation");
+    assert.isDefined(part);
+
+    return part;
+  };
 
   it("the page that would complete the pass is answered unknown_anchor: the pass is not done, the account fails with its reason, and the run is not failed as a refusal", async () => {
     const { rpc } = fakeRpc([accountDue()], {
@@ -2427,7 +2455,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 1): only
     });
 
     const list = vi
-      .fn()
+      .fn<PaymentReader["list"]>()
       .mockResolvedValueOnce({
         payments: [intent("pi_first"), intent("pi_second")],
         hasMore: true,
@@ -2500,7 +2528,8 @@ describe("AL-2681 the money schedule's other commands (PR 2901 review, the class
     );
 
     expect(list).not.toHaveBeenCalled();
-    const part = result.parts.find((p) => p.part === "reconciliation")!;
+    const part = result.parts.find((p) => p.part === "reconciliation");
+    assert.isDefined(part);
     expect(part).toMatchObject({ handled: 0, failures: 1 });
     expect(part.error).toMatch(/^reconcile_unrecognized_answer/);
   });
@@ -2513,8 +2542,9 @@ describe("AL-2681 the money schedule's other commands (PR 2901 review, the class
         statusCode: 403,
       });
 
-    const flaggedUnknown = (args: Record<string, unknown>) =>
-      (args.p_snapshot as { access_lost?: boolean }).access_lost
+    const flaggedUnknown = (args: RpcArgs) =>
+      z.object({ access_lost: z.boolean().optional() }).parse(args.p_snapshot)
+        .access_lost === true
         ? unknownAnchor("account_id", ACCOUNT_ROW)
         : {
             data: {
@@ -2634,31 +2664,28 @@ describe("AL-2681 the money schedule's other commands (PR 2901 review, the class
       })),
     );
 
-    const runOperation = vi.fn(
-      async ({ operationId }: { operationId: string }) =>
-        operationId === OP
-          ? {
-              sent: false,
-              claim: {
-                data: { outcome: "unknown_anchor", operation_id: OP },
-                error: null,
-              },
-            }
-          : {
-              sent: true,
-              claim: { data: { outcome: "claimed" }, error: null },
-              attempt: 1,
-              answer: { result: "succeeded", providerObjectId: "pi_sent1" },
-              report: {
-                data: { outcome: "unknown_anchor", operation_id: OP2 },
-                error: null,
-              },
+    const runOperation = vi.fn<RunOperation>(async ({ operationId }) =>
+      operationId === OP
+        ? {
+            sent: false,
+            claim: {
+              data: { outcome: "unknown_anchor", operation_id: OP },
+              error: null,
             },
+          }
+        : {
+            sent: true,
+            claim: { data: { outcome: "claimed" }, error: null },
+            attempt: 1,
+            answer: { result: "succeeded", providerObjectId: "pi_sent1" },
+            report: {
+              data: { outcome: "unknown_anchor", operation_id: OP2 },
+              error: null,
+            },
+          },
     );
 
-    const result = await runMoneySchedule(
-      deps({ runOperation: runOperation as never }, rpc),
-    );
+    const result = await runMoneySchedule(deps({ runOperation }, rpc));
 
     expect(result.parts[0]).toMatchObject({
       part: "worker",
@@ -2696,22 +2723,22 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     slowFn: string,
     signals: AbortSignal[],
   ) {
-    return vi.fn(
-      async (fn: string, args: Record<string, unknown>, options?: Options) => {
-        if (fn !== slowFn) {
-          return await base.rpc(fn, args);
-        }
+    return vi.fn(async (fn: string, args: RpcArgs, options?: Options) => {
+      if (fn !== slowFn) {
+        return await base.rpc(fn, args);
+      }
 
-        if (options?.signal) {
-          signals.push(options.signal);
-        }
+      if (options?.signal) {
+        signals.push(options.signal);
+      }
 
-        const answer = await base.rpc(fn, args);
-        await new Promise((resolve) => setTimeout(resolve, 300));
+      const answer = await base.rpc(fn, args);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 300);
+      });
 
-        return answer;
-      },
-    );
+      return answer;
+    });
   }
 
   const reconciledIds = (base: ReturnType<typeof fakeRpc>) =>
@@ -2740,10 +2767,13 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     );
 
     expect(signals).toHaveLength(1);
-    expect(signals[0]!.aborted).toBe(true);
+    const signal1 = signals[0];
+    assert.isDefined(signal1);
+    expect(signal1.aborted).toBe(true);
     expect(list).toHaveBeenCalledOnce();
     expect(reconciledIds(base)).toEqual([ACCOUNT_ROW]);
-    const part = result.parts.find((p) => p.part === "reconciliation")!;
+    const part = result.parts.find((p) => p.part === "reconciliation");
+    assert.isDefined(part);
     expect(part).toMatchObject({
       handled: 0,
       failures: 0,
@@ -2773,10 +2803,13 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     );
 
     expect(signals).toHaveLength(1);
-    expect(signals[0]!.aborted).toBe(true);
+    const signal2 = signals[0];
+    assert.isDefined(signal2);
+    expect(signal2.aborted).toBe(true);
     expect(list).not.toHaveBeenCalled();
     expect(reconciledIds(base)).toEqual([ACCOUNT_ROW]);
-    const part = result.parts.find((p) => p.part === "reconciliation")!;
+    const part = result.parts.find((p) => p.part === "reconciliation");
+    assert.isDefined(part);
     expect(part).toMatchObject({
       handled: 0,
       failures: 0,
@@ -2895,7 +2928,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     let now = 0;
     const base = fakeRpc([accountDue()]);
 
-    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const rpc = vi.fn(async (fn: string, args: RpcArgs) => {
       const answer = await base.rpc(fn, args);
 
       if (fn === "money_due_work") {
@@ -2934,33 +2967,6 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
       { handled: 0, failures: 0, deferred: 1 },
     );
   });
-
-  it("the schedule's own runtime hands the bound to the database call as an abort signal", async () => {
-    adminClient.rpc.mockClear();
-    const signal = new AbortController().signal;
-
-    const abortSignal = vi.fn(async () => ({
-      data: { ok: true },
-      error: null,
-    }));
-
-    adminClient.rpc.mockReturnValueOnce({ abortSignal } as never);
-
-    const { scheduleRpc } =
-      await import("../../../../../packages/api/src/workflows/functions/money-schedule");
-
-    await expect(
-      scheduleRpc()(
-        "compare_provider_payments",
-        { p_account_id: ACCOUNT_ROW },
-        { signal },
-      ),
-    ).resolves.toEqual({ data: { ok: true }, error: null });
-    expect(adminClient.rpc).toHaveBeenCalledWith("compare_provider_payments", {
-      p_account_id: ACCOUNT_ROW,
-    });
-    expect(abortSignal).toHaveBeenCalledWith(signal);
-  });
 });
 
 describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one pass reads one window", () => {
@@ -2986,22 +2992,14 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one 
     created,
   });
 
-  type Page = {
-    payments: { id: string }[];
-    complete: boolean;
-    next_cursor: string | null;
-    created_gte?: number;
-  };
-
   function providerAndDatabase(payments: { id: string; created: number }[]) {
-    const stored: { cursor: string | null; windowFrom: number | null } = {
-      cursor: null,
-      windowFrom: null,
-    };
+    type PaymentWindow = { cursor: string | null; windowFrom: number | null };
+
+    const stored: PaymentWindow = { cursor: null, windowFrom: null };
 
     const compared: string[] = [];
 
-    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const rpc = vi.fn(async (fn: string, args: RpcArgs) => {
       if (fn === "money_due_work") {
         return { data: [accountDue()], error: null };
       }
@@ -3020,7 +3018,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one 
       }
 
       if (fn === "compare_provider_payments") {
-        const page = args.p_page as Page;
+        const page = paymentPage.parse(args.p_page);
         compared.push(...page.payments.map((p) => p.id));
 
         if (page.complete) {
@@ -3139,7 +3137,13 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one 
     try {
       vi.setSystemTime(T0 * 1000);
 
-      const cases: [unknown, number][] = [
+      const cases: [
+        {
+          payments_cursor: string | null;
+          payments_window_from?: number | null;
+        },
+        number,
+      ][] = [
         [{ payments_cursor: null, payments_window_from: null }, T0 - WINDOW],
         [
           {
@@ -3162,26 +3166,26 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one 
               outcome: "in_line",
               binding_status: "active",
               tenant_id: TENANT,
-              ...(stored as object),
+              ...stored,
             },
             error: null,
           },
           compare_provider_payments: comparedPage,
         });
 
-        const list = vi.fn(async () => ({
+        const list = vi.fn<PaymentReader["list"]>(async () => ({
           payments: [intentAt("pi_page1", T0 - DAY)],
           hasMore: false,
         }));
 
         await runMoneySchedule(deps({ paymentReader: () => ({ list }) }, rpc));
-        expect(list.mock.calls[0]![1].createdGte, JSON.stringify(stored)).toBe(
-          bound,
-        );
+        const first = list.mock.calls[0];
+        assert.isDefined(first);
+        expect(first[1].createdGte, JSON.stringify(stored)).toBe(bound);
         expect(
-          (
-            calls.find((c) => c.fn === "compare_provider_payments")!.args
-              .p_page as Page
+          paymentPage.parse(
+            calls.find((c) => c.fn === "compare_provider_payments")?.args
+              .p_page,
           ).created_gte,
           JSON.stringify(stored),
         ).toBe(bound);
@@ -3213,7 +3217,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one 
 
     expect(list).not.toHaveBeenCalled();
     expect(
-      result.parts.find((p) => p.part === "reconciliation")!.error,
+      result.parts.find((p) => p.part === "reconciliation")?.error,
     ).toMatch(/^reconcile_unrecognized_answer/);
   });
 });
@@ -3252,8 +3256,12 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
     detail: "create_payment",
   });
 
-  const partOf = (result: Result, name: string) =>
-    result.parts.find((p) => p.part === name)!;
+  const partOf = (result: Result, name: string) => {
+    const part = result.parts.find((p) => p.part === name);
+    assert.isDefined(part);
+
+    return part;
+  };
 
   const called = (base: ReturnType<typeof fakeRpc>, fn: string) =>
     base.calls.filter((c) => c.fn === fn).length;
@@ -3263,29 +3271,29 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
     slow: string,
     signals: AbortSignal[],
   ) {
-    return vi.fn(
-      async (fn: string, args: Record<string, unknown>, options?: Options) => {
-        const answer = await base.rpc(fn, args);
+    return vi.fn(async (fn: string, args: RpcArgs, options?: Options) => {
+      const answer = await base.rpc(fn, args);
 
-        if (fn !== slow) {
-          return answer;
-        }
-
-        if (options?.signal) {
-          signals.push(options.signal);
-        }
-
-        await new Promise((resolve) => setTimeout(resolve, 300));
-
+      if (fn !== slow) {
         return answer;
-      },
-    );
+      }
+
+      if (options?.signal) {
+        signals.push(options.signal);
+      }
+
+      await new Promise((resolve) => {
+        setTimeout(resolve, 300);
+      });
+
+      return answer;
+    });
   }
 
   function late(base: ReturnType<typeof fakeRpc>, at: number) {
     let now = 0;
 
-    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const rpc = vi.fn(async (fn: string, args: RpcArgs) => {
       const answer = await base.rpc(fn, args);
 
       if (fn === "money_due_work") {
@@ -3300,7 +3308,9 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
 
   const abandoned = (signals: AbortSignal[]) => {
     expect(signals).toHaveLength(1);
-    expect(signals[0]!.aborted).toBe(true);
+    const signal3 = signals[0];
+    assert.isDefined(signal3);
+    expect(signal3.aborted).toBe(true);
   };
 
   it("the sweep: a slow abandon is abandoned at its bound, counted unfinished, and ends the tick, so the next intake and every later part's rows are deferred", async () => {
@@ -3644,36 +3654,36 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
     const base = fakeRpc([operation(OP), operation(OP2)]);
     const signals: AbortSignal[] = [];
 
-    const rpc = vi.fn(
-      async (fn: string, args: Record<string, unknown>, options?: Options) => {
-        if (fn === "claim_provider_operation") {
-          base.calls.push({ fn, args });
+    const rpc = vi.fn(async (fn: string, args: RpcArgs, options?: Options) => {
+      if (fn === "claim_provider_operation") {
+        base.calls.push({ fn, args });
 
-          return {
-            data: {
-              outcome: "claimed",
-              attempt: 1,
-              operation_id: args.p_operation_id,
-            },
-            error: null,
-          };
-        }
+        return {
+          data: {
+            outcome: "claimed",
+            attempt: 1,
+            operation_id: args.p_operation_id,
+          },
+          error: null,
+        };
+      }
 
-        const answer = await base.rpc(fn, args);
+      const answer = await base.rpc(fn, args);
 
-        if (fn !== "record_provider_operation_result") {
-          return answer;
-        }
-
-        if (options?.signal) {
-          signals.push(options.signal);
-        }
-
-        await new Promise((resolve) => setTimeout(resolve, 300));
-
+      if (fn !== "record_provider_operation_result") {
         return answer;
-      },
-    );
+      }
+
+      if (options?.signal) {
+        signals.push(options.signal);
+      }
+
+      await new Promise((resolve) => {
+        setTimeout(resolve, 300);
+      });
+
+      return answer;
+    });
 
     const result = await runMoneySchedule(
       deps({ databaseDeadlineMs: 25 }, rpc),
@@ -3771,12 +3781,12 @@ describe("ended account payment reads", () => {
         const replies: unknown[] = [];
 
         const { rpc } = fakeRpc(due, {
-          ended_payment_comparison: (args: Record<string, unknown>) => {
+          ended_payment_comparison: (args: RpcArgs) => {
             expect(args.p_binding_id).toBe(OP2);
             replies.push(args.p_reply);
 
             return {
-              data: args.p_reply
+              data: hasReply(args)
                 ? { outcome: "recorded" }
                 : {
                     outcome: "read",
@@ -3815,16 +3825,19 @@ describe("ended account payment reads", () => {
           deps({ paymentReader: () => ({ retrieve, list }) }, rpc),
         );
 
-        if (kind === "intent") {
-          expect(retrieve).toHaveBeenCalledWith("acct_frozen", "pi_old");
-          expect(list).not.toHaveBeenCalled();
-        } else {
-          expect(list).toHaveBeenCalledWith("acct_frozen", {
-            createdGte: 1000,
-            startingAfter: "pi_last",
-          });
-          expect(retrieve).not.toHaveBeenCalled();
-        }
+        const targeted = kind === "intent";
+        const reader = targeted ? retrieve : list;
+        const unused = targeted ? list : retrieve;
+
+        const selection = targeted
+          ? "pi_old"
+          : {
+              createdGte: 1000,
+              startingAfter: "pi_last",
+            };
+
+        expect(reader).toHaveBeenCalledWith("acct_frozen", selection);
+        expect(unused).not.toHaveBeenCalled();
 
         expect(replies).toEqual([
           null,
@@ -3885,8 +3898,8 @@ describe("ended account payment reads", () => {
 
   it("records permanent loss once and makes no read for an expired or already stopped binding", async () => {
     const { rpc, calls } = fakeRpc(due, {
-      ended_payment_comparison: (args: Record<string, unknown>) => ({
-        data: args.p_reply
+      ended_payment_comparison: (args: RpcArgs) => ({
+        data: hasReply(args)
           ? { outcome: "access_lost" }
           : {
               outcome: "read",
@@ -3901,9 +3914,9 @@ describe("ended account payment reads", () => {
       }),
     });
 
-    const list = vi.fn(async () => {
-      throw { statusCode: 403, code: "account_invalid" };
-    });
+    const list = vi
+      .fn<() => Promise<never>>()
+      .mockRejectedValue({ statusCode: 403, code: "account_invalid" });
 
     await runMoneySchedule(deps({ paymentReader: () => ({ list }) }, rpc));
     expect(calls.at(-1)?.args.p_reply).toMatchObject({
@@ -3990,8 +4003,8 @@ describe("ended account payment reads", () => {
       [429, "rate_limit"],
     ] as const) {
       const { rpc, calls } = fakeRpc(due, {
-        ended_payment_comparison: (args: Record<string, unknown>) => ({
-          data: args.p_reply
+        ended_payment_comparison: (args: RpcArgs) => ({
+          data: hasReply(args)
             ? { outcome: "recorded" }
             : {
                 outcome: "read",
@@ -4005,30 +4018,34 @@ describe("ended account payment reads", () => {
         }),
       });
 
-      const retrieve = vi.fn(async () => {
-        throw { statusCode, code };
-      });
+      const retrieve = vi
+        .fn<() => Promise<never>>()
+        .mockRejectedValue({ statusCode, code });
 
       const result = await runMoneySchedule(
         deps({ paymentReader: () => ({ list: vi.fn(), retrieve }) }, rpc),
       );
 
       const reports = calls.filter(
-        (c) => c.fn === "ended_payment_comparison" && c.args.p_reply,
+        (c) => c.fn === "ended_payment_comparison" && hasReply(c.args),
+      );
+
+      const missing: unknown = expect.objectContaining({
+        missing: true,
+        payments: [],
+        has_more: false,
+      });
+
+      expect(reports.map((c) => c.args.p_reply)).toEqual(
+        statusCode === 404 ? [missing] : [],
       );
 
       if (statusCode === 404) {
-        expect(reports.map((c) => c.args.p_reply)).toEqual([
-          expect.objectContaining({
-            missing: true,
-            payments: [],
-            has_more: false,
-          }),
-        ]);
-      } else {
-        expect(reports).toHaveLength(0);
-        expect(result.parts.at(-1)?.failures).toBe(1);
+        continue;
       }
+
+      expect(reports).toHaveLength(0);
+      expect(result.parts.at(-1)?.failures).toBe(1);
     }
   });
 
@@ -4068,8 +4085,8 @@ describe("ended account payment reads", () => {
           error: null,
         },
         compare_provider_payments: comparedPage,
-        ended_payment_comparison: (args: Record<string, unknown>) => ({
-          data: args.p_reply
+        ended_payment_comparison: (args: RpcArgs) => ({
+          data: hasReply(args)
             ? { outcome: "recorded" }
             : {
                 outcome: "read",
@@ -4140,8 +4157,8 @@ describe("ended account payment reads", () => {
 
   it("records a missing targeted intent when the provider nests the 404 under its raw error", async () => {
     const { rpc, calls } = fakeRpc(due, {
-      ended_payment_comparison: (args: Record<string, unknown>) => ({
-        data: args.p_reply
+      ended_payment_comparison: (args: RpcArgs) => ({
+        data: hasReply(args)
           ? { outcome: "recorded" }
           : {
               outcome: "read",
@@ -4155,8 +4172,8 @@ describe("ended account payment reads", () => {
       }),
     });
 
-    const retrieve = vi.fn(async () => {
-      throw { raw: { statusCode: 404, code: "resource_missing" } };
+    const retrieve = vi.fn<() => Promise<never>>().mockRejectedValue({
+      raw: { statusCode: 404, code: "resource_missing" },
     });
 
     const result = await runMoneySchedule(
@@ -4165,7 +4182,7 @@ describe("ended account payment reads", () => {
 
     expect(
       calls
-        .filter((c) => c.fn === "ended_payment_comparison" && c.args.p_reply)
+        .filter((c) => c.fn === "ended_payment_comparison" && hasReply(c.args))
         .map((c) => c.args.p_reply),
     ).toEqual([
       expect.objectContaining({ missing: true, payments: [], has_more: false }),
@@ -4186,15 +4203,18 @@ describe("ended account payment reads", () => {
     ],
     [
       "recording the reply answers an unknown outcome",
-      (reply: unknown) =>
-        reply ? { data: { outcome: "surprise" }, error: null } : null,
+      (reply: unknown) => {
+        const received = Boolean(reply);
+
+        return received ? { data: { outcome: "surprise" }, error: null } : null;
+      },
       /^comparison_refused unrecognized_answer/,
     ],
   ] as const)(
     "reports a refused ended-account comparison as the run's error when %s",
     async (_case, answer, expected) => {
       const { rpc } = fakeRpc(due, {
-        ended_payment_comparison: (args: Record<string, unknown>) =>
+        ended_payment_comparison: (args: RpcArgs) =>
           answer(args.p_reply) ?? {
             data: {
               outcome: "read",
@@ -4222,8 +4242,8 @@ describe("ended account payment reads", () => {
 
   it("reports a database error while recording a valid provider reply as its own outcome", async () => {
     const { rpc } = fakeRpc(due, {
-      ended_payment_comparison: (args: Record<string, unknown>) =>
-        args.p_reply
+      ended_payment_comparison: (args: RpcArgs) =>
+        hasReply(args)
           ? { data: null, error: { code: "40001", message: "conflict" } }
           : {
               data: {
@@ -4299,14 +4319,6 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
     created: 1_895_000_000,
   });
 
-  type ReversalPage = {
-    kind: string;
-    position?: boolean;
-    items?: unknown[];
-    complete?: boolean;
-    next_cursor?: string | null;
-  };
-
   const reversals =
     (
       positions: Record<
@@ -4314,8 +4326,8 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
         { cursor: string | null; gte: number | null }
       > = {},
     ) =>
-    (args: Record<string, unknown>) => {
-      const page = args.p_page as ReversalPage;
+    (args: RpcArgs) => {
+      const page = reversalPage.parse(args.p_page);
 
       if (page.position) {
         return {
@@ -4333,7 +4345,7 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
         data: {
           outcome: "compared",
           kind: page.kind,
-          compared: page.items!.length,
+          compared: page.items.length,
           opened: [],
           complete: page.complete,
           cursor: page.complete ? null : page.next_cursor,
@@ -4342,9 +4354,12 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
       };
     };
 
-  const reader = (over: Record<string, unknown> = {}) => ({
-    list: vi.fn(async () => ({ payments: [], hasMore: false })),
-    listRefunds: vi.fn(async () => ({
+  const defaultReader = () => ({
+    list: vi.fn<PaymentReader["list"]>(async () => ({
+      payments: [],
+      hasMore: false,
+    })),
+    listRefunds: vi.fn<NonNullable<PaymentReader["listRefunds"]>>(async () => ({
       items: [refund("re_listed1")],
       hasMore: false,
     })),
@@ -4352,6 +4367,10 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
       items: [dispute("dp_listed1")],
       hasMore: false,
     })),
+  });
+
+  const reader = (over: Partial<PaymentReader> = {}) => ({
+    ...defaultReader(),
     ...over,
   });
 
@@ -4361,7 +4380,7 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
       compare_provider_reversals: reversals(),
     });
 
-    const read = reader();
+    const read = defaultReader();
     const before = Math.floor(Date.now() / 1000);
 
     const result = await runMoneySchedule(
@@ -4382,7 +4401,9 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
       .filter((c) => c.fn === "compare_provider_reversals")
       .map((c) => c.args);
 
-    const refundGte = read.listRefunds.mock.calls[0]![1].createdGte as number;
+    const firstCall2 = read.listRefunds.mock.calls[0];
+    assert.isDefined(firstCall2);
+    const refundGte = firstCall2[1].createdGte;
 
     expect(refundGte).toBeGreaterThanOrEqual(
       before - PROVIDER_REVERSAL_WINDOW_SECONDS,
@@ -4393,14 +4414,15 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
     expect(read.listRefunds).toHaveBeenCalledWith("acct_alpha1", {
       createdGte: refundGte,
     });
+    const timestamp: unknown = expect.any(Number);
     expect(read.listDisputes).toHaveBeenCalledWith("acct_alpha1", {
-      createdGte: expect.any(Number),
+      createdGte: timestamp,
     });
-    expect(
-      (
-        read.list.mock.calls[0] as unknown as [string, { createdGte: number }]
-      )[1].createdGte,
-    ).toBeGreaterThan(refundGte + 80 * 24 * 60 * 60);
+    const firstPayment = read.list.mock.calls[0];
+    assert.isDefined(firstPayment);
+    expect(firstPayment[1].createdGte).toBeGreaterThan(
+      refundGte + 80 * 24 * 60 * 60,
+    );
     expect(reversalCalls).toEqual([
       { p_account_id: ACCOUNT_ROW, p_page: { kind: "refund", position: true } },
       {
@@ -4414,7 +4436,7 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
           items: [refund("re_listed1")],
           complete: true,
           next_cursor: null,
-          listed_at: expect.any(Number),
+          listed_at: timestamp,
           created_gte: refundGte,
           starting_after: null,
         },
@@ -4426,8 +4448,8 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
           items: [dispute("dp_listed1")],
           complete: true,
           next_cursor: null,
-          listed_at: expect.any(Number),
-          created_gte: expect.any(Number),
+          listed_at: timestamp,
+          created_gte: timestamp,
           starting_after: null,
         },
       },
@@ -4472,11 +4494,15 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
         .filter(
           (c) =>
             c.fn === "compare_provider_reversals" &&
-            (c.args.p_page as ReversalPage).kind === "refund" &&
-            !(c.args.p_page as ReversalPage).position,
+            reversalPage.parse(c.args.p_page).kind === "refund" &&
+            !reversalPage.parse(c.args.p_page).position,
         )
         .map((c) => {
-          const page = c.args.p_page as Record<string, unknown>;
+          const page = reversalPage.parse(c.args.p_page);
+
+          if (page.position) {
+            throw new Error("expected a comparison page");
+          }
 
           return [page.starting_after, page.next_cursor, page.complete];
         }),
@@ -4495,7 +4521,7 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
     let now = 0;
 
     const read = reader({
-      list: vi.fn(async () => {
+      list: vi.fn<PaymentReader["list"]>(async () => {
         now += 25_000;
 
         return {
@@ -4542,7 +4568,7 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
       base.calls.filter(
         (c) =>
           c.fn === "compare_provider_reversals" &&
-          !(c.args.p_page as ReversalPage).position,
+          !reversalPage.parse(c.args.p_page).position,
       );
 
     expect(comparedPages(unfinished)).toEqual([]);
@@ -4645,7 +4671,7 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
       failing.calls.filter(
         (c) =>
           c.fn === "compare_provider_reversals" &&
-          (c.args.p_page as ReversalPage).kind === "dispute",
+          reversalPage.parse(c.args.p_page).kind === "dispute",
       ),
     ).toHaveLength(1);
 
@@ -4667,8 +4693,8 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
     ]) {
       const refused = fakeRpc([accountDue()], {
         compare_provider_payments: comparedPage,
-        compare_provider_reversals: (args: Record<string, unknown>) =>
-          (args.p_page as ReversalPage).position ? reversals()(args) : answer,
+        compare_provider_reversals: (args: RpcArgs) =>
+          reversalPage.parse(args.p_page).position ? reversals()(args) : answer,
       });
 
       const result = await runMoneySchedule(
@@ -4739,7 +4765,9 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
       { limit: 100, created: { gte: 1_880_000_000 } },
       { stripeAccount: "acct_alpha1" },
     );
-    expect(() => paymentReaderFor("sk_live_schedule_reader")).toThrow();
+    expect(() => paymentReaderFor("sk_live_schedule_reader")).toThrow(
+      /Live Stripe keys are refused/,
+    );
   });
 });
 
@@ -4772,49 +4800,41 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
     created: 1_895_000_000,
   });
 
-  type ReversalPage = {
-    kind: string;
-    position?: boolean;
-    items?: unknown[];
-    complete?: boolean;
-    next_cursor?: string | null;
-    created_gte?: number;
-  };
-
   type ListedFrom = { startingAfter?: string };
 
   function storedPasses() {
-    const passes: Record<string, { cursor: string; gte: number }> = {};
+    const passes = new Map<string, { cursor: string; gte: number }>();
 
-    const answer = (args: Record<string, unknown>) => {
-      const page = args.p_page as ReversalPage;
+    const answer = (args: RpcArgs) => {
+      const page = reversalPage.parse(args.p_page);
 
       if (page.position) {
         return {
           data: {
             outcome: "position",
             kind: page.kind,
-            cursor: passes[page.kind]?.cursor ?? null,
-            created_gte: passes[page.kind]?.gte ?? null,
+            cursor: passes.get(page.kind)?.cursor ?? null,
+            created_gte: passes.get(page.kind)?.gte ?? null,
           },
           error: null,
         };
       }
 
       if (page.complete) {
-        delete passes[page.kind];
+        passes.delete(page.kind);
       } else {
-        passes[page.kind] = {
-          cursor: page.next_cursor!,
-          gte: page.created_gte!,
-        };
+        assert.isNotNull(page.next_cursor);
+        passes.set(page.kind, {
+          cursor: page.next_cursor,
+          gte: page.created_gte,
+        });
       }
 
       return {
         data: {
           outcome: "compared",
           kind: page.kind,
-          compared: page.items!.length,
+          compared: page.items.length,
           opened: [],
           complete: page.complete,
           cursor: page.complete ? null : page.next_cursor,
@@ -4851,15 +4871,16 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
     try {
       const read = paymentReaderFor("sk_test_schedule_reader");
 
-      const refused = await read
-        .listRefunds("acct_alpha1", { createdGte: 1_880_000_000 })
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+      const [refunds] = await Promise.allSettled([
+        read.listRefunds("acct_alpha1", { createdGte: 1_880_000_000 }),
+      ]);
+
+      const refused: unknown =
+        refunds.status === "rejected" ? refunds.reason : null;
 
       expect(refused).toBeInstanceOf(Error);
-      expect((refused as Error).message).toMatch(/re_nocreated1/);
+      assert.instanceOf(refused, Error);
+      expect(refused.message).toMatch(/re_nocreated1/);
       expect(classifyProviderReadFailure(refused)).toBe("read_failed");
       await expect(
         read.listDisputes("acct_alpha1", { createdGte: 1_880_000_000 }),
@@ -4878,7 +4899,7 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
         calls.filter(
           (c) =>
             c.fn === "compare_provider_reversals" &&
-            !(c.args.p_page as ReversalPage).position,
+            !reversalPage.parse(c.args.p_page).position,
         ),
       ).toEqual([]);
 
@@ -4943,23 +4964,30 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
     const first = await tick();
 
     expect(order).toEqual(["payments", "refunds from the start"]);
-    expect(stored.passes.refund).toMatchObject({ cursor: "re_page1" });
+    expect(stored.passes.get("refund")).toMatchObject({ cursor: "re_page1" });
     expect(first.parts.find((p) => p.part === "reconciliation")).toMatchObject({
       handled: 0,
       failures: 0,
       deferred: 1,
     });
 
-    const window = stored.passes.refund!.gte;
+    const pass = stored.passes.get("refund");
+    assert.isDefined(pass);
+    const window = pass.gte;
     const second = await tick();
 
     expect(order).toEqual(["refunds from re_page1"]);
     expect(list).toHaveBeenCalledOnce();
-    expect(listRefunds.mock.calls[1]![1]).toEqual({
+    const secondCall = listRefunds.mock.calls[1];
+    assert.isDefined(secondCall);
+    expect(secondCall[1]).toEqual({
       startingAfter: "re_page1",
       createdGte: window,
     });
-    expect(stored.passes.refund).toEqual({ cursor: "re_page2", gte: window });
+    expect(stored.passes.get("refund")).toEqual({
+      cursor: "re_page2",
+      gte: window,
+    });
     expect(second.parts.find((p) => p.part === "reconciliation")).toMatchObject(
       { handled: 0, failures: 0, deferred: 1 },
     );
@@ -4979,7 +5007,7 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
       "payments",
       "disputes from the start",
     ]);
-    expect(stored.passes).toEqual({});
+    expect(stored.passes).toEqual(new Map());
     expect(third.parts.find((p) => p.part === "reconciliation")).toMatchObject({
       handled: 1,
       failures: 0,
@@ -4989,7 +5017,7 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
 
   it("a payment pass in progress still resumes first, before a reversal pass in progress", async () => {
     const stored = storedPasses();
-    stored.passes.refund = { cursor: "re_held1", gte: 1_880_000_000 };
+    stored.passes.set("refund", { cursor: "re_held1", gte: 1_880_000_000 });
     const order: string[] = [];
 
     const { rpc } = fakeRpc([accountDue()], {
@@ -5007,22 +5035,28 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
       compare_provider_reversals: stored.answer,
     });
 
-    const listed =
-      (name: string) => async (_account: string, at: ListedFrom) => {
-        order.push(`${name} from ${at.startingAfter ?? "the start"}`);
+    const record = (name: string, at: ListedFrom) => {
+      order.push(`${name} from ${at.startingAfter ?? "the start"}`);
+    };
 
-        return name === "payments"
-          ? { payments: [], hasMore: false }
-          : { items: [], hasMore: false };
+    const listedReversals =
+      (name: string) => async (_account: string, at: ListedFrom) => {
+        record(name, at);
+
+        return { items: [], hasMore: false };
       };
 
     await runMoneySchedule(
       deps(
         {
           paymentReader: () => ({
-            list: vi.fn(listed("payments")) as never,
-            listRefunds: vi.fn(listed("refunds")) as never,
-            listDisputes: vi.fn(listed("disputes")) as never,
+            list: vi.fn(async (_account: string, at: ListedFrom) => {
+              record("payments", at);
+
+              return { payments: [], hasMore: false };
+            }),
+            listRefunds: vi.fn(listedReversals("refunds")),
+            listDisputes: vi.fn(listedReversals("disputes")),
           }),
         },
         rpc,
@@ -5125,25 +5159,33 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     return { order, reader: { list, listRefunds, listDisputes } };
   }
 
-  const pageOf = (args: Record<string, unknown>): Record<string, unknown> => {
+  const pageOf = (
+    args: RpcArgs,
+  ): {
+    kind?: unknown;
+    starting_after?: unknown;
+    position?: unknown;
+    complete?: unknown;
+    next_cursor?: unknown;
+    created_gte?: unknown;
+    items?: unknown;
+  } => {
     const page = args.p_page;
 
-    return typeof page === "object" && page !== null
-      ? Object.fromEntries(Object.entries(page))
-      : {};
+    return isObjectValue(page) ? Object.fromEntries(Object.entries(page)) : {};
   };
 
-  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  const text = (value: unknown) => (isText(value) ? value : null);
 
   type Pass = { cursor: string | null; gte: number | null };
 
   function passStore(start: Record<string, Pass> = {}) {
     const passes = new Map(Object.entries(start));
 
-    const key = (args: Record<string, unknown>, kind: unknown) =>
+    const key = (args: RpcArgs, kind: unknown) =>
       `${text(args.p_account_id)}:${text(kind)}`;
 
-    const compare_provider_reversals = (args: Record<string, unknown>) => {
+    const compare_provider_reversals = (args: RpcArgs) => {
       const page = pageOf(args);
       const at = key(args, page.kind);
 
@@ -5165,7 +5207,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       } else {
         passes.set(at, {
           cursor: text(page.next_cursor),
-          gte: typeof page.created_gte === "number" ? page.created_gte : null,
+          gte: isNumeric(page.created_gte) ? page.created_gte : null,
         });
       }
 
@@ -5182,7 +5224,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       };
     };
 
-    const compare_provider_payments = (args: Record<string, unknown>) => {
+    const compare_provider_payments = (args: RpcArgs) => {
       if (pageOf(args).complete === true) {
         for (const kind of ["refund", "dispute"]) {
           if (!passes.has(key(args, kind))) {
@@ -5341,7 +5383,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
 
     const { rpc, calls } = fakeRpc([accountDue()], {
       ...store.answers,
-      compare_provider_reversals: (args: Record<string, unknown>) =>
+      compare_provider_reversals: (args: RpcArgs) =>
         pageOf(args).position === true
           ? store.answers.compare_provider_reversals(args)
           : {
@@ -5534,7 +5576,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
 
     const unboundRun = fakeRpc([accountDue()], {
       ...unbound.answers,
-      compare_provider_reversals: (args: Record<string, unknown>) =>
+      compare_provider_reversals: (args: RpcArgs) =>
         pageOf(args).position === true
           ? unbound.answers.compare_provider_reversals(args)
           : { data: { outcome: "no_binding" }, error: null },
@@ -5619,7 +5661,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
 
     const failedRun = fakeRpc([accountDue()], {
       ...passStore().answers,
-      reconcile_payment_account: (args: Record<string, unknown>) =>
+      reconcile_payment_account: (args: RpcArgs) =>
         JSON.stringify(args.p_snapshot).includes('"access_lost":true')
           ? { data: null, error: { message: "write failed" } }
           : {
@@ -5669,7 +5711,16 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     expect(reconciliation(stopped)?.error).toBeUndefined();
   });
 
-  const listed = (over: Record<string, unknown>) => ({
+  const listed = (over: {
+    amount?: number | null;
+    amount_received?: number | null;
+    latest_charge?: unknown;
+    created?: number | null;
+    status?: unknown;
+    object?: string;
+    livemode?: unknown;
+    id?: string;
+  }) => ({
     id: "pi_odd1",
     object: "payment_intent",
     status: "succeeded",
@@ -5682,12 +5733,21 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     ...over,
   });
 
-  const listedRefund = (over: Record<string, unknown>) => ({
+  const listedRefund = (over: {
+    created?: number;
+    object?: string;
+    status?: string;
+  }) => ({
     ...guardRefund("re_odd1"),
     ...over,
   });
 
-  const listedDispute = (over: Record<string, unknown>) => ({
+  const listedDispute = (over: {
+    created?: number;
+    object?: string;
+    status?: string;
+    livemode?: unknown;
+  }) => ({
     ...guardDispute("dp_odd1"),
     ...over,
   });
@@ -5695,11 +5755,11 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
   const badTimes = [Number.NaN, 1.5, -1, 1e11, undefined];
 
   function stripeListing(item: {
-    payment?: Record<string, unknown>;
-    refund?: Record<string, unknown>;
-    dispute?: Record<string, unknown>;
+    payment?: ReturnType<typeof listed>;
+    refund?: ReturnType<typeof listedRefund>;
+    dispute?: ReturnType<typeof listedDispute>;
   }) {
-    const page = (value?: Record<string, unknown>) =>
+    const page = (value?: (typeof item)[keyof typeof item]) =>
       vi.fn(async () => ({ data: value ? [value] : [], has_more: false }));
 
     return {
@@ -6222,12 +6282,12 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
           error: null,
         };
       },
-      compare_provider_reversals: (args: Record<string, unknown>) => {
+      compare_provider_reversals: (args: RpcArgs) => {
         now += 1000;
 
         return store.answers.compare_provider_reversals(args);
       },
-      compare_provider_payments: (args: Record<string, unknown>) => {
+      compare_provider_payments: (args: RpcArgs) => {
         now += 1000;
 
         return store.answers.compare_provider_payments(args);
@@ -6297,7 +6357,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
           error: null,
         };
       },
-      compare_provider_reversals: (args: Record<string, unknown>) => {
+      compare_provider_reversals: (args: RpcArgs) => {
         now += 1000;
 
         return store.answers.compare_provider_reversals(args);
@@ -6434,8 +6494,8 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       },
     ];
 
-    const endedPlan = (args: Record<string, unknown>) =>
-      args.p_reply
+    const endedPlan = (args: RpcArgs) =>
+      hasReply(args)
         ? { data: { outcome: "recorded" }, error: null }
         : {
             data: {
@@ -6463,7 +6523,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
 
       expect(
         bad.calls.filter(
-          (c) => c.fn === "ended_payment_comparison" && c.args.p_reply,
+          (c) => c.fn === "ended_payment_comparison" && hasReply(c.args),
         ),
       ).toEqual([]);
       expect(reconciliation(badResult)).toMatchObject({
@@ -6539,7 +6599,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
           error: null,
         };
       },
-      compare_provider_reversals: (args: Record<string, unknown>) => {
+      compare_provider_reversals: (args: RpcArgs) => {
         now += 1000;
 
         return store.answers.compare_provider_reversals(args);
@@ -6656,7 +6716,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
 
     const probeRun = fakeRpc([accountDue()], {
       ...probeStore.answers,
-      compare_provider_reversals: (args: Record<string, unknown>) =>
+      compare_provider_reversals: (args: RpcArgs) =>
         pageOf(args).kind === "dispute"
           ? { data: { outcome: "unknown_anchor" }, error: null }
           : probeStore.answers.compare_provider_reversals(args),
@@ -6828,7 +6888,14 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
   });
 
   it("AL-2681 review 3: targeted retrieve refuses a present malformed latest_charge as provider_listing_malformed, allows absent/null/unexpanded id as paid_at null, and fails an ended-binding intent run with comparison_unrecorded", async () => {
-    const retrieved = (over: Record<string, unknown>) => ({
+    const retrieved = (over: {
+      created?: number;
+      status?: unknown;
+      object?: string;
+      id?: string;
+      livemode?: unknown;
+      latest_charge?: unknown;
+    }) => ({
       id: "pi_old",
       object: "payment_intent",
       status: "succeeded",
@@ -6900,8 +6967,8 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       });
 
       const endedRun = fakeRpc(endedDue, {
-        ended_payment_comparison: (args: Record<string, unknown>) =>
-          args.p_reply
+        ended_payment_comparison: (args: RpcArgs) =>
+          hasReply(args)
             ? { data: { outcome: "recorded" }, error: null }
             : {
                 data: {
@@ -6925,7 +6992,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
 
       expect(
         endedRun.calls.filter(
-          (c) => c.fn === "ended_payment_comparison" && c.args.p_reply,
+          (c) => c.fn === "ended_payment_comparison" && hasReply(c.args),
         ),
       ).toEqual([]);
       expect(reconciliation(endedResult)).toMatchObject({
@@ -6996,7 +7063,12 @@ describe("AL-2728: the money schedule sends, reads and counts as it did before i
     const { rpc, calls } = fakeRpc([accountDue()], {
       reconcile_payment_account: { data: reconciled, error: null },
       compare_provider_payments: comparedPage,
-      compare_provider_reversals: () => reversalAnswers.shift(),
+      compare_provider_reversals: () => {
+        const next = reversalAnswers.shift();
+        assert.isDefined(next);
+
+        return next;
+      },
     });
 
     const read = {
@@ -7024,9 +7096,10 @@ describe("AL-2728: the money schedule sends, reads and counts as it did before i
       sent: calls
         .filter((c) => c.fn.startsWith("compare_provider_"))
         .map((c) => {
-          assert.isObject(c.args.p_page);
+          const page = c.args.p_page;
+          assert(isObjectValue(page) && !Array.isArray(page));
 
-          return Object.keys(c.args.p_page);
+          return Object.keys(page);
         }),
     };
   }

@@ -1,5 +1,13 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -27,8 +35,9 @@ import {
   work,
 } from "./wp8a-rest1-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
+import { readRow, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -36,7 +45,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 1: who gave, plan 5.4's six rows through the real apply (closes :1155; W8-R25; the rule of 27 November; real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -64,15 +73,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(count(after.donors) - count(before.donors)).toBe(1);
         expect(after.links).toEqual(before.links);
         expect(after.memberships).toEqual(before.memberships);
-        const donor = after.donors.at(-1)!;
+        const donor = after.donors.at(-1);
+        assert.isDefined(donor);
         expect(donor).toMatchObject({
           name: "Ann Lee",
-          email: intake.contact!.email,
+          email: readRow(intake.contact).email,
           profile_id: null,
-          party_id: after.parties.at(-1)!.id,
+          party_id: readRow(after.parties.at(-1)).id,
         });
-        expect(after.parties.at(-1)!.display_name).toBe("Ann Lee");
-        expect((await giftOf(db, intake.donationId))!).toMatchObject({
+        expect(readRow(after.parties.at(-1)).display_name).toBe("Ann Lee");
+        await expect(giftOf(db, intake.donationId)).resolves.toMatchObject({
           donor_id: donor.id,
           donor_match_status: "matched",
           review_reason: "awaiting_review",
@@ -235,7 +245,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(count(unlinked.parties) - count(before.parties)).toBe(1);
         const unlinkedDonor = unlinked.donors.find((d) => d.id === firstDonor);
         expect(unlinkedDonor).toMatchObject({ email: login.email });
-        expect(unlinkedDonor!.party_id).not.toBe(login.party);
+        expect(readRow(unlinkedDonor).party_id).not.toBe(login.party);
         expect(unlinked.links).toEqual(before.links);
         expect(unlinked.memberships).toEqual(before.memberships);
 
@@ -307,12 +317,14 @@ describe.skipIf(!ADMIN_URL)(
         });
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT email FROM public.donation_intake_contacts WHERE donation_id = $1",
-              [intake.donationId],
-            )
-          ).rows[0].email,
+          readRow(
+            (
+              await db.query(
+                "SELECT email FROM public.donation_intake_contacts WHERE donation_id = $1",
+                [intake.donationId],
+              )
+            ).rows[0],
+          ).email,
         ).toBe(typed);
       }));
 
@@ -337,7 +349,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const login = await person(db, fx.A, { donor: true, confirmed: false });
-        await expectSecondDonorRefused(db, fx.A.tenant, login.party!);
+        await expectSecondDonorRefused(db, fx.A.tenant, readText(login.party));
         const before = await identityRows(db, fx.A.tenant);
 
         const intake = await giftIntake(db, fx.A, {
@@ -377,7 +389,9 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "claimed",
           attempt: 2,
         });
-        expect((await tryApply(db, event.id, 2)).rows[0]!.r).toMatchObject({
+        expect(
+          readRow((await tryApply(db, event.id, 2)).rows[0]).r,
+        ).toMatchObject({
           outcome: "applied",
           donor_id: login.donor,
         });
@@ -458,7 +472,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await role(db, null);
-        expect(swept.rows[0]!.r).toMatchObject({ outcome: "abandoned" });
+        expect(readRow(swept.rows[0]).r).toMatchObject({
+          outcome: "abandoned",
+        });
         await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
         expect((await intakeRow(db, declined.donationId)).donor_id).toBeNull();
         expect((await intakeRow(db, abandoned.donationId)).donor_id).toBeNull();

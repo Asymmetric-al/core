@@ -22,6 +22,7 @@ import {
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
+import testRules from "../../fixtures/quality/test-rule-examples.json" with { type: "json" };
 import workspaceRules from "../../fixtures/quality/workspace-rule-examples.json" with { type: "json" };
 
 // Fixtures live at lint-scopes/<fail|clean>/<repository path>.txt so the root lint and typecheck never read them.
@@ -796,9 +797,7 @@ describe("lint scopes through the real root config", () => {
           rule: "eslint/prefer-template",
           file: "packages/probe/prefer-template.ts",
           fail: 'export function greet(name: string) {\n  return "hello " + name;\n}\n',
-          clean:
-            // oxlint-disable-next-line eslint/no-template-curly-in-string -- The placeholder is evaluated inside the compiled template fixture AL-2728
-            "export function greet(name: string) {\n  return `hello ${name}`;\n}\n",
+          clean: `export function greet(name: string) {\n  return \`hello \${name}\`;\n}\n`,
         },
         {
           rule: "eslint/unicode-bom",
@@ -1020,9 +1019,9 @@ describe("lint scopes through the real root config", () => {
         {
           rule: "vitest/no-alias-methods",
           file: "tests/unit/m2-no-alias.test.ts",
-          fail: 'import { expect, it, vi } from "vitest";\n\nit("uses alias", () => {\n  const fn = vi.fn();\n  fn();\n  expect(fn).toBeCalled();\n});\n',
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("uses alias", () => {\n  const fn = vi.fn();\n  fn("report");\n  expect(fn).toBeCalledWith("report");\n});\n',
           clean:
-            'import { expect, it, vi } from "vitest";\n\nit("uses canonical", () => {\n  const fn = vi.fn();\n  fn();\n  expect(fn).toHaveBeenCalled();\n});\n',
+            'import { expect, test, vi } from "vitest";\n\ntest("uses canonical", () => {\n  const fn = vi.fn();\n  fn("report");\n  expect(fn).toHaveBeenCalledWith("report");\n});\n',
         },
         {
           rule: "vitest/padding-around-after-all-blocks",
@@ -1041,29 +1040,30 @@ describe("lint scopes through the real root config", () => {
         {
           rule: "vitest/prefer-mock-promise-shorthand",
           file: "tests/unit/m2-mock-promise.test.ts",
-          fail: 'import { expect, it, vi } from "vitest";\n\nit("resolves", async () => {\n  const fn = vi.fn().mockReturnValue(Promise.resolve(1));\n  const value = await fn();\n  expect(value).toBe(1);\n});\n',
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("resolves", async () => {\n  const fn = vi.fn().mockReturnValue(Promise.resolve(1));\n  const value = await fn();\n  expect(value).toBe(1);\n});\n',
           clean:
-            'import { expect, it, vi } from "vitest";\n\nit("resolves", async () => {\n  const fn = vi.fn().mockResolvedValue(1);\n  const value = await fn();\n  expect(value).toBe(1);\n});\n',
+            'import { expect, test, vi } from "vitest";\n\ntest("resolves", async () => {\n  const fn = vi.fn().mockResolvedValue(1);\n  const value = await fn();\n  expect(value).toBe(1);\n});\n',
         },
         {
           rule: "vitest/prefer-to-have-been-called-times",
           file: "tests/unit/m2-called-times.test.ts",
-          fail: 'import { expect, it, vi } from "vitest";\n\nit("counts calls", () => {\n  const fn = vi.fn();\n  fn();\n  fn();\n  expect(fn.mock.calls).toHaveLength(2);\n});\n',
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("counts calls", () => {\n  const fn = vi.fn();\n  fn();\n  fn();\n  expect(fn.mock.calls).toHaveLength(2);\n});\n',
           clean:
-            'import { expect, it, vi } from "vitest";\n\nit("counts calls", () => {\n  const fn = vi.fn();\n  fn();\n  fn();\n  expect(fn).toHaveBeenCalledTimes(2);\n});\n',
+            'import { expect, test, vi } from "vitest";\n\ntest("counts calls", () => {\n  const fn = vi.fn();\n  fn();\n  fn();\n  expect(fn).toHaveBeenCalledTimes(2);\n});\n',
         },
         {
           rule: "vitest/prefer-to-have-length",
           file: "tests/unit/m2-have-length.test.ts",
-          fail: 'import { expect, it } from "vitest";\n\nit("checks length", () => {\n  expect([1, 2].length).toBe(2);\n});\n',
+          fail: 'import { expect, test } from "vitest";\n\ntest("checks length", () => {\n  expect([1, 2].length).toBe(2);\n});\n',
           clean:
-            'import { expect, it } from "vitest";\n\nit("checks length", () => {\n  expect([1, 2]).toHaveLength(2);\n});\n',
+            'import { expect, test } from "vitest";\n\ntest("checks length", () => {\n  expect([1, 2]).toHaveLength(2);\n});\n',
         },
         {
           rule: "vitest/prefer-todo",
           file: "tests/unit/m2-prefer-todo.test.ts",
-          fail: 'import { it } from "vitest";\n\nit("pending case");\n',
-          clean: 'import { it } from "vitest";\n\nit.todo("pending case");\n',
+          fail: 'import { test } from "vitest";\n\ntest("pending case");\n',
+          clean:
+            'import { test } from "vitest";\n\ntest.todo("pending case");\n',
         },
       ];
 
@@ -1577,6 +1577,12 @@ describe("lint scopes through the real root config", () => {
           fail: "const unused = 1;\n\nexport const used = 2;\n",
           clean: "export const used = 2;\n",
         },
+        {
+          rule: "eslint/no-sparse-arrays",
+          file: "tests/support/policy-scope/no-sparse-arrays.ts",
+          fail: "export const values = [, 1];\n",
+          clean: "export const values = [undefined, 1];\n",
+        },
       ];
 
       const run = (mode: "fail" | "clean") => {
@@ -1795,6 +1801,71 @@ describe("lint scopes through the real root config", () => {
           fail: "export function label(el: HTMLElement): string {\n  return el.innerText;\n}\n",
           clean:
             'export function label(el: HTMLElement): string {\n  return el.textContent ?? "";\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
+    "requires the Vitest test binding and promise matchers in central tests (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "vitest/consistent-test-it",
+          file: "tests/unit/consistent-test-it.test.ts",
+          fail: 'import { expect, it } from "vitest";\n\nit("reads", () => { expect(1).toBe(1); });\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("reads", () => { expect(1).toBe(1); });\n',
+        },
+        {
+          rule: "vitest/prefer-expect-resolves",
+          file: "tests/unit/prefer-expect-resolves.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\ntest("reads", async () => { expect(await Promise.resolve(1)).toBe(1); });\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("reads", async () => { await expect(Promise.resolve(1)).resolves.toBe(1); });\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
+
+  it(
+    "checks callbacks, promise executors, pg imports and Vitest environments in central tests (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "typescript/strict-void-return",
+          file: "tests/unit/callbacks.ts",
+          typed: true,
+          fail: "const values: number[] = [];\nexport const onValue: (value: number) => void = (value) => values.push(value);\n",
+          clean:
+            "const values: number[] = [];\nexport const onValue: (value: number) => void = (value) => { values.push(value); };\n",
+        },
+        {
+          rule: "eslint/no-promise-executor-return",
+          file: "tests/unit/executor.ts",
+          fail: "export const result = new Promise<number>((resolve) => resolve(1));\n",
+          clean:
+            "export const result = new Promise<number>((resolve) => { resolve(1); });\n",
+        },
+        {
+          rule: "import/no-named-as-default-member",
+          file: "tests/unit/postgres.ts",
+          fail: 'import pg from "pg";\n\nexport const client = new pg.Client();\n',
+          clean:
+            'import { Client } from "pg";\n\nexport const client = new Client();\n',
+        },
+        {
+          rule: "jsdoc/check-tag-names",
+          file: "tests/unit/environment.test.ts",
+          fail: '/** @vitest-environment jsdom */\nimport { expect, test } from "vitest";\n\ntest("document", () => { expect(document.body).toBeDefined(); });\n',
+          clean:
+            '// @vitest-environment jsdom\nimport { expect, test } from "vitest";\n\ntest("document", () => { expect(document.body).toBeDefined(); });\n',
         },
       ];
 
@@ -2059,6 +2130,30 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "checks import order and distinguishes literal template fixtures (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "import/first",
+          file: "tests/unit/import-first.ts",
+          fail: 'const folder = "unit";\nimport path from "node:path";\n\nexport const root = path.join("tests", folder);\n',
+          clean:
+            'import path from "node:path";\n\nconst folder = "unit";\n\nexport const root = path.join("tests", folder);\n',
+        },
+        {
+          rule: "eslint/no-template-curly-in-string",
+          file: "tests/support/policy-scope/no-template-curly-in-string.ts",
+          fail: `export const greeting = "Hello \${name}";\n`,
+          clean: `export const greeting = (name: string) => \`Hello \${name}\`;\n`,
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
+
+  it(
     "checks Admin input narrowing, keyboard controls and effect dependencies (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
@@ -2209,6 +2304,15 @@ describe("lint scopes through the real root config", () => {
       expect(seedMisses(seeds)).toEqual([]);
     },
     timeout,
+  );
+
+  it(
+    "enforces the 123 rules restored in root tests (VR-4)",
+    () => {
+      expect(new Set(testRules.map(({ rule }) => rule)).size).toBe(123);
+      expect(seedMisses(testRules)).toEqual([]);
+    },
+    2 * timeout,
   );
 
   it(

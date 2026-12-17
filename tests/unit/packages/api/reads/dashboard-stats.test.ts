@@ -1,6 +1,23 @@
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { jsonObjectSchema } from "../../../../../packages/database/types/json";
 import { readFileSync } from "node:fs";
 import { cacheLife, cacheTag } from "next/cache";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { getDashboardStats } from "../../../../../packages/api/src/reads/dashboard-stats";
+import type { DashboardStatsClient } from "../../../../../packages/api/src/reads/dashboard-stats";
+import type { Json } from "@asym/database/types";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
   getAdminClientMock: vi.fn(() => {
@@ -17,43 +34,138 @@ vi.mock("next/cache", () => ({
   cacheLife: vi.fn(),
 }));
 
-import { getDashboardStats } from "../../../../../packages/api/src/reads/dashboard-stats";
-import type { DashboardStatsClient } from "../../../../../packages/api/src/reads/dashboard-stats";
-
 type QueryResult<T> = {
   data: T;
   count?: number | null;
   error: { message: string } | null;
 };
 
-function createThenableQuery<T>(result: QueryResult<T>) {
-  const query: {
-    select: ReturnType<typeof vi.fn>;
-    eq: ReturnType<typeof vi.fn>;
-    neq: ReturnType<typeof vi.fn>;
-    is: ReturnType<typeof vi.fn>;
-    in: ReturnType<typeof vi.fn>;
-    gte: ReturnType<typeof vi.fn>;
-    or: ReturnType<typeof vi.fn>;
-    order: ReturnType<typeof vi.fn>;
-    range: ReturnType<typeof vi.fn>;
-    then?: PromiseLike<QueryResult<T>>["then"];
-  } = {
-    select: vi.fn(() => query),
-    eq: vi.fn(() => query),
-    neq: vi.fn(() => query),
-    is: vi.fn(() => query),
-    in: vi.fn(() => query),
-    gte: vi.fn(() => query),
-    or: vi.fn(() => query),
-    order: vi.fn(() => query),
-    range: vi.fn(() => query),
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
   };
+}
 
-  query.then = (onFulfilled, onRejected) =>
-    Promise.resolve(result).then(onFulfilled, onRejected);
+function pageResult<T>(result: QueryResult<T>) {
+  return {
+    result,
+    select: vi.fn<(columns: string) => void>(),
+    eq: vi.fn<(field: string, value: string) => void>(),
+    is: vi.fn<(field: string, value: null) => void>(),
+    in: vi.fn<(field: string, values: string[]) => void>(),
+    or: vi.fn<(clause: string) => void>(),
+    order: vi.fn<(field: string, options: { ascending: boolean }) => void>(),
+    range: vi.fn<(start: number, end: number) => void>(),
+  };
+}
 
-  return query;
+type Page = ReturnType<typeof pageResult>;
+
+function recordFilters(page: Page, params: URLSearchParams) {
+  for (const [field, term] of params) {
+    if (field === "select") {
+      page.select(term);
+    } else if (field === "order") {
+      for (const sort of term.split(",")) {
+        const [key, direction] = sort.split(".");
+
+        if (!key || (direction !== "asc" && direction !== "desc")) {
+          throw new Error("Invalid dashboard order");
+        }
+
+        page.order(key, { ascending: direction === "asc" });
+      }
+    } else if (field === "or") {
+      page.or(term.slice(1, -1));
+    } else if (field === "offset") {
+      const start = Number(term);
+      page.range(start, start + Number(params.get("limit")) - 1);
+    } else if (term.startsWith("eq.")) {
+      page.eq(field, term.slice(3));
+    } else if (term === "is.null") {
+      page.is(field, null);
+    } else if (term.startsWith("in.(")) {
+      page.in(field, term.slice(4, -1).split(","));
+    } else if (
+      field !== "limit" &&
+      !(field === "intake_format" && term === "neq.line_based")
+    ) {
+      throw new Error(`Unexpected dashboard filter ${field}`);
+    }
+  }
+}
+
+function dashboardClient(queries: Page[], adjustments: Page[]) {
+  const [donors, missionaries, donations, funds, ...later] = queries;
+
+  const pages = new Map([
+    ["donors", [donors]],
+    ["missionaries", [missionaries]],
+    ["funds", [funds]],
+    ["donations", [donations, ...later]],
+    ["contribution_adjustments", adjustments],
+  ]);
+
+  const client = createFakeSupabaseClient(
+    checkedFetch(async (input, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+
+      if (
+        pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff" &&
+        init?.method === "POST"
+      ) {
+        await parsePostgrestJsonBody(init, jsonObjectSchema);
+
+        return Response.json([]);
+      }
+
+      const table = pathname.slice(9);
+
+      const page =
+        pages.get(table)?.shift() ??
+        (table === "contribution_adjustments"
+          ? pageResult({ data: [], error: null })
+          : undefined);
+
+      if (
+        !page ||
+        !pathname.startsWith("/rest/v1/") ||
+        searchParams.get("tenant_id") !== "eq.tenant-1"
+      ) {
+        throw new Error(`Unexpected dashboard read ${pathname}`);
+      }
+
+      recordFilters(page, searchParams);
+      const { error, data, count: total } = page.result;
+
+      if (init?.method !== (total === undefined ? "GET" : "HEAD")) {
+        throw new Error(`Unexpected dashboard query method for ${table}`);
+      }
+
+      if (error) {
+        return Response.json(error, { status: 400 });
+      }
+
+      if (total !== undefined) {
+        return new Response(null, {
+          headers: { "content-range": `*/${total}` },
+        });
+      }
+
+      return Response.json(data);
+    }),
+  );
+
+  activeClient = client;
+
+  return { from: vi.spyOn(client, "from"), rpc: vi.spyOn(client, "rpc") };
 }
 
 const NOW = "2026-11-11T12:00:00.000Z";
@@ -100,11 +212,11 @@ function gift(
 }
 
 function count(value: number) {
-  return createThenableQuery({ data: null, count: value, error: null });
+  return pageResult({ data: null, count: value, error: null });
 }
 
 function adjustment(
-  effectiveValues: Record<string, unknown>,
+  effectiveValues: Record<string, Json>,
   {
     id = "adjustment-1",
     donationId = "gift-1",
@@ -123,41 +235,33 @@ function adjustment(
 }
 
 function adjustmentPage(rows: ReturnType<typeof adjustment>[] = []) {
-  return createThenableQuery({ data: rows, error: null });
+  return pageResult({ data: rows, error: null });
 }
 
 let activeClient: DashboardStatsClient;
 
 /** Wires the four first-wave queries; extra gift pages follow in order. */
 function mockClient(
-  giftPages: ReturnType<typeof createThenableQuery>[],
+  giftPages: ReturnType<typeof pageResult>[],
   counts: { donors?: number; missionaries?: number } = {},
-  adjustmentPages: ReturnType<typeof createThenableQuery>[] = [],
+  adjustmentPages: ReturnType<typeof pageResult>[] = [],
 ) {
   const [firstPage, ...laterPages] = giftPages;
+  assert.isDefined(firstPage);
 
   const queries = [
     count(counts.donors ?? 0),
     count(counts.missionaries ?? 0),
-    firstPage!,
+    firstPage,
     count(0),
     ...laterPages,
   ];
 
-  const from = vi.fn((table: string) =>
-    table === "contribution_adjustments"
-      ? (adjustmentPages.shift() ?? adjustmentPage())
-      : queries.shift(),
-  );
-
-  const rpc = vi.fn(() => createThenableQuery({ data: [], error: null }));
-  activeClient = { from, rpc } as unknown as DashboardStatsClient;
-
-  return from;
+  return dashboardClient(queries, adjustmentPages).from;
 }
 
 function giftPage(rows: GiftRow[]) {
-  return createThenableQuery({ data: rows, error: null });
+  return pageResult({ data: rows, error: null });
 }
 
 describe("api/reads/dashboard-stats", () => {
@@ -169,6 +273,11 @@ describe("api/reads/dashboard-stats", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    const rejected = transportFailures.splice(0);
+
+    if (rejected.length > 0) {
+      throw new AggregateError(rejected, "Unexpected offline request");
+    }
   });
 
   it("returns dashboard stats on the happy path", async () => {
@@ -186,12 +295,7 @@ describe("api/reads/dashboard-stats", () => {
 
     const adjQuery = adjustmentPage();
 
-    const from = vi.fn((table: string) =>
-      table === "contribution_adjustments" ? adjQuery : queries.shift(),
-    );
-
-    const rpc = vi.fn(() => createThenableQuery({ data: [], error: null }));
-    activeClient = { from, rpc } as unknown as DashboardStatsClient;
+    const { from, rpc } = dashboardClient(queries, [adjQuery]);
 
     const result = await getDashboardStats(activeClient, "tenant-1");
 
@@ -207,7 +311,7 @@ describe("api/reads/dashboard-stats", () => {
     expect(revenueQuery.in).not.toHaveBeenCalledWith("status", SETTLED);
     expect(from).toHaveBeenCalledTimes(5);
     expect(adjQuery.select).toHaveBeenCalledWith(
-      "id, donation_id, status, effective_values, created_at",
+      "id,donation_id,status,effective_values,created_at",
     );
     expect(rpc).toHaveBeenCalledWith("posted_gift_effective_lines_for_staff", {
       p_date_from: "2025-11-01",
@@ -589,7 +693,7 @@ describe("api/reads/dashboard-stats", () => {
   it.each([false, true])(
     "fails the whole read on adjustment errors (after an earlier page: %s)",
     async (hasEarlierPage) => {
-      const failed = createThenableQuery({
+      const failed = pageResult({
         data: null,
         error: { message: "Correction page unavailable" },
       });
@@ -723,7 +827,7 @@ describe("api/reads/dashboard-stats", () => {
 
     for (const page of [firstPage, secondPage]) {
       expect(page.select).toHaveBeenCalledWith(
-        "id, amount, refund_amount, currency, status, gift_date, created_at",
+        "id,amount,refund_amount,currency,status,gift_date,created_at",
       );
       expect(page.eq).toHaveBeenCalledWith("tenant_id", "tenant-1");
       expect(page.order).toHaveBeenCalledWith("id", { ascending: true });
@@ -768,7 +872,7 @@ describe("api/reads/dashboard-stats", () => {
 
   it("throws when a database query returns an error", async () => {
     const queries = [
-      createThenableQuery({
+      pageResult({
         data: null,
         count: 0,
         error: { message: "donor query failed" },
@@ -778,10 +882,7 @@ describe("api/reads/dashboard-stats", () => {
       count(0),
     ];
 
-    activeClient = {
-      from: vi.fn(() => queries.shift()),
-      rpc: vi.fn(() => createThenableQuery({ data: [], error: null })),
-    } as unknown as DashboardStatsClient;
+    dashboardClient(queries, []);
 
     await expect(getDashboardStats(activeClient, "tenant-1")).rejects.toThrow(
       "donor query failed",
@@ -800,7 +901,7 @@ describe("api/reads/dashboard-stats", () => {
           gift(100, { id: String(index) }),
         ),
       ),
-      createThenableQuery({ data, error: null }),
+      pageResult({ data, error: null }),
     ]);
     await expect(getDashboardStats(activeClient, "tenant-1")).rejects.toThrow(
       "Failed to load settled giving.",
@@ -817,7 +918,7 @@ describe("api/reads/dashboard-stats", () => {
     },
   ])("refuses a malformed correction page %j", async ({ data }) => {
     mockClient([giftPage([gift(100)])], {}, [
-      createThenableQuery({ data, error: null }),
+      pageResult({ data, error: null }),
     ]);
     await expect(getDashboardStats(activeClient, "tenant-1")).rejects.toThrow(
       "Failed to load contribution corrections.",
@@ -832,7 +933,7 @@ describe("api/reads/dashboard-stats", () => {
             gift(100, { at: index % 2 ? THIS_MONTH : "2026-03-02T00:00:00Z" }),
           ),
         ),
-        createThenableQuery({
+        pageResult({
           data: null,
           error: { message: "Revenue page unavailable" },
         }),

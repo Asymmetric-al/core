@@ -39,7 +39,7 @@ function globSegment(segment: string): RegExp | undefined {
   let source = "";
 
   for (let i = 0; i < segment.length; i += 1) {
-    const c = segment[i]!;
+    const c = segment.charAt(i);
 
     if (c === "*") {
       source += "[^/]*";
@@ -134,11 +134,19 @@ export function migrationJobs(): WorkflowJob[] {
 }
 
 export function migrateSteps(): WorkflowStep[] {
-  return migrationJobs()[0]!.steps ?? [];
+  const first = migrationJobs()[0];
+
+  if (first === undefined) {
+    throw new TypeError("Missing first");
+  }
+
+  return first.steps ?? [];
 }
 
 /** Remove Bash backslash-newline continuations without inserting separators. */
-function normalizeRunLine(run: unknown): string {
+function normalizeRunLine(
+  run: WorkflowStep["run"] | boolean | number | null,
+): string {
   return String(run ?? "")
     .replaceAll(/\\\r?\n/g, "")
     .trim();
@@ -180,15 +188,20 @@ export function realstackStepProblems(
   env?: Record<string, string>,
   { oneFileAtATime = false }: { oneFileAtATime?: boolean } = {},
 ): string[] {
-  const matches = steps.filter((s) => s.name === name);
+  const namedSteps = steps.filter((s) => s.name === name);
 
-  if (matches.length !== 1) {
+  if (namedSteps.length !== 1) {
     return [
-      `expected exactly one '${name}' step in migrate, found ${matches.length}`,
+      `expected exactly one '${name}' step in migrate, found ${namedSteps.length}`,
     ];
   }
 
-  const step = matches[0]!;
+  const step = namedSteps[0];
+
+  if (step === undefined) {
+    throw new TypeError("Missing step");
+  }
+
   const problems: string[] = [];
 
   for (const key of Object.keys(step)) {
@@ -231,7 +244,11 @@ export function realstackStepProblems(
   if (migrated === -1) {
     problems.push("migrate has no 'Apply migrations' step");
   } else {
-    const migrateStep = steps[migrated]!;
+    const migrateStep = steps[migrated];
+
+    if (migrateStep === undefined) {
+      throw new TypeError("Missing migrateStep");
+    }
 
     if (migrateStep["continue-on-error"] !== undefined) {
       problems.push(
@@ -364,8 +381,19 @@ export function expectRealstackStep(
   );
 
   expect(owners, `jobs containing '${name}'`).toHaveLength(1);
-  const steps = owners[0]!.steps!;
+  const steps = owners[0]?.steps;
+
+  if (steps === undefined) {
+    throw new TypeError("Missing steps");
+  }
+
   expect(realstackStepProblems(steps, name, files, env, options)).toEqual([]);
 
-  return steps.find((s) => s.name === name)!;
+  const step = steps.find((s) => s.name === name);
+
+  if (step === undefined) {
+    throw new TypeError("Missing step");
+  }
+
+  return step;
 }

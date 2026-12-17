@@ -1,4 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { emailTemplateRowSchema } from "../../../../../packages/api/src/email/template-answers";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import type { Json } from "@asym/database/types";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   createEmailTemplate,
@@ -13,101 +21,78 @@ import type {
 
 type QueryResponse = {
   data?: unknown;
-  error?: { code?: string; message?: string } | null;
+  error?: { code?: string; message?: string; details?: string } | null;
 };
-
-type QueryRecord = {
-  table: string;
-  action?: string;
-  payload?: unknown;
-  filters: [string, unknown][];
-  selected?: string;
-};
-
-class FakeQuery {
-  readonly filters: [string, unknown][] = [];
-  action?: string;
-  payload?: unknown;
-  selected?: string;
-
-  constructor(
-    readonly table: string,
-    private readonly responses: QueryResponse[],
-    private readonly records: QueryRecord[],
-  ) {
-    this.records.push(this);
-  }
-
-  select(columns: string) {
-    this.selected = columns;
-
-    return this;
-  }
-
-  eq(column: string, value: unknown) {
-    this.filters.push([column, value]);
-
-    return this;
-  }
-
-  order() {
-    return this.resolve();
-  }
-
-  single() {
-    return this.resolve();
-  }
-
-  maybeSingle() {
-    return this.resolve();
-  }
-
-  private resolve() {
-    const next = this.responses.shift();
-
-    if (!next) {
-      throw new Error(`No fake Supabase response for ${this.table}`);
-    }
-
-    return Promise.resolve({
-      data: next.data ?? null,
-      error: next.error ?? null,
-    });
-  }
-}
 
 function createFakeSupabase(
   responses: QueryResponse[],
   commandResponse: QueryResponse = {},
 ) {
-  const records: QueryRecord[] = [];
-  const commands: [string, Record<string, unknown>][] = [];
+  const records: { table: string; filters: [string, string | number][] }[] = [];
+  const commands: [string, Record<string, Json>][] = [];
 
-  const client = {
-    from(table: string) {
-      return new FakeQuery(table, responses, records);
-    },
-    rpc(name: string, args: Record<string, unknown>) {
-      commands.push([name, args]);
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.slice("/rest/v1/".length);
 
-      return Promise.resolve({
-        data: commandResponse.data ?? null,
-        error: commandResponse.error ?? null,
-      });
-    },
-  };
+    if (table.startsWith("rpc/")) {
+      const args = await parsePostgrestJsonBody(
+        init,
+        z.record(z.string(), z.json()),
+      );
 
-  return { client: client as never, records, commands };
+      commands.push([table.slice(4), args]);
+
+      return commandResponse.error
+        ? Response.json(commandResponse.error, { status: 400 })
+        : Response.json(commandResponse.data ?? null);
+    }
+
+    const filters: [string, string | number][] = [];
+
+    for (const [key, filter] of searchParams) {
+      if (filter.startsWith("eq.")) {
+        const value = filter.slice(3);
+        filters.push([key, key === "version" ? Number(value) : value]);
+      }
+    }
+
+    records.push({ table, filters });
+    const reply = responses.shift();
+
+    if (!reply) {
+      throw new Error(`No fake Supabase response for ${table}`);
+    }
+
+    if (reply.error) {
+      return Response.json(reply.error, { status: 400 });
+    }
+
+    return Response.json(
+      reply.data === null || reply.data === undefined ? [] : [reply.data],
+    );
+  });
+
+  return { client, records, commands };
 }
 
-const LEGACY_PROJECT_FIELD = ["legacy", "un" + "layer", "project", "id"].join(
-  "_",
-);
+const templateSchema = emailTemplateRowSchema.extend({
+  design_json: z.record(z.string(), z.json()),
+  editor_metadata: z.record(z.string(), z.json()),
+});
 
 function templateRow(
   overrides: Partial<EmailTemplateRow> = {},
 ): EmailTemplateRow {
-  return {
+  const projectField = emailTemplateRowSchema
+    .keyof()
+    .options.find(
+      (field) => field.startsWith("legacy_") && field.endsWith("_project_id"),
+    );
+
+  assert.isDefined(projectField);
+
+  return templateSchema.parse({
     id: "template_1",
     tenant_id: "tenant_1",
     name: "May Update",
@@ -121,7 +106,7 @@ function templateRow(
     text_content: "Hello",
     text_exported_at: "2026-05-11T00:00:00.000Z",
     editor_metadata: { source: "test" },
-    [LEGACY_PROJECT_FIELD]: null,
+    [projectField]: null,
     default_subject: "May update",
     default_preheader: "A note",
     is_active: true,
@@ -131,7 +116,7 @@ function templateRow(
     updated_at: "2026-05-11T00:00:00.000Z",
     created_by: "profile_1",
     ...overrides,
-  } as EmailTemplateRow;
+  });
 }
 
 function versionRow(
@@ -184,12 +169,14 @@ describe("email template store", () => {
     expect(result).toEqual(saved);
     expect(records).toEqual([]);
     expect(commands).toHaveLength(1);
-    const [name, args] = commands[0]!;
+    const command = commands[0];
+    assert.isDefined(command);
+    const [name, args] = command;
     expect(name).toBe("create_email_template");
     expect(args).toMatchObject({
       p_tenant_id: "tenant_1",
       p_binding: null,
-      p_payload: expect.objectContaining({
+      p_payload: {
         builder: "react_email",
         builder_version: "1.3.8",
         design_json: { type: "doc", content: [] },
@@ -197,7 +184,7 @@ describe("email template store", () => {
         text_content: "Hello",
         default_subject: "May update",
         default_preheader: "A note",
-      }),
+      },
     });
     expect(args.p_payload).not.toHaveProperty("created_by");
     expect(args.p_payload).not.toHaveProperty("tenant_id");
@@ -284,13 +271,16 @@ describe("email template store", () => {
       p_binding: {
         family_key: "refund_notification",
         variant_key: "refund_completed",
-        required_merge_tags: expect.arrayContaining([
-          "full_name",
-          "refund_amount",
-          "donor_portal_link",
-        ]),
       },
     });
+    expect(commands[0]?.[1]).toHaveProperty(
+      "p_binding.required_merge_tags",
+      expect.arrayContaining([
+        "full_name",
+        "refund_amount",
+        "donor_portal_link",
+      ]),
+    );
   });
 
   it("restores a stored version through restore_email_template_version (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands)", async () => {
@@ -350,7 +340,7 @@ describe("email template store", () => {
           code: "P0002",
           message: "missing",
           details: "version_not_found",
-        } as never,
+        },
       },
     );
 

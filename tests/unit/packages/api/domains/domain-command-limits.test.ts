@@ -1,5 +1,16 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
+import { decorateDomainView } from "../../../../../packages/api/src/domains/contract";
+import type { DomainRecord } from "../../../../../packages/api/src/domains/contract";
+import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
+import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "../admin/organization-funds-fixture";
+import { z } from "zod";
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
@@ -10,56 +21,17 @@ const ATTEMPT_A = "00000000-0000-4000-8000-00000000d0d1";
 const HOST = "hope-missions.org";
 const OPS_HOST = "ops.asymmetric.al";
 
-const h = vi.hoisted(() => ({
-  auth: vi.fn(),
-  session: vi.fn(),
-}));
+const staff = {
+  ...administrator,
+  userId: USER_A,
+  tenantId: TENANT_A,
+  assignmentId: ADMIN_ROW,
+  staffRole: "development",
+  email: "admin@hope-missions.org",
+  profileId: USER_A,
+} as const;
 
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: USER_A,
-    sessionId: "session",
-    proof: "password",
-  }),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: vi.fn(),
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
-
-vi.mock("../../../../../packages/api/src/identity/domains", () => ({
-  claimVerifiedDomain: vi.fn(),
-  recordDomainCheck: vi.fn(),
-  issueDomainCheckStart: vi.fn(async () => "2026-12-02T00:00:00.654321+00:00"),
-}));
-
-import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
-import { decorateDomainView } from "../../../../../packages/api/src/domains/contract";
-import type { DomainRecord } from "../../../../../packages/api/src/domains/contract";
-import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
-
-import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
+const transport = vi.fn<typeof fetch>();
 
 const ports = {
   dns: { resolveTxt: vi.fn(), resolveAddress: vi.fn() },
@@ -68,42 +40,12 @@ const ports = {
   authMail: { isTenantMailReady: vi.fn(async () => true) },
 } satisfies DomainOnboardingPorts;
 
-function auth(): AuthContext {
-  return {
-    userId: USER_A,
-    email: "admin@hope-missions.org",
-    tenantId: TENANT_A,
-    role: "admin",
-    memberships: [
-      {
-        tenantId: TENANT_A,
-        role: "staff",
-        staffRole: "development",
-        isActive: true,
-        isTenantAdmin: true,
-      },
-    ],
-    assignment: {
-      assignmentId: ADMIN_ROW,
-      userId: USER_A,
-      tenantId: TENANT_A,
-      revision: "1",
-      membershipRole: "staff",
-      staffRole: "development",
-      isTenantAdmin: true,
-    },
-    assignmentDenial: null,
-    profileId: USER_A,
-    isAuthenticated: true,
-  };
-}
-
 function staffPost(path: string, body: unknown) {
   return new NextRequest(`https://${HOST}/admin${path}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      authorization: "Bearer fixture-token",
+      ...callerHeaders(staff, "fixture-token"),
     },
     body: JSON.stringify(body),
   });
@@ -148,29 +90,97 @@ function legacyRecord(
 }
 
 describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b, test 9)", () => {
-  let rpc: ReturnType<typeof vi.fn>;
+  type Rpc = (
+    fn: string,
+    args?: unknown,
+  ) => Promise<
+    | { data: object; error: null }
+    | { data: null; error: { code: string; message?: string } }
+  >;
+
+  let rpc: ReturnType<typeof vi.fn<Rpc>>;
 
   beforeEach(() => {
     vi.stubEnv("OPERATIONS_NAMES", OPS_HOST);
-    h.auth.mockResolvedValue(auth());
-    rpc = vi.fn(async (fn: string) => {
+
+    rpc = vi.fn<Rpc>(async (fn: string) => {
       if (fn === "platform_operator_session") {
         return { data: { operator_id: OP_USER }, error: null };
       }
 
       return { data: { attempt: { id: "x" } }, error: null };
     });
-    h.session.mockResolvedValue({
-      rpc,
-      auth: {
-        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
+
+    const staffFetch = callerFetch(
+      staff,
+      async (url, request) => {
+        if (request.method !== "POST") {
+          throw new Error("Expected a command");
+        }
+
+        if (url.pathname === "/rest/v1/rpc/check_staff_session") {
+          z.strictObject({
+            p_tenant_id: z.literal(TENANT_A),
+            p_touch: z.literal(false),
+          }).parse(await request.json());
+
+          return Response.json({
+            state: "active",
+            user_id: USER_A,
+            session_id: "session",
+            proof: "password",
+          });
+        }
+
+        const name = z
+          .enum(["start_domain_verification", "read_tenant_domain_onboarding"])
+          .parse(url.pathname.slice("/rest/v1/rpc/".length));
+
+        const { data, error } = await rpc(name, await request.json());
+
+        return Response.json(error ?? data, { status: error ? 400 : 200 });
       },
+      "fixture-token",
+    );
+
+    transport.mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+
+      if (url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
+        throw new Error("Unexpected domain request");
+      }
+
+      if (request.headers.get("authorization") === "Bearer operator-fixture") {
+        if (request.method === "GET" && url.pathname === "/auth/v1/user") {
+          return Response.json({ id: OP_USER });
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/platform_operator_session"
+        ) {
+          return Response.json((await rpc("platform_operator_session")).data);
+        }
+
+        throw new Error(`Unexpected operator call ${url.pathname}`);
+      }
+
+      return await staffFetch(request);
     });
+    vi.stubGlobal("fetch", transport);
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
+
+    for (const result of transport.mock.settledResults) {
+      if (result.type === "rejected") {
+        throw new Error("Unexpected offline request", { cause: result.value });
+      }
+    }
   });
 
   it.each([
@@ -310,7 +320,10 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
       );
 
       expect(res.status).toBe(409);
-      expect((await res.json()).code).toBe("PROOF_RECORD_FAILED");
+      await expect(res.json()).resolves.toHaveProperty(
+        "code",
+        "PROOF_RECORD_FAILED",
+      );
       expect(rpc).not.toHaveBeenCalledWith(
         "activate_domain",
         expect.anything(),
@@ -347,7 +360,10 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
 
     expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toContain("no-store");
-    expect((await res.json()).code).toBe("HOME_DESIGNATION_CLOSED");
+    await expect(res.json()).resolves.toHaveProperty(
+      "code",
+      "HOME_DESIGNATION_CLOSED",
+    );
     expect(rpc).not.toHaveBeenCalledWith("designate_home", expect.anything());
   });
 
@@ -364,7 +380,10 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
 
     expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toContain("no-store");
-    expect((await res.json()).code).toBe("HOME_DESIGNATION_CLOSED");
+    await expect(res.json()).resolves.toHaveProperty(
+      "code",
+      "HOME_DESIGNATION_CLOSED",
+    );
     expect(rpc).not.toHaveBeenCalledWith(
       "designate_first_home",
       expect.anything(),

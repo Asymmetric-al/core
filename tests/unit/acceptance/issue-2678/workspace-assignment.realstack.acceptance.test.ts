@@ -1,36 +1,25 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   backendPid,
   waitsOrSettles,
+  readPgFailure,
 } from "./harness";
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+  readRows,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
-
-const KEYS = [
-  "TA",
-  "TB",
-  ...["X", "Y", "U1", "U2", "U4", "U5", "U5b", "Z", "U6", "S", "R"],
-  ...["mXA", "mXB", "mYA", "mU1", "mU2", "mU4", "mU5", "mU5b", "mZ", "mU6"],
-  ...["mS", "mR"],
-  ...["pXA", "pXB", "pY", "pU2", "pU4", "pU5", "pZ", "pU6", "pU6b", "pS"],
-  "pR",
-  ...["wXA", "wXB", "wU2", "wU5", "wZ", "wU6", "wU6b", "wS", "wR"],
-  ...["pdXA", "pdXB", "pdY", "dXA", "dXB", "dY"],
-  ...["tXA", "tXB", "tY", "tNull", "tCross"],
-  ...["frXA", "frXB", "frY", "aXA", "aXB", "aY"],
-  ...["postXA", "postXPred", "postXOther", "postY"],
-  ...["dXA2", "dXAanon", "dXArestr", "pdXA2", "pdXAanon", "pdXAr"],
-] as const;
-
-type Key = (typeof KEYS)[number];
 
 const LOGINS = [
   "X",
@@ -59,40 +48,114 @@ const GRANTS = `
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest part C: the workspace by assignment, on the migrated database (the resolver's five conditions; the entries' refusal, scope, key check and grants)",
   () => {
-    const id = Object.fromEntries(KEYS.map((k) => [k, randomUUID()])) as Record<
-      Key,
-      string
-    >;
+    const id = {
+      TA: randomUUID(),
+      TB: randomUUID(),
+      X: randomUUID(),
+      Y: randomUUID(),
+      U1: randomUUID(),
+      U2: randomUUID(),
+      U4: randomUUID(),
+      U5: randomUUID(),
+      U5b: randomUUID(),
+      Z: randomUUID(),
+      U6: randomUUID(),
+      S: randomUUID(),
+      R: randomUUID(),
+      mXA: randomUUID(),
+      mXB: randomUUID(),
+      mYA: randomUUID(),
+      mU1: randomUUID(),
+      mU2: randomUUID(),
+      mU4: randomUUID(),
+      mU5: randomUUID(),
+      mU5b: randomUUID(),
+      mZ: randomUUID(),
+      mU6: randomUUID(),
+      mS: randomUUID(),
+      mR: randomUUID(),
+      pXA: randomUUID(),
+      pXB: randomUUID(),
+      pY: randomUUID(),
+      pU2: randomUUID(),
+      pU4: randomUUID(),
+      pU5: randomUUID(),
+      pZ: randomUUID(),
+      pU6: randomUUID(),
+      pU6b: randomUUID(),
+      pS: randomUUID(),
+      pR: randomUUID(),
+      wXA: randomUUID(),
+      wXB: randomUUID(),
+      wU2: randomUUID(),
+      wU5: randomUUID(),
+      wZ: randomUUID(),
+      wU6: randomUUID(),
+      wU6b: randomUUID(),
+      wS: randomUUID(),
+      wR: randomUUID(),
+      pdXA: randomUUID(),
+      pdXB: randomUUID(),
+      pdY: randomUUID(),
+      dXA: randomUUID(),
+      dXB: randomUUID(),
+      dY: randomUUID(),
+      tXA: randomUUID(),
+      tXB: randomUUID(),
+      tY: randomUUID(),
+      tNull: randomUUID(),
+      tCross: randomUUID(),
+      frXA: randomUUID(),
+      frXB: randomUUID(),
+      frY: randomUUID(),
+      aXA: randomUUID(),
+      aXB: randomUUID(),
+      aY: randomUUID(),
+      postXA: randomUUID(),
+      postXPred: randomUUID(),
+      postXOther: randomUUID(),
+      postY: randomUUID(),
+      dXA2: randomUUID(),
+      dXAanon: randomUUID(),
+      dXArestr: randomUUID(),
+      pdXA2: randomUUID(),
+      pdXAanon: randomUUID(),
+      pdXAr: randomUUID(),
+    };
+
+    type Key = keyof typeof id;
 
     const wY = () => id.X;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    const s1 = new pg.Client({ connectionString: ADMIN_URL });
-    const s2 = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
+    const s1 = new Client({ connectionString: ADMIN_URL });
+    const s2 = new Client({ connectionString: ADMIN_URL });
 
     type Failure = { code: string; hint: string | null; message: string };
 
-    async function asService<T = Record<string, unknown>>(
+    type ServiceOutcome = { rows: ReturnType<typeof readRows> } | Failure;
+
+    async function asService(
       sql: string,
       params: unknown[] = [],
-      then?: (client: pg.Client) => Promise<void>,
-    ): Promise<{ rows: T[] } | Failure> {
+      then?: (client: Client) => Promise<void>,
+    ): Promise<ServiceOutcome> {
       await admin.query("begin");
 
       try {
         await admin.query(GRANTS);
         await admin.query("set local role service_role");
 
+        let result;
+
         try {
-          const result = await admin.query(sql, params);
+          result = await admin.query(sql, params);
           await admin.query("reset role");
 
           if (then) {
             await then(admin);
           }
-
-          return { rows: result.rows as T[] };
         } catch (error) {
-          const e = error as { code?: string; hint?: string; message?: string };
+          const e = readPgFailure(error);
 
           return {
             code: e.code ?? "?",
@@ -100,12 +163,14 @@ describe.skipIf(!ADMIN_URL)(
             message: e.message ?? String(error),
           };
         }
+
+        return { rows: readRows(result.rows) };
       } finally {
         await admin.query("rollback");
       }
     }
 
-    const rowsOf = <T>(outcome: { rows: T[] } | Failure) => {
+    const rowsOf = (outcome: ServiceOutcome) => {
       if (!("rows" in outcome)) {
         throw new Error(`refused: ${outcome.code} ${outcome.message}`);
       }
@@ -113,12 +178,10 @@ describe.skipIf(!ADMIN_URL)(
       return outcome.rows;
     };
 
-    const ids = (outcome: { rows: { id: string }[] } | Failure) =>
-      rowsOf(outcome)
-        .map((row) => row.id)
-        .sort();
+    const ids = (outcome: ServiceOutcome) =>
+      rowsOf(outcome).map(readRowId).sort();
 
-    beforeAll(async () => {
+    async function prepareWorkspaceAssignments() {
       await Promise.all([admin.connect(), s1.connect(), s2.connect()]);
       const q = (k: Key) => `'${id[k]}'::uuid`;
       const users = LOGINS.map(q).join(", ");
@@ -225,7 +288,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const keyOf = Object.fromEntries(
-        keys.rows.map((row) => [row.id, row.key]),
+        keys.rows.map((row) => [readRowId(row), readColumn(row, "key")]),
       );
 
       expect(keyOf).toEqual({
@@ -235,7 +298,9 @@ describe.skipIf(!ADMIN_URL)(
         [id.tCross]: id.wXA,
         [id.tNull]: null,
       });
-    });
+    }
+
+    beforeAll(prepareWorkspaceAssignments);
 
     afterAll(async () => {
       try {
@@ -298,7 +363,7 @@ describe.skipIf(!ADMIN_URL)(
       ];
 
       const got = rowsOf(
-        await asService<{ i: number; worker: string | null }>(
+        await asService(
           `select c.i, authz.workspace_assignment(c.tenant, c.membership) as worker
              from unnest($1::uuid[], $2::uuid[]) with ordinality as c(tenant, membership, i)
             order by c.i`,
@@ -306,7 +371,9 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      expect(got.map((row) => row.worker)).toEqual(cases.map((c) => c[2]));
+      expect(got.map((row) => readColumn(row, "worker"))).toEqual(
+        cases.map((c) => c[2]),
+      );
     });
 
     it.each(["mU1", "mU5b", "mU6", "mS", "mR"] as const)(
@@ -368,13 +435,13 @@ describe.skipIf(!ADMIN_URL)(
           "select (select count(*) from public.missionary_tasks where title = 'dark')::int + (select count(*) from public.donor_activities where title = 'dark')::int as n",
         );
 
-        expect(dark.rows[0].n).toBe(0);
+        expect(readColumn(dark.rows[0], "n")).toBe(0);
       },
     );
 
     it("reads scope by organization and key: X sees only A's rows in A and B's in B, Y (worker id = X's login) only Y's; the row with no key is not shown; a task names its donor only when the donor carries the task's key (invariant 2, ruling 3, never-1)", async () => {
       const tasks = (tenant: Key, membership: Key) =>
-        asService<{ id: string; donor_id: string | null }>(
+        asService(
           "select id, donor_id from public.missionary_workspace_tasks($1, $2)",
           [id[tenant], id[membership]],
         );
@@ -384,13 +451,16 @@ describe.skipIf(!ADMIN_URL)(
       expect(ids(await tasks("TA", "mYA"))).toEqual([id.tY]);
 
       const donorOf = Object.fromEntries(
-        rowsOf(await tasks("TA", "mXA")).map((row) => [row.id, row.donor_id]),
+        rowsOf(await tasks("TA", "mXA")).map((row) => [
+          readRowId(row),
+          readColumn(row, "donor_id"),
+        ]),
       );
 
       expect(donorOf).toEqual({ [id.tXA]: id.dXA, [id.tCross]: null });
 
       const requests = (tenant: Key, membership: Key) =>
-        asService<{ id: string; donor_name: string }>(
+        asService(
           "select id, donor_name from public.missionary_workspace_follower_requests($1, $2)",
           [id[tenant], id[membership]],
         );
@@ -402,7 +472,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(ids(await requests("TA", "mYA"))).toEqual([id.frY]);
 
       const activities = (tenant: Key, membership: Key) =>
-        asService<{ id: string }>(
+        asService(
           "select id from public.missionary_workspace_activities($1, $2, $3)",
           [id[tenant], id[membership], [id.dXA, id.dXB, id.dY]],
         );
@@ -412,10 +482,10 @@ describe.skipIf(!ADMIN_URL)(
       expect(ids(await activities("TA", "mYA"))).toEqual([id.aY]);
 
       const record = (tenant: Key, membership: Key) =>
-        asService<{ id: string }>(
-          "select id from public.missionary_workspace_record($1, $2)",
-          [id[tenant], id[membership]],
-        );
+        asService("select id from public.missionary_workspace_record($1, $2)", [
+          id[tenant],
+          id[membership],
+        ]);
 
       expect(ids(await record("TA", "mXA"))).toEqual([id.wXA]);
       expect(ids(await record("TB", "mXB"))).toEqual([id.wXB]);
@@ -431,7 +501,7 @@ describe.skipIf(!ADMIN_URL)(
       try {
         expect(
           ids(
-            await asService<{ id: string }>(
+            await asService(
               "select id from public.missionary_owned_tasks($1, $2, $3)",
               [id.X, id.TA, id.mXA],
             ),
@@ -447,11 +517,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("writes: a task X creates in B names X's login and carries X's key in B; Y cannot edit, delete or decide X's rows, nor log on X's partner; a key in a patch is ignored; the record write changes only the caller's worker (invariant 2, never-1)", async () => {
       const created = rowsOf(
-        await asService<{
-          missionary_id: string;
-          ministry_assignment_id: string;
-          tenant_id: string;
-        }>(
+        await asService(
           "select missionary_id, ministry_assignment_id, tenant_id from public.missionary_workspace_task_write($1, $2, 'create', null, $3)",
           [
             id.TB,
@@ -512,7 +578,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const edited = rowsOf(
-        await asService<{ title: string; ministry_assignment_id: string }>(
+        await asService(
           "select title, ministry_assignment_id from public.missionary_workspace_task_write($1, $2, 'update', $3, $4)",
           [
             id.TA,
@@ -528,7 +594,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
       const decided = rowsOf(
-        await asService<{ id: string; status: string; donor_name: string }>(
+        await asService(
           "select id, status, donor_name from public.missionary_workspace_follower_request_write($1, $2, 'update', $3, 'approved', 'comment')",
           [id.TA, id.mXA, id.frXA],
         ),
@@ -551,7 +617,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const logged = rowsOf(
-        await asService<{ donor_id: string; tenant_id: string }>(
+        await asService(
           "select donor_id, tenant_id from public.missionary_workspace_activity_create($1, $2, $3, 'call', 'Phone Call', 'Spoke', now())",
           [id.TA, id.mXA, id.dXA2],
         ),
@@ -559,7 +625,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(logged).toEqual([{ donor_id: id.dXA2, tenant_id: id.TA }]);
 
-      const written = await asService<{ id: string }>(
+      const written = await asService(
         "select id from public.missionary_workspace_record_write($1, $2, $3)",
         [id.TA, id.mYA, { bio: "Y's bio" }],
         async (client) => {
@@ -569,7 +635,12 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(
-            Object.fromEntries(bios.rows.map((row) => [row.id, row.bio])),
+            Object.fromEntries(
+              bios.rows.map((row) => [
+                readColumn(row, "id"),
+                readColumn(row, "bio"),
+              ]),
+            ),
           ).toEqual({ [id.wXA]: null, [wY()]: "Y's bio" });
         },
       );
@@ -579,7 +650,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the post delete entry removes only a post the caller authored under their worker's key, and writes its audit row; a predecessor's post under the key, the caller's post under another worker's key and Y's are not theirs (C2, C3; red: the entry does not exist)", async () => {
       const remove = (membership: Key, post: Key) =>
-        asService<{ id: string | null }>(
+        asService(
           "select public.missionary_workspace_post_delete($1, $2, $3, null, null) as id",
           [id.TA, id[membership], id[post]],
         );
@@ -596,7 +667,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ id: null }]);
       }
 
-      const removed = await asService<{ id: string | null }>(
+      const removed = await asService(
         "select public.missionary_workspace_post_delete($1, $2, $3, '203.0.113.9', 'vitest') as id",
         [id.TA, id.mXA, id.postXA],
         async (client) => {
@@ -605,7 +676,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.postXA],
           );
 
-          expect(left.rows[0].n).toBe(0);
+          expect(readInteger(readColumn(left.rows[0], "n"))).toBe(0);
 
           const audit = await client.query(
             "select user_id, action, resource_type, resource_id, ip_address, user_agent from public.audit_logs where tenant_id = $1 and resource_id = $2",
@@ -630,7 +701,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the partner edit entry writes only a partner of the caller's worker that is shown (explicitly not anonymous, no restricted person) in the statement that writes, and only the edit's columns (C2; red: the entry does not exist)", async () => {
       const write = (membership: Key, donor: Key, patch: unknown) =>
-        asService<{ id: string | null }>(
+        asService(
           "select public.missionary_workspace_donor_write($1, $2, $3, $4) as id",
           [id.TA, id[membership], id[donor], patch],
         );
@@ -648,7 +719,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ id: null }]);
       }
 
-      const edited = await asService<{ id: string | null }>(
+      const edited = await asService(
         "select public.missionary_workspace_donor_write($1, $2, $3, $4) as id",
         [
           id.TA,
@@ -719,7 +790,12 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(
-        Object.fromEntries(result.rows.map((row) => [row.name, row.ok])),
+        Object.fromEntries(
+          result.rows.map((row) => [
+            readColumn(row, "name"),
+            readColumn(row, "ok"),
+          ]),
+        ),
       ).toEqual(Object.fromEntries(names.map((name) => [name, true])));
     });
 
@@ -735,7 +811,7 @@ describe.skipIf(!ADMIN_URL)(
     const UNLINK_XA =
       "with unlinked as (delete from public.account_links where tenant_id = $1 and user_id = $2 returning party_id) update public.missionaries set profile_id = null where tenant_id = $1 and party_id in (select party_id from unlinked)";
 
-    const RACES: Record<string, Race> = {
+    const RACES = {
       "a task X creates": {
         sql: "select id from public.missionary_workspace_task_write($1, $2, 'create', null, $3)",
         params: () => [id.TA, id.mXA, { title: "Raced create" }],
@@ -800,12 +876,21 @@ describe.skipIf(!ADMIN_URL)(
         outcome: CHANGED,
         left: [{ bio: null }],
       },
-    };
+    } satisfies Record<string, Race>;
+
+    function isRace(label: string): label is keyof typeof RACES {
+      return Object.hasOwn(RACES, label);
+    }
 
     it.each(Object.keys(RACES))(
       "two sessions: %s while staff unlink X's worker in A and commit is refused, and nothing is written (never-3; C6: the writers take the login's key lock before they place, so the unplaced answer is 55000; the record write, which holds the worker row, 40001; D-18, AL-2678 worker-keys expand: derivation triggers ended per docs/security/tenant-guard.md so the non-record races take ministry_assignment_key explicitly in the unlink session to prove workspace_place_for_write still serializes on that lock while record_write still serializes on the worker row alone)",
       async (label) => {
-        const race = RACES[label]!;
+        if (!isRace(label)) {
+          throw new Error(`Unknown race ${label}`);
+        }
+
+        const race: Race = RACES[label];
+
         const pid1 = await backendPid(s1);
         const pid2 = await backendPid(s2);
 
@@ -827,13 +912,21 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           await s2.query(UNLINK_XA, [id.TA, id.X]);
-          outcome = s1.query(race.sql, race.params()).then(
-            () => ({ code: "answered", hint: null }),
-            (error: { code?: string; hint?: string }) => ({
-              code: error.code ?? "?",
-              hint: error.hint ?? null,
-            }),
-          );
+
+          const raceAnswer = async () => {
+            try {
+              await s1.query(race.sql, race.params());
+
+              return { code: "answered", hint: null };
+            } catch (error) {
+              const failure = readPgFailure(error);
+
+              return { code: failure.code ?? "?", hint: failure.hint ?? null };
+            }
+          };
+
+          outcome = raceAnswer();
+
           await waitsOrSettles(admin, outcome, pid1, pid2);
           await s2.query("commit");
           const got = await outcome;
@@ -871,7 +964,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.tXA],
         );
 
-        expect(keys.rows[0].key).toBe(id.wXA);
+        expect(readColumn(keys.rows[0], "key")).toBe(id.wXA);
       },
     );
   },

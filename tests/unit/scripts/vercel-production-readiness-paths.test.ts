@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   crossProjectSwitchProblem,
@@ -10,12 +11,17 @@ import {
 } from "../../../scripts/verify/vercel-production-readiness.mjs";
 
 describe("production readiness for serving under paths", () => {
+  const invalidKeys = z.array(
+    z.object({ key: z.string() }).transform(({ key }) => key),
+  );
+
   function inspect(
     app: string,
     values: Record<string, string>,
     envTypes: Record<string, string> = {},
   ) {
-    const project = PROJECTS.find((p) => p.key === app)!;
+    const project = PROJECTS.find((p) => p.key === app);
+    assert.isDefined(project);
 
     return summarizeProjectReadiness({
       project,
@@ -50,7 +56,7 @@ describe("production readiness for serving under paths", () => {
     );
 
     expect(report.unreadableEnv).toContain("FRONT_STAMP_KEY");
-    expect(report.invalidEnv.map((v) => v.key)).not.toContain(
+    expect(invalidKeys.parse(report.invalidEnv)).not.toContain(
       "FRONT_STAMP_KEY",
     );
   });
@@ -95,7 +101,7 @@ describe("production readiness for serving under paths", () => {
     };
 
     const report = inspect("donor", values);
-    expect(report.invalidEnv.map((v) => v.key).sort()).toEqual([
+    expect(invalidKeys.parse(report.invalidEnv).sort()).toEqual([
       "FRONT_ADMIN_ORIGIN",
       "FRONT_STAMP_KEY_MISSIONARY",
     ]);
@@ -116,7 +122,8 @@ describe("production readiness for serving under paths", () => {
       Response.json({ status: "ok", release: { commit: "built" } }),
     );
 
-    const admin = PROJECTS.find((p) => p.key === "admin")!;
+    const admin = PROJECTS.find((p) => p.key === "admin");
+    assert.isDefined(admin);
 
     const health = await readHealth(
       admin,
@@ -201,7 +208,8 @@ describe("readiness compares the switch state each app reports", () => {
       }),
     );
 
-    const project = PROJECTS.find((p) => p.key === "donor")!;
+    const project = PROJECTS.find((p) => p.key === "donor");
+    assert.isDefined(project);
     const health = await readHealth(project, false, true, {}, request);
     expect(health?.serveUnderPaths).toBe(false);
   });
@@ -254,7 +262,7 @@ describe("readiness compares the switch state each app reports", () => {
 const KEY = "k".repeat(32);
 const SECRET = "sb_secret_fixture";
 
-const PATH_VALUES: Record<string, Record<string, string>> = {
+const PATH_VALUES = {
   admin: {
     CORE_SERVE_UNDER_PATHS: "1",
     FRONT_STAMP_KEY: KEY,
@@ -316,8 +324,8 @@ function projectReport(
 describe("#2845 item 6: readiness compares the switch across the three projects", () => {
   it("blocks when the projects' configured values differ, whatever the shell says", () => {
     const reports = [
-      projectReport("admin", PATH_VALUES.admin!),
-      projectReport("missionary", PATH_VALUES.missionary!),
+      projectReport("admin", PATH_VALUES.admin),
+      projectReport("missionary", PATH_VALUES.missionary),
       projectReport("donor", {}),
     ];
 
@@ -339,7 +347,7 @@ describe("#2845 item 6: readiness compares the switch across the three projects"
     ["all off", { admin: {}, missionary: {}, donor: {} }],
   ] as const)("passes when the three agree, %s (guard)", (_label, values) => {
     const reports = (["admin", "missionary", "donor"] as const).map((key) =>
-      projectReport(key, values[key]!),
+      projectReport(key, values[key]),
     );
 
     expect(crossProjectSwitchProblem(reports)).toBeNull();
@@ -354,16 +362,14 @@ describe("#2845 item 8: in path mode the live commit must be the target commit",
   it.each([null, "unknown", "older"])(
     "an app on paths reporting commit %s is not ready",
     (commit) => {
-      expect(projectReport("admin", PATH_VALUES.admin!, commit).ready).toBe(
+      expect(projectReport("admin", PATH_VALUES.admin, commit).ready).toBe(
         false,
       );
     },
   );
 
   it("an app on paths reporting the target commit is ready (guard)", () => {
-    expect(projectReport("admin", PATH_VALUES.admin!, "built").ready).toBe(
-      true,
-    );
+    expect(projectReport("admin", PATH_VALUES.admin, "built").ready).toBe(true);
   });
 
   it.each([null, "unknown"])(
@@ -382,7 +388,7 @@ describe("#2845 item 8: in path mode the live commit must be the target commit",
     (commit, line) => {
       const text = formatReadinessReport({
         commit: "built",
-        reports: [projectReport("admin", PATH_VALUES.admin!, commit)],
+        reports: [projectReport("admin", PATH_VALUES.admin, commit)],
       });
 
       expect(text).toContain(line);

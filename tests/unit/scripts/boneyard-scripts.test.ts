@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import nodePath from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
-const repoRoot = join(import.meta.dirname, "../../..");
+const repoRoot = nodePath.join(import.meta.dirname, "../../..");
 
 const boneyardApps = ["admin", "donor", "missionary"] as const;
 
@@ -15,36 +16,29 @@ const expectedBoneyardBuildScriptOrigins = {
 } as const;
 
 function readRepoFile(relativePath: string): string {
-  return readFileSync(join(repoRoot, relativePath), "utf-8");
+  return readFileSync(nodePath.join(repoRoot, relativePath), "utf-8");
 }
 
-function parsePackageJson(): Record<string, unknown> {
-  return JSON.parse(readRepoFile("package.json")) as Record<string, unknown>;
+function packageScripts() {
+  return z
+    .object({ scripts: z.record(z.string(), z.string()) })
+    .parse(JSON.parse(readRepoFile("package.json"))).scripts;
 }
 
-function boneyardBuildScripts(
-  pkg: Record<string, unknown>,
-): Record<string, string> {
-  const scripts = pkg.scripts as Record<string, string>;
-
+function boneyardBuildScripts() {
   return Object.fromEntries(
-    Object.entries(scripts).filter(([key]) => key.startsWith("boneyard:")),
-  );
-}
-
-function expectsNoindexRobots(source: string, label: string): void {
-  expect(source, `${label}: robots block must disable indexing`).toMatch(
-    /robots:\s*{[\s\S]*index:\s*false[\s\S]*follow:\s*false/,
-  );
-  expect(source, `${label}: googleBot block must disable indexing`).toMatch(
-    /googleBot:\s*{[\s\S]*index:\s*false[\s\S]*follow:\s*false/,
+    Object.entries(packageScripts()).filter(([key]) =>
+      key.startsWith("boneyard:"),
+    ),
   );
 }
 
 describe("boneyard maintenance contract", () => {
   it("runs Missionary account-frame regressions in the hosted smoke suite", () => {
-    const scripts = parsePackageJson().scripts as Record<string, string>;
-    expect(scripts["test:e2e:boneyard:missionary"].split(/\s+/)).toContain(
+    const scripts = packageScripts();
+    const smoke = scripts["test:e2e:boneyard:missionary"];
+    assert.isDefined(smoke);
+    expect(smoke.split(/\s+/)).toContain(
       "tests/e2e/missionary-account-frame.spec.ts",
     );
     expect(readRepoFile(".github/workflows/ci-integration.yml")).toMatch(
@@ -59,11 +53,15 @@ describe("boneyard maintenance contract", () => {
       "apps/missionary/package.json",
       "packages/ui/package.json",
     ]) {
-      const pkg = JSON.parse(readRepoFile(relativePath)) as {
-        devDependencies?: Record<string, string>;
-        dependencies?: Record<string, string>;
-        peerDependencies?: Record<string, string>;
-      };
+      const versions = z.record(z.string(), z.string()).optional();
+
+      const pkg = z
+        .object({
+          devDependencies: versions,
+          dependencies: versions,
+          peerDependencies: versions,
+        })
+        .parse(JSON.parse(readRepoFile(relativePath)));
 
       const version =
         pkg.devDependencies?.["boneyard-js"] ??
@@ -75,12 +73,13 @@ describe("boneyard maintenance contract", () => {
   });
 
   it("uses origin-only URLs in root boneyard build scripts, with no donor capture script (AL-2676: the donor capture route is gone)", () => {
-    const scripts = boneyardBuildScripts(parsePackageJson());
+    const scripts = boneyardBuildScripts();
 
     const buildScripts = Object.entries(scripts).filter(([, command]) =>
       /\bboneyard-js(?:@[^\s]+)?\s+build\s/.test(command),
     );
 
+    const origins = new Map(Object.entries(expectedBoneyardBuildScriptOrigins));
     const expectedNames = Object.keys(expectedBoneyardBuildScriptOrigins);
 
     expect(buildScripts.map(([name]) => name).toSorted()).toEqual(
@@ -88,10 +87,8 @@ describe("boneyard maintenance contract", () => {
     );
 
     for (const [name, command] of buildScripts) {
-      const origin =
-        expectedBoneyardBuildScriptOrigins[
-          name as keyof typeof expectedBoneyardBuildScriptOrigins
-        ];
+      const origin = origins.get(name);
+      assert.isDefined(origin);
 
       expect(command, name).toContain(
         `bunx boneyard-js@1.10.0 build ${origin}`,
@@ -107,7 +104,7 @@ describe("boneyard maintenance contract", () => {
       const registrySource = readRepoFile(registryPath);
 
       expect(
-        existsSync(join(repoRoot, legacyRegistryPath)),
+        existsSync(nodePath.join(repoRoot, legacyRegistryPath)),
         legacyRegistryPath,
       ).toBe(false);
       expect(registrySource, registryPath).toMatch(
@@ -132,7 +129,13 @@ describe("boneyard maintenance contract", () => {
     ];
 
     for (const { path, label } of captureRoutes) {
-      expectsNoindexRobots(readRepoFile(path), label);
+      const source = readRepoFile(path);
+      expect(source, `${label}: robots block must disable indexing`).toMatch(
+        /robots:\s*{[\s\S]*index:\s*false[\s\S]*follow:\s*false/,
+      );
+      expect(source, `${label}: googleBot block must disable indexing`).toMatch(
+        /googleBot:\s*{[\s\S]*index:\s*false[\s\S]*follow:\s*false/,
+      );
     }
   });
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useStudioSaveShortcut } from "../../../../apps/admin/features/studios/studio-save-shortcut";
@@ -72,7 +72,7 @@ afterEach(() => {
 
 describe("studio Save shortcut", () => {
   it("opens the Save dialog from the page and while typing in a field", () => {
-    const openSaveDialog = vi.fn();
+    const openSaveDialog = vi.fn<() => void>();
     render(<Studio openSaveDialog={openSaveDialog} />);
 
     expect(pressSave()).toBe(true);
@@ -84,7 +84,7 @@ describe("studio Save shortcut", () => {
   });
 
   it("takes the key from the browser but opens nothing over another dialog", async () => {
-    const openSaveDialog = vi.fn();
+    const openSaveDialog = vi.fn<() => void>();
 
     const studio = render(
       <Studio openSaveDialog={openSaveDialog} otherDialogOpen />,
@@ -110,14 +110,18 @@ describe("studio Save shortcut", () => {
     expect(openSaveDialog).not.toHaveBeenCalled();
 
     shellAlert.unmount();
-    (document.activeElement as HTMLElement | null)?.blur();
+
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     expect(pressSave()).toBe(true);
     expect(openSaveDialog).toHaveBeenCalledOnce();
   });
 
   it("submits the open Save dialog's form instead of opening another", () => {
-    const openSaveDialog = vi.fn();
-    const onSubmit = vi.fn();
+    const openSaveDialog = vi.fn<() => void>();
+    const onSubmit = vi.fn<() => void>();
     render(
       <Studio
         openSaveDialog={openSaveDialog}

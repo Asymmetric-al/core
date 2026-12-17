@@ -45,16 +45,23 @@ const revokesBackup = (sql: string) => {
       ).test(s),
     ) &&
     revokes.some((s) => {
-      const roles = s
-        .split(/\bFROM\b/i)[1]!
-        .toLowerCase()
-        .split(",")
-        .map((r) => r.trim());
+      const [, list] = s.split(/\bFROM\b/i);
+
+      if (list === undefined) {
+        throw new Error("Missing role list in REVOKE");
+      }
+
+      const roles = new Set(
+        list
+          .toLowerCase()
+          .split(",")
+          .map((r) => r.trim()),
+      );
 
       return (
         /^REVOKE\s+ALL\b/i.test(s) &&
         ["public", "anon", "authenticated", "service_role"].every((r) =>
-          roles.includes(r),
+          roles.has(r),
         )
       );
     })
@@ -74,15 +81,15 @@ const setsLimits = (sql: string) => {
   }
 
   const size =
-    u.match(/file_size_limit\s*=\s*(\d+(?:\s*\*\s*\d+)*)/i)?.[1] ?? "";
+    /file_size_limit\s*=\s*(\d+(?:\s*\*\s*\d+)*)/i.exec(u)?.[1] ?? "";
 
   // Addendum 1: every ARRAY entry must be one of the four quoted image types;
   // any other entry of any kind (e.g. 'application/pdf') fails the predicate.
   const entries = (
-    u.match(/allowed_mime_types\s*=\s*ARRAY\s*\[([^\]]*)\]/i)?.[1] ?? ""
+    /allowed_mime_types\s*=\s*ARRAY\s*\[([^\]]*)\]/i.exec(u)?.[1] ?? ""
   )
     .split(",")
-    .map((e) => e.trim().match(/^'(image\/[a-z+.-]+)'$/)?.[1] ?? "<other>");
+    .map((e) => /^'(image\/[a-z+.-]+)'$/.exec(e.trim())?.[1] ?? "<other>");
 
   return (
     size.split("*").reduce((n, f) => n * Number(f), 1) === H.LIMIT &&
@@ -112,12 +119,10 @@ const recordsFirst = (sql: string) => {
 const restoresRecorded = (sql: string) =>
   new RegExp(`\\b${H.BACKUP.replace(".", "\\.")}\\b`).test(sql) &&
   statements(sql, /^UPDATE\s+storage\.buckets\b/i).some((u) => {
-    const r = u.match(
-      new RegExp(
-        `FROM\\s+${H.BACKUP.replace(".", "\\.")}\\s+(?:AS\\s+)?(\\w+)\\b`,
-        "i",
-      ),
-    )?.[1];
+    const r = new RegExp(
+      `FROM\\s+${H.BACKUP.replace(".", "\\.")}\\s+(?:AS\\s+)?(\\w+)\\b`,
+      "i",
+    ).exec(u)?.[1];
 
     return (
       !!r &&
@@ -140,7 +145,7 @@ const originals = () =>
       statements(
         H.code(H.read(H.INIT)),
         new RegExp(`^CREATE POLICY "${name}"`),
-      )[0]!,
+      )[0],
   );
 
 describe("#2406 static contract", () => {
@@ -411,9 +416,10 @@ describe("#2406 static contract", () => {
 
   it("#2406 criterion 22: the tenant isolation migrate step runs the #2406 real-stack file", () => {
     // The shared check also fails, naming the step, when the file is missing.
-    expectRealstackStep(STEP, [H.REALSTACK], {
-      TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
-    });
+    const step = expectRealstackStep(STEP, [H.REALSTACK]);
+    expect(step.env?.TENANT_GUARD_IT_ADMIN_DATABASE_URL).toBe(
+      `\${{ env.DATABASE_URL }}`,
+    );
   });
 
   it("#2406 criterion 23: init_schema stays byte-identical to 2b028084", () => {

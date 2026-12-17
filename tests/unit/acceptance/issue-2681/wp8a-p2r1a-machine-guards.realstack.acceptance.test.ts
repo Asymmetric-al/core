@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -26,8 +26,9 @@ import {
   tryReport,
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
+import { readInteger, readRow, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -59,7 +60,7 @@ const PARKED_LINK = (caseId: string) => ({
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R1a: the provider-request machine, guards (real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -67,36 +68,44 @@ describe.skipIf(!ADMIN_URL)(
     const intakeRow = async (donationId: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT ctid::text AS ctid, stripe_payment_intent_id, updated_at FROM public.donations WHERE id = $1",
-          [donationId],
-        )
-      ).rows[0] as Record<string, unknown>;
+      return readRow(
+        (
+          await db.query(
+            "SELECT ctid::text AS ctid, stripe_payment_intent_id, updated_at FROM public.donations WHERE id = $1",
+            [donationId],
+          )
+        ).rows[0],
+      );
     };
 
     const auditCount = async (tenantId: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT count(*)::int AS n FROM public.audit_logs WHERE tenant_id = $1",
-          [tenantId],
-        )
-      ).rows[0].n as number;
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.audit_logs WHERE tenant_id = $1",
+              [tenantId],
+            )
+          ).rows[0],
+        ).n,
+      );
     };
 
     const parkedTaskText = async (caseId: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT t.description FROM public.mission_control_tasks AS t
+      return readRow(
+        (
+          await db.query(
+            `SELECT t.description FROM public.mission_control_tasks AS t
              JOIN public.mission_control_task_links AS l ON l.task_id = t.id AND l.tenant_id = t.tenant_id
             WHERE l.record_type = 'payment_repair_case' AND l.record_id = $1`,
-          [caseId],
-        )
-      ).rows[0]?.description as string;
+            [caseId],
+          )
+        ).rows[0],
+      ).description;
     };
 
     it("F1.1 (guard): transition 11 with an intake that already names another object is 23514 intake_names_another_object, leaving the request sending with its lease, the intake on its reference and no audit row; an intake that already names the same object links and its row is not written again", () =>
@@ -222,7 +231,7 @@ describe.skipIf(!ADMIN_URL)(
         await windowEndsIn(db, intake.operationId, 1200);
         const first = await report(db, intake.operationId, 1, unknown(600));
         expect(first).toMatchObject({ outcome: "parked", attempt: 1 });
-        await resolveCase(db, first.case_id as string, "retried");
+        await resolveCase(db, readText(first.case_id), "retried");
 
         const back = await guardUpdate(
           db,
@@ -253,8 +262,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(tasks).toHaveLength(2);
         expect(tasks).toEqual(
           expect.arrayContaining([
-            PARKED_LINK(first.case_id as string),
-            PARKED_LINK(second.case_id as string),
+            PARKED_LINK(readText(first.case_id)),
+            PARKED_LINK(readText(second.case_id)),
           ]),
         );
         await role(db, null);
@@ -264,7 +273,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT DISTINCT task_id FROM public.mission_control_task_links WHERE record_id = ANY($1::text[])",
             [[first.case_id, second.case_id]],
           )
-        ).rows.map((r) => r.task_id as string);
+        ).rows.map((r) => readText(readRow(r).task_id));
 
         expect(taskIds).toHaveLength(2);
         expect(taskIds[0]).not.toBe(taskIds[1]);
@@ -279,12 +288,16 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const taskOf = async (recordId: string) =>
-          (
-            await db.query(
-              "SELECT task_id FROM public.mission_control_task_links WHERE record_id = $1",
-              [recordId],
-            )
-          ).rows[0].task_id as string;
+          readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT task_id FROM public.mission_control_task_links WHERE record_id = $1",
+                  [recordId],
+                )
+              ).rows[0],
+            ).task_id,
+          );
 
         const duplicate = async (
           recordType: string,
@@ -318,7 +331,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const parkedDuplicate = await duplicate(
           "payment_repair_case",
-          second.case_id as string,
+          readText(second.case_id),
           "provider_request_parked",
         );
 
@@ -347,7 +360,9 @@ describe.skipIf(!ADMIN_URL)(
           label: string,
           operationId: string,
           attemptNumber: number,
-          result: object,
+          result:
+            | ReturnType<typeof succeeded | typeof notPerformed>
+            | { result: "refused" },
         ) => {
           const before = await rowOf(db, operationId);
           const r = await tryReport(db, operationId, attemptNumber, result);
@@ -443,10 +458,10 @@ describe.skipIf(!ADMIN_URL)(
         await windowEndsIn(db, intake.operationId, -1);
         const parked = await claim(db, intake.operationId);
         expect(parked).toMatchObject({ outcome: "parked" });
-        const text = await parkedTaskText(parked.case_id as string);
+        const text = await parkedTaskText(readText(parked.case_id));
         expect(text).toMatch(
           new RegExp(
-            `\\(window_passed\\)\\. The retry that was asked for does not fit before the send deadline .+\\. Repair case ${parked.case_id} may retry it only while a retry still leaves fifteen minutes before that deadline; otherwise the request is adopted or abandoned\\.$`,
+            `\\(window_passed\\)\\. The retry that was asked for does not fit before the send deadline .+\\. Repair case ${readText(parked.case_id)} may retry it only while a retry still leaves fifteen minutes before that deadline; otherwise the request is adopted or abandoned\\.$`,
           ),
         );
         expect(text).not.toContain("can only be");
@@ -460,10 +475,10 @@ describe.skipIf(!ADMIN_URL)(
         await claim(db, intake.operationId);
         const parked = await report(db, intake.operationId, 1, unknown());
         expect(parked).toMatchObject({ outcome: "parked" });
-        const text = await parkedTaskText(parked.case_id as string);
+        const text = await parkedTaskText(readText(parked.case_id));
         expect(text).toMatch(
           new RegExp(
-            `\\(attempts_exhausted\\); repair case ${parked.case_id} needs a decision before the send deadline .+\\.$`,
+            `\\(attempts_exhausted\\); repair case ${readText(parked.case_id)} needs a decision before the send deadline .+\\.$`,
           ),
         );
       }));

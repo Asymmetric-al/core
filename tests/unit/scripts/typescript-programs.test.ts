@@ -152,12 +152,14 @@ describe("root, scripts and tooling programs", () => {
 
     expect(turbo).toMatchObject({
       tasks: {
-        typecheck: {
-          dependsOn: expect.arrayContaining(["//#typecheck:programs"]),
-        },
         "//#typecheck:programs": { outputs: [] },
       },
     });
+
+    expect(turbo).toHaveProperty(
+      ["tasks", "typecheck", "dependsOn"],
+      expect.arrayContaining(["//#typecheck:programs"]),
+    );
 
     const workflow = readFileSync(
       path.join(root, ".github/workflows/ci.yml"),

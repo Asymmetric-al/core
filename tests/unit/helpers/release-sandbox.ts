@@ -12,6 +12,10 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { z } from "zod";
+
+const commandArgs = z.array(z.string());
+
 export const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 export const PRODUCTION_SCRIPT = path.join(
@@ -121,7 +125,7 @@ export function createReleaseSandbox({
   const bunLog = path.join(root, "bun.log");
   const gitLog = path.join(root, "git.log");
 
-  const env: Record<string, string> = {
+  const env = {
     PATH: bin,
     HOME: root,
     GIT_CONFIG_NOSYSTEM: "1",
@@ -178,7 +182,7 @@ export function createReleaseSandbox({
       ? readFileSync(file, "utf-8")
           .split("\n")
           .filter(Boolean)
-          .map((line) => JSON.parse(line) as string[])
+          .map((line) => commandArgs.parse(JSON.parse(line)))
       : [];
 
   return {

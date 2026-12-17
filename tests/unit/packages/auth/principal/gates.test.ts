@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { vi, assert, afterAll, describe, expect, it } from "vitest";
 
 import { TA, TB, TC, U1, fakeReader, row } from "./fixtures";
 import { resolveActiveAssignment } from "../../../../../packages/auth/principal/assignment";
@@ -29,7 +29,7 @@ const repoRoot = fileURLToPath(new URL("../../../../../", import.meta.url));
 const PRINCIPAL_DIR = "packages/auth/principal";
 
 const fixture = (name: string) =>
-  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf-8");
+  readFileSync(new URL(`fixtures/${name}`, import.meta.url), "utf-8");
 
 function sources(dir = path.join(repoRoot, PRINCIPAL_DIR)): [string, string][] {
   return readdirSync(dir).flatMap((name) => {
@@ -53,7 +53,11 @@ function sources(dir = path.join(repoRoot, PRINCIPAL_DIR)): [string, string][] {
 type Resolve = (
   input: ResolveAssignmentInput,
   reader: AssignmentReader,
-) => Promise<{ ok: boolean; assignment?: unknown; reason?: string }>;
+) => Promise<{
+  ok: boolean;
+  assignment?: { assignmentId?: string; tenantId?: unknown };
+  reason?: string;
+}>;
 
 /**
  * Gate 2 (assignment half): user U1 holds a TA staff hat, a TB donor hat and
@@ -73,7 +77,7 @@ async function gate2Violations(resolve: Resolve): Promise<string[]> {
       resolve(
         {
           userId: U1,
-          roleClass: r.role as ResolveAssignmentInput["roleClass"],
+          roleClass: r.role,
           proposedAssignmentId: r.id,
         },
         fakeReader(rows),
@@ -82,11 +86,13 @@ async function gate2Violations(resolve: Resolve): Promise<string[]> {
   );
 
   results.forEach((res, i) => {
-    const a = res.assignment as { assignmentId?: string; tenantId?: unknown };
+    const a = res.assignment;
+    const expected = rows[i];
+    assert.isDefined(expected);
 
-    if (!res.ok || a?.assignmentId !== rows[i]!.id) {
+    if (!res.ok || a?.assignmentId !== expected.id) {
       out.push(`hat ${i}: not resolved to its own row`);
-    } else if (a.tenantId !== rows[i]!.tenant_id) {
+    } else if (a.tenantId !== expected.tenant_id) {
       out.push(`hat ${i}: tenant ${String(a.tenantId)} is not its row's`);
     }
 
@@ -143,9 +149,9 @@ describe("Gate 2 (assignment half, criterion 9 S)", () => {
     const file = path.join(scratch, "poison-gate2.mjs");
     writeFileSync(file, fixture("poison-gate2.ts.txt"));
 
-    const poison = (await import(
-      /* @vite-ignore */ pathToFileURL(file).href
-    )) as { resolveActiveAssignment: Resolve };
+    const poison = await vi.importActual<{ resolveActiveAssignment: Resolve }>(
+      pathToFileURL(file).href,
+    );
 
     await expect(
       gate2Violations(poison.resolveActiveAssignment),

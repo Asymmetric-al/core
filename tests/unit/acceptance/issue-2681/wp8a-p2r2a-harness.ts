@@ -1,17 +1,24 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { attempt, enterAs, paymentIntent, role } from "./wp8a-p2r1a-harness";
-import type { Attempt, Outcome, Row, Side } from "./wp8a-p2r1a-harness";
+import type { Attempt, Side } from "./wp8a-p2r1a-harness";
 
 import type pg from "pg";
+import {
+  readCommand,
+  readRow,
+  readInteger,
+  readRowId,
+  readRows,
+} from "./postgres-result";
 
 export * from "./wp8a-p2r1a-harness";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-export const MIGRATIONS = join(ROOT, "supabase/migrations");
+export const MIGRATIONS = path.join(ROOT, "supabase/migrations");
 
 export const R2A_FILES = [
   "fee_cover_key",
@@ -25,13 +32,15 @@ export function r2aMigration(name: (typeof R2A_FILES)[number]) {
   const pattern = new RegExp(`^\\d{14}_wp8a2_r2a_${name}\\.sql$`);
   const names = readdirSync(MIGRATIONS).filter((n) => pattern.test(n));
 
-  if (names.length !== 1) {
+  const [file] = names;
+
+  if (names.length !== 1 || file === undefined) {
     throw new Error(`expected one migration matching ${pattern}`);
   }
 
   return {
-    name: names[0]!,
-    text: readFileSync(join(MIGRATIONS, names[0]!), "utf-8"),
+    name: file,
+    text: readFileSync(path.join(MIGRATIONS, file), "utf-8"),
   };
 }
 
@@ -52,24 +61,26 @@ export async function feeFund(db: pg.Client, side: Side) {
   await role(db, null);
 
   const existing = (
-    await db.query(
+    await db.query<{ id: string }>(
       `SELECT id FROM public.funds
         WHERE legal_entity_id = $1 AND system_purpose = 'fee_cover'`,
       [side.entity],
     )
-  ).rows[0] as { id: string } | undefined;
+  ).rows[0];
 
   if (existing) {
     return existing.id;
   }
 
-  return (
-    await db.query(
-      `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose)
+  return readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose)
        VALUES ($1, $2, 'Fee cover', 'fee_cover') RETURNING id`,
-      [side.tenant, side.entity],
-    )
-  ).rows[0].id as string;
+        [side.tenant, side.entity],
+      )
+    ).rows[0],
+  );
 }
 
 export async function missionary(db: pg.Client, side: Side, entity?: string) {
@@ -80,13 +91,15 @@ export async function missionary(db: pg.Client, side: Side, entity?: string) {
     [side.tenant, party],
   );
 
-  return (
-    await db.query(
-      `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+  return readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
        VALUES ($1, $2, $3) RETURNING id`,
-      [side.tenant, entity ?? side.entity, party],
-    )
-  ).rows[0].id as string;
+        [side.tenant, entity ?? side.entity, party],
+      )
+    ).rows[0],
+  );
 }
 
 export async function insertLines(
@@ -185,7 +198,7 @@ export type PaymentEvent = {
   livemode?: boolean;
   account?: string;
   objectLivemode?: unknown;
-  payload?: (event: Record<string, unknown>) => Record<string, unknown>;
+  payload?: (event: ReturnType<typeof readRow>) => ReturnType<typeof readRow>;
   rawText?: (text: string) => string;
 };
 
@@ -195,7 +208,7 @@ export function eventPayload(side: Side, e: PaymentEvent, id: string) {
   const type = e.type ?? "payment_intent.succeeded";
   const amount = e.amount ?? 10_300;
 
-  const payload: Record<string, unknown> = {
+  const payload = {
     id,
     object: "event",
     api_version: "2026-10-28.acacia",
@@ -223,13 +236,17 @@ export function eventPayload(side: Side, e: PaymentEvent, id: string) {
   return payload;
 }
 
+function decodeEvent(json: string) {
+  return readRow(JSON.parse(json));
+}
+
 export async function storeEvent(db: pg.Client, side: Side, e: PaymentEvent) {
   const stripeEventId = `evt_${randomUUID().replaceAll("-", "")}`;
   const base = eventPayload(side, e, stripeEventId);
-  const created = base.created as number;
+  const created = base.created;
 
   const payload = e.payload
-    ? e.payload(JSON.parse(JSON.stringify(base)) as Record<string, unknown>)
+    ? e.payload(decodeEvent(JSON.stringify(base)))
     : base;
 
   const text = (e.rawText ?? ((t: string) => t))(JSON.stringify(payload));
@@ -239,28 +256,30 @@ export async function storeEvent(db: pg.Client, side: Side, e: PaymentEvent) {
   );
   await role(db, "service_role");
 
-  const id = (
-    await db.query(
-      `INSERT INTO public.stripe_connect_events
+  const id = readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.stripe_connect_events
          (tenant_id, stripe_event_id, event_type, livemode, provider_account_id,
           event_created_at, payload_sha256, raw_payload)
        VALUES ($1, $2, $3, $4, $5, to_timestamp($6), $7, $8::jsonb)
        RETURNING id`,
-      [
-        side.tenant,
-        stripeEventId,
-        e.type ?? "payment_intent.succeeded",
-        e.livemode ?? false,
-        side.account,
-        created,
-        createHash("sha256").update(text).digest("hex"),
-        text,
-      ],
-    )
-  ).rows[0].id as string;
+        [
+          side.tenant,
+          stripeEventId,
+          e.type ?? "payment_intent.succeeded",
+          e.livemode ?? false,
+          side.account,
+          created,
+          createHash("sha256").update(text).digest("hex"),
+          text,
+        ],
+      )
+    ).rows[0],
+  );
 
   await role(db, null);
-  const object = (base.data as { object: { id: string } }).object;
+  const { object } = base.data;
 
   return { id, stripeEventId, pi: object.id, payload };
 }
@@ -284,7 +303,7 @@ function answered(operation: string, r: Attempt) {
     throw new Error(`${operation} refused: ${r.code} ${r.message}`);
   }
 
-  return r.rows[0]!.r as Outcome;
+  return readCommand(r.rows[0]);
 }
 
 export const claimEvent = async (db: pg.Client, eventId: string) =>
@@ -310,7 +329,7 @@ export async function apply(db: pg.Client, eventId: string, attemptNo = 1) {
     throw new Error(`apply refused: ${r.code} ${r.message}`);
   }
 
-  return r.rows[0]!.r as Outcome;
+  return readCommand(r.rows[0]);
 }
 
 export const failEvent = async (
@@ -335,7 +354,7 @@ export async function work(db: pg.Client, eventId: string) {
     throw new Error(`claim answered ${JSON.stringify(claimed)}`);
   }
 
-  return await apply(db, eventId, claimed.attempt as number);
+  return await apply(db, eventId, readInteger(claimed.attempt));
 }
 
 export async function core(db: pg.Client, tenant: string, eventId: string) {
@@ -357,7 +376,7 @@ export const coreOutcome = (a: Attempt) => {
     throw new Error(`core refused: ${a.code} ${a.message}`);
   }
 
-  return a.rows[0]!.r as Outcome;
+  return readCommand(a.rows[0]);
 };
 
 export async function recordReference(
@@ -376,7 +395,7 @@ export async function moneyRows(db: pg.Client, tenant: string) {
   await role(db, null);
 
   const q = async (sql: string) =>
-    (await db.query(sql, [tenant])).rows as Row[];
+    readRows((await db.query(sql, [tenant])).rows);
 
   return {
     intakes: await q(
@@ -417,25 +436,27 @@ export const digest = (rows: unknown) =>
 export async function eventRow(db: pg.Client, eventId: string) {
   await role(db, null);
 
-  return (
-    await db.query(
-      `SELECT processing_status, process_attempts, lease_expires_at, processing_outcome
+  return readRow(
+    (
+      await db.query(
+        `SELECT processing_status, process_attempts, lease_expires_at, processing_outcome
          FROM public.stripe_connect_events WHERE id = $1`,
-      [eventId],
-    )
-  ).rows[0] as Row;
+        [eventId],
+      )
+    ).rows[0],
+  );
 }
 
 export async function syncLease(db: pg.Client, side: Side) {
   await role(db, null);
 
   return (
-    await db.query(
+    await db.query<{ sync_lease_event_id: string | null }>(
       `SELECT sync_lease_event_id FROM public.payment_provider_accounts
         WHERE tenant_id = $1 AND provider_account_id = $2`,
       [side.tenant, side.account],
     )
-  ).rows[0]?.sync_lease_event_id as string | null;
+  ).rows[0]?.sync_lease_event_id;
 }
 
 export const succeeded = (pi: string, amount = 10_300, metadata = {}) => ({

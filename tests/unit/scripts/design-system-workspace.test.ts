@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { ESLint } from "eslint";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { lintInvocation } from "../../../tooling/eslint-config/lint.mjs";
 import {
@@ -47,9 +48,18 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
         overrideConfigFile: invocation.configFile,
       });
 
-      const effective = await eslint.calculateConfigForFile(
-        path.join(workspaceRoot, "components/new-consumer.tsx"),
-      );
+      const effective = z
+        .object({
+          languageOptions: z.object({
+            parser: z.object({ meta: z.object({ name: z.string() }) }),
+          }),
+          rules: z.record(z.string(), z.array(z.unknown())),
+        })
+        .parse(
+          await eslint.calculateConfigForFile(
+            path.join(workspaceRoot, "components/new-consumer.tsx"),
+          ),
+        );
 
       expect(effective.languageOptions.parser.meta.name).toContain(
         "typescript-eslint",
@@ -63,7 +73,7 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
         "no-unknown-classes",
         "require-static-classes",
       ]) {
-        expect(effective.rules[`shadcn/${name}`][0]).toBe(2);
+        expect(effective.rules[`shadcn/${name}`]?.[0]).toBe(2);
       }
     },
   );

@@ -100,8 +100,11 @@ Central tests under `tests/` have lint-context programs instead: a
 directory-rooted `tsconfig.json` per alias owner (Admin, Donor, Missionary, the
 UI package, CMS and the Donor acceptance directory `issue-2364`) and the
 fallback `tests/tsconfig.json`, so typed lint sees them with strict options and
-the aliases of the code they test. They are not compiled as a gate; compiling
-them is the follow-up #2732.
+the aliases of the code they test. The fallback, app and UI test programs also
+include `ES2023.Array` and `ES2024.Promise`. These declare `findLast`, `toSorted`
+and `Promise.withResolvers` for tests running on Node 24. Product targets and
+library declarations stay unchanged. Compiling the central tests as a gate is
+the follow-up #2732.
 [Typed controls](../../tests/unit/scripts/typescript-lint-programs.test.ts)
 prove each one runs strict with working aliases. The
 [program inventory](../../openspec/changes/adopt-ultracite-quality-toolchain/program-inventory.json)

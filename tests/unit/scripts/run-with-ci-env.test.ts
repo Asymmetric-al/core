@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { applyMissionControlCloudEnvDefaults } from "../../../scripts/dev/setup-mission-control-cloud.mjs";
 import {
@@ -37,7 +38,7 @@ describe("run-with-ci-env", () => {
         [
           "# comment",
           "PLAIN=value",
-          'DOUBLE_QUOTED=\"quoted value\"',
+          'DOUBLE_QUOTED="quoted value"',
           "SINGLE_QUOTED='single value'",
           "WITH_EQUALS=left=right",
           "INVALID_LINE",
@@ -86,12 +87,13 @@ describe("run-with-ci-env", () => {
       ].join("\n"),
     );
 
-    const env: Record<string, string> = { EXISTING: "already-set" };
+    const env = { EXISTING: "already-set" };
+
     loadLocalEnvFiles({ repoRoot: tempRoot, env, loadEnvFile: undefined });
 
     expect(env.EXISTING).toBe("already-set");
-    expect(env.LOCAL_ONLY).toBe("");
-    expect(env.SHARED).toBe("from-local");
+    expect(env).toHaveProperty("LOCAL_ONLY", "");
+    expect(env).toHaveProperty("SHARED", "from-local");
   });
 
   it("keeps explicit fixture mode independent of local credentials", async () => {
@@ -104,7 +106,7 @@ describe("run-with-ci-env", () => {
       );
     }
 
-    const env: Record<string, string> = {
+    const env = {
       ASYM_USE_CI_ENV_DEFAULTS: "1",
       E2E_AUTH_BYPASS: "false",
     };
@@ -120,15 +122,16 @@ describe("run-with-ci-env", () => {
   it("still loads local inputs when fixture mode is explicitly disabled", async () => {
     const tempRoot = await createTempDir("run-with-ci-env-live");
     await writeFile(path.join(tempRoot, ".env.local"), "LOCAL_INPUT=fixture\n");
-    const env: Record<string, string> = { ASYM_USE_CI_ENV_DEFAULTS: "0" };
+
+    const env = { ASYM_USE_CI_ENV_DEFAULTS: "0" };
 
     loadLocalEnvFiles({ repoRoot: tempRoot, env, loadEnvFile: undefined });
 
-    expect(env.LOCAL_INPUT).toBe("fixture");
+    expect(env).toHaveProperty("LOCAL_INPUT", "fixture");
   });
 
   it("removes inherited NO_COLOR when launching Playwright", () => {
-    const env = normalizeEnvForCommand(
+    const env: unknown = normalizeEnvForCommand(
       {
         FORCE_COLOR: "",
         NO_COLOR: "1",
@@ -195,7 +198,9 @@ describe("run-with-ci-env sets E2E_AUTH_TENANT_ID beside E2E_AUTH_BYPASS (AL-267
 
     expect(result.status, result.stderr).toBe(0);
 
-    return JSON.parse(result.stdout) as [string | null, string | null];
+    return z
+      .tuple([z.string().nullable(), z.string().nullable()])
+      .parse(JSON.parse(result.stdout));
   }
 
   it.each<Record<string, string>>([
@@ -452,7 +457,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
       );
 
       expect(result.status).toBe(3);
-      const out = result.stdout.toString();
+      const out = z.string().parse(result.stdout);
       const before = out.search(/^==> Memory before the command$/mu);
       const ran = out.search(/^COMMAND RAN$/mu);
       const after = out.search(/^==> Memory after the command$/mu);

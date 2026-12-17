@@ -1,58 +1,139 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { NextRequest } from "next/server";
+import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
+import {
+  ADDRESS_CHANGE_CREDENTIAL,
+  POST,
+} from "../../../packages/api/src/auth/email-change-request";
+import {
+  openWithVerifier,
+  verifierDigest,
+} from "../../../packages/api/src/auth/link-seal";
+
+import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
+import type {
+  AuthMailRequest,
+  AuthMailAnchor,
+} from "../../../packages/api/src/identity/auth-mail-store";
+import type { issueAddressChange } from "../../../packages/api/src/identity/protected-links";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
+});
+
+const unexpected: string[] = [];
 
 const h = vi.hoisted(() => ({
-  after: [] as (() => Promise<void> | void)[],
+  after: new Array<() => Promise<void>>(),
   person: null as { id: string; email: string } | null,
   check: vi.fn(),
-  sender: vi.fn(),
-  send: vi.fn(),
+  sender:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
+    >(),
+  send: vi.fn<(request: AuthMailRequest, mail: AuthMail) => Promise<boolean>>(),
   take: vi.fn(),
-  suppressed: vi.fn(),
+  suppressed: vi.fn<(tenantId: string, email: string) => Promise<boolean>>(),
   refuse: vi.fn(),
-  deliver: vi.fn(),
+  deliver:
+    vi.fn<
+      (
+        request: AuthMailRequest,
+        mail: AuthMail,
+        anchor: AuthMailAnchor,
+      ) => Promise<{ status: string }>
+    >(),
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
-  issue: vi.fn(),
+  issue: vi.fn<typeof issueAddressChange>(),
   admit: vi.fn(),
   epoch: vi.fn(),
   context: vi.fn(),
   end: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count and release the Next after callbacks for each address-change request, including refusals that must queue nothing.
 vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<typeof import("next/server")>()),
   after: (task: () => Promise<void>) => {
     h.after.push(task);
   },
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      getUser: async () =>
-        h.person
-          ? { data: { user: h.person }, error: null }
-          : {
-              data: { user: null },
-              error: { name: "AuthSessionMissingError", status: 400 },
-            },
+function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
+
+  const work = createWorkStore({
+    page: request.nextUrl.pathname,
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: { default: { stale: 0, revalidate: 0, expire: 60 } },
+      cacheComponents: true,
+      validationLevel: "warning",
+      staticPageGenerationTimeout: 60,
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 60_000,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: undefined,
+      onClose: vi.fn<(callback: () => void) => void>(),
+      onAfterTaskError: undefined,
     },
-  }),
-}));
+  });
+
+  return workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, read),
+  );
+}
+
+const token = "fixture-access";
+
+function cookieFor(userId: string) {
+  const session = {
+    access_token: token,
+    refresh_token: "fixture-refresh",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: userId },
+  };
+
+  return `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+}
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: h.context,
 }));
 
 vi.mock("../../../packages/api/src/auth/password", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
+  ...(await importActual<
+    typeof import("../../../packages/api/src/auth/password")
+  >()),
   checkCurrentPassword: h.check,
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
-  readAuthSender: h.sender,
 }));
 
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
@@ -71,15 +152,6 @@ vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   deliverAuthMail: h.deliver,
 }));
 
-import {
-  ADDRESS_CHANGE_CREDENTIAL,
-  POST,
-} from "../../../packages/api/src/auth/email-change-request";
-import {
-  openWithVerifier,
-  verifierDigest,
-} from "../../../packages/api/src/auth/link-seal";
-
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
 const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -95,7 +167,7 @@ const CURRENT = "person@example.test";
 const MEMBERSHIP = "b0b0b0b0-0000-4000-8000-0000000000b1";
 const ROLE_OF = { staff: "staff", missionary: "missionary", donor: "donor" };
 
-function holding(role: string, overrides: Record<string, unknown> = {}) {
+function holding(role: string, overrides: { userId?: string } = {}) {
   return {
     assignment: {
       userId: USER,
@@ -111,8 +183,9 @@ function ask(
   body: unknown,
   headers: Record<string, string> = {},
 ): Promise<Response> {
-  return POST(
-    new Request("https://app.asymmetric.al/admin/api/auth/email-change", {
+  const message = new Request(
+    "https://app.asymmetric.al/admin/api/auth/email-change",
+    {
       method: "POST",
       headers: {
         host: "app.asymmetric.al",
@@ -122,7 +195,20 @@ function ask(
         ...headers,
       },
       body: JSON.stringify(body),
-    }),
+    },
+  );
+
+  const incoming = new Headers(message.headers);
+
+  if (h.person) {
+    incoming.set(
+      "cookie",
+      `__Host-sb-mail-auth-token=${cookieFor(h.person.id)}`,
+    );
+  }
+
+  return inRequest(new NextRequest(message.url, { headers: incoming }), () =>
+    POST(message),
   );
 }
 
@@ -136,6 +222,57 @@ async function runAfter() {
 }
 
 beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "fixture");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://mail.example.test");
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const senderRequest = new Request(input, init);
+
+      if (
+        senderRequest.method === "GET" &&
+        senderRequest.url === "https://mail.example.test/auth/v1/user" &&
+        senderRequest.headers.get("apikey") === "fixture" &&
+        senderRequest.headers.get("authorization") === `Bearer ${token}` &&
+        h.person
+      ) {
+        return Response.json(h.person);
+      }
+
+      if (
+        senderRequest.method === "POST" &&
+        senderRequest.url ===
+          "https://sender.example.test/rest/v1/rpc/mail_read_tenant_sender" &&
+        senderRequest.headers.get("apikey") === "fixture-sender-key"
+      ) {
+        const { p_tenant_id: tenantId } = z
+          .strictObject({ p_tenant_id: z.string() })
+          .parse(await senderRequest.json());
+
+        const sender = await h.sender(tenantId);
+
+        if (!sender) {
+          return Response.json(null);
+        }
+
+        return Response.json({
+          id: "sender",
+          tenant_id: tenantId,
+          is_connected: true,
+          domain_authenticated: true,
+          default_from_email: sender.fromEmail,
+          default_from_name: sender.fromName,
+          reply_to_email: sender.replyTo,
+          resend_api_key_encrypted: encryptResendApiKey(sender.apiKey),
+        });
+      }
+
+      unexpected.push(senderRequest.url);
+      throw new Error("Unexpected sender request");
+    },
+  );
+
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   h.after.length = 0;
@@ -174,14 +311,10 @@ beforeEach(() => {
         : null,
   );
   h.deliver.mockReset();
-  h.deliver.mockImplementation(
-    async (
-      request: { tenantId: string; recipient: { email: string } },
-      mail: unknown,
-    ) =>
-      (await h.suppressed(request.tenantId, request.recipient.email))
-        ? { status: "suppressed" }
-        : { status: (await h.send(request, mail)) ? "sent" : "failed" },
+  h.deliver.mockImplementation(async (request, mail) =>
+    (await h.suppressed(request.tenantId, request.recipient.email))
+      ? { status: "suppressed" }
+      : { status: (await h.send(request, mail)) ? "sent" : "failed" },
   );
   h.lease.mockResolvedValue(LEASE);
   h.extend.mockResolvedValue(true);
@@ -197,8 +330,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a login's sign-in e-mail on Core's name", () => {
@@ -233,9 +368,12 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     expect(response.status).toBe(200);
     await runAfter();
 
-    const url = new URL(
-      /open this link: (\S+)/.exec(h.send.mock.calls[0]![1].text)![1]!,
-    );
+    const firstCall = h.send.mock.calls[0];
+    assert.isDefined(firstCall);
+
+    const href = /open this link: (\S+)/.exec(firstCall[1].text)?.[1];
+    assert.isDefined(href);
+    const url = new URL(href);
 
     expect(url.pathname.startsWith("/auth/link/")).toBe(true);
   });
@@ -297,7 +435,8 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     });
     const wrong = await change(CURRENT);
     expect(wrong.status).toBe(403);
-    expect(((await wrong.json()) as { code: string }).code).toBe(
+    await expect(wrong.json()).resolves.toHaveProperty(
+      "code",
       "CURRENT_PASSWORD_REFUSED",
     );
   });
@@ -310,7 +449,8 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     });
     const response = await change();
     expect(response.status).toBe(403);
-    expect(((await response.json()) as { code: string }).code).toBe(
+    await expect(response.json()).resolves.toHaveProperty(
+      "code",
       "CURRENT_PASSWORD_REFUSED",
     );
     expect(h.check).toHaveBeenCalledWith(
@@ -340,7 +480,9 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     expect(order).toEqual(["epoch", "check"]);
     expect(h.epoch).toHaveBeenCalledWith(USER);
     await runAfter();
-    expect(h.issue.mock.calls[0]![0]).toMatchObject({ expectedEpoch: 4 });
+    const firstCall1 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall1);
+    expect(firstCall1[0]).toMatchObject({ expectedEpoch: 4 });
     expect(h.send).toHaveBeenCalledTimes(2);
 
     h.issue.mockResolvedValue(null);
@@ -356,7 +498,8 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     h.check.mockClear();
     const unread = await change();
     expect(unread.status).toBe(503);
-    expect(((await unread.json()) as { code: string }).code).toBe(
+    await expect(unread.json()).resolves.toHaveProperty(
+      "code",
       "EMAIL_CHANGE_UNAVAILABLE",
     );
     expect(h.check).not.toHaveBeenCalled();
@@ -381,7 +524,11 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       h.check.mockResolvedValue(refusal);
       const response = await change();
       expect(response.status, refusal.code).toBe(refusal.status);
-      const body = (await response.json()) as { code: string; error: string };
+
+      const body = z
+        .object({ code: z.string(), error: z.string() })
+        .parse(await response.json());
+
       expect(body.code, refusal.code).toMatch(/^EMAIL_CHANGE_/);
       expect(body.error, refusal.code).toMatch(/links/);
       expect(body.error, refusal.code).not.toMatch(
@@ -431,7 +578,9 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     await runAfter();
     expect(h.take).toHaveBeenCalledWith(CURRENT, "198.51.100.23");
     expect(h.issue).toHaveBeenCalledOnce();
-    const issued = h.issue.mock.calls[0]![0];
+    const firstCall2 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall2);
+    const issued = firstCall2[0];
     expect(issued).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
       membershipId: MEMBERSHIP,
@@ -451,21 +600,26 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       CURRENT,
       "next@example.test",
     ]);
-    expect(sends[0]!.request.requestId).toMatch(/^[0-9a-f-]{36}$/);
+    const send1 = sends[0];
+    assert.isDefined(send1);
+    expect(send1.request.requestId).toMatch(/^[0-9a-f-]{36}$/);
 
     for (const [index, side] of [
       [0, "current"],
       [1, "fresh"],
     ] as const) {
-      const send = sends[index]!;
+      const send = sends[index];
+      assert.isDefined(send);
       const link = issued[side];
+      const send2 = sends[0];
+      assert.isDefined(send2);
       expect(send.request).toEqual({
         tenantId: TENANT,
         purpose:
           side === "current"
             ? "auth_address_change_current"
             : "auth_address_change_new",
-        requestId: sends[0]!.request.requestId,
+        requestId: send2.request.requestId,
         recipient: {
           kind: side === "current" ? "login" : "typed",
           id: USER,
@@ -473,10 +627,13 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
         },
       });
       expect(JSON.stringify(send.request)).not.toContain(link.selector);
-      const url = new URL(/open this link: (\S+)/.exec(send.mail.text)![1]!);
+      const href = /open this link: (\S+)/.exec(send.mail.text)?.[1];
+      assert.isDefined(href);
+      const url = new URL(href);
       expect(url.origin).toBe("https://a.example.test");
       expect(url.pathname).toBe(`/admin/auth/link/${link.selector}`);
-      const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(url.hash)![1]!;
+      const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(url.hash)?.[1];
+      assert.isDefined(verifier);
       expect(
         link.verifierDigest.equals(verifierDigest(link.selector, verifier)),
       ).toBe(true);
@@ -522,11 +679,12 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       expect(h.send, why).not.toHaveBeenCalled();
     }
 
+    const requestIdMatcher: unknown = expect.stringMatching(/^[0-9a-f-]{36}$/);
     expect(h.refuse).toHaveBeenCalledWith(
       {
         tenantId: TENANT,
         purpose: "auth_address_change_current",
-        requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        requestId: requestIdMatcher,
         recipient: { kind: "login", id: USER, email: CURRENT },
       },
       { membershipId: MEMBERSHIP },
@@ -571,8 +729,12 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       expect(response.status, why).toBe(200);
       await runAfter();
       expect(h.issue, why).toHaveBeenCalledOnce();
-      expect(h.issue.mock.calls[0]![0], why).toMatchObject({ deliverNew });
-      const issued = h.issue.mock.calls[0]![0];
+      const firstCall3 = h.issue.mock.calls[0];
+      assert.isDefined(firstCall3);
+      expect(firstCall3[0], why).toMatchObject({ deliverNew });
+      const firstCall4 = h.issue.mock.calls[0];
+      assert.isDefined(firstCall4);
+      const issued = firstCall4[0];
       const sends = h.send.mock.calls;
 
       const toCurrent = sends.filter(
@@ -580,7 +742,9 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       );
 
       expect(toCurrent, why).toHaveLength(1);
-      const mail = toCurrent[0]![1] as { subject: string; text: string };
+      const toCurrent1 = toCurrent[0];
+      assert.isDefined(toCurrent1);
+      const mail = toCurrent1[1];
       currentMails.push(
         `${mail.subject}|${mail.text
           .replace(issued.current.selector, "S")
@@ -595,11 +759,12 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     }
 
     expect(new Set(currentMails).size).toBe(1);
+    const requestIdMatcher: unknown = expect.stringMatching(/^[0-9a-f-]{36}$/);
     expect(h.refuse).toHaveBeenCalledWith(
       {
         tenantId: TENANT,
         purpose: "auth_address_change_new",
-        requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        requestId: requestIdMatcher,
         recipient: { kind: "typed", id: USER, email: "next@example.test" },
       },
       { membershipId: MEMBERSHIP },
@@ -650,7 +815,8 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     h.sender.mockResolvedValue(null);
     const response = await change();
     expect(response.status).toBe(503);
-    expect(((await response.json()) as { code: string }).code).toBe(
+    await expect(response.json()).resolves.toHaveProperty(
+      "code",
       "EMAIL_CHANGE_MAIL_UNAVAILABLE",
     );
     expect(h.check).not.toHaveBeenCalled();
@@ -680,7 +846,9 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
 
 describe("the same class as the review of pull request 2993: a change-of-address link whose own mail certainly did not go is ended", () => {
   const sideOf = (side: "current" | "fresh") => {
-    const link = h.issue.mock.calls.at(-1)![0][side];
+    const lastIssue = h.issue.mock.calls.at(-1);
+    assert.isDefined(lastIssue);
+    const link = lastIssue[0][side];
 
     return [link.selector, link.verifierDigest];
   };
@@ -789,7 +957,8 @@ describe("AL-2681 P3b-2a fix 1: a new address is one bare mailbox", () => {
     ]) {
       const response = await change(newEmail);
       expect(response.status, newEmail).toBe(400);
-      expect(((await response.json()) as { code: string }).code).toBe(
+      await expect(response.json()).resolves.toHaveProperty(
+        "code",
         "EMAIL_CHANGE_INVALID",
       );
     }
@@ -814,7 +983,8 @@ describe("AL-2681 P3b-2a fix 2: the new address mailed is the address the change
     ]) {
       const response = await change(newEmail);
       expect(response.status, newEmail).toBe(400);
-      expect(((await response.json()) as { code: string }).code).toBe(
+      await expect(response.json()).resolves.toHaveProperty(
+        "code",
         "EMAIL_CHANGE_INVALID",
       );
     }
@@ -829,7 +999,9 @@ describe("AL-2681 P3b-2a fix 2: the new address mailed is the address the change
   it("issues the change and mails the new address under one string, trimmed and lower-cased, when it is typed in mixed case with spaces around it", async () => {
     expect((await change("  MiXed@Example.TEST  ")).status).toBe(200);
     await runAfter();
-    expect(h.issue.mock.calls[0]![0]).toMatchObject({
+    const firstCall5 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall5);
+    expect(firstCall5[0]).toMatchObject({
       newEmail: "mixed@example.test",
     });
     expect(

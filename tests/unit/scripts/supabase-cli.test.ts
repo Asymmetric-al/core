@@ -9,7 +9,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   guardConfigPush,
@@ -18,6 +19,15 @@ import {
   parseQueryRows,
   parseResetTarget,
 } from "../../../scripts/supabase-cli.mjs";
+
+const dispatchCommand = z.looseObject({
+  command: z.string(),
+  args: z.array(z.string()),
+});
+
+const resetCommand = dispatchCommand.extend({
+  password: z.string().nullable(),
+});
 
 const roots = new Set<string>();
 const wrapper = path.resolve("scripts/supabase-cli.mjs");
@@ -62,7 +72,7 @@ process.exit(Number(process.env.TEST_DISPATCH_STATUS || 0));
     .trim()
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line) as { command: string; args: string[] });
+    .map((line) => dispatchCommand.parse(JSON.parse(line)));
 
   return { result, commands };
 }
@@ -82,7 +92,8 @@ describe.skipIf(process.platform === "win32")("Supabase CLI dispatch", () => {
   // project outside the repository; the CLI still runs where it was called.
   const npxFallback = (args: string[], version = "2.121.0") => {
     expect(args.slice(0, 1)).toEqual(["--prefix"]);
-    const project = args[1]!;
+    const project = args[1];
+    assert.isDefined(project);
     expect(path.isAbsolute(project)).toBe(true);
     expect(path.relative(process.cwd(), project).startsWith("..")).toBe(true);
     expect(path.basename(project)).toMatch(/^core-supabase-npx-/);
@@ -101,15 +112,23 @@ describe.skipIf(process.platform === "win32")("Supabase CLI dispatch", () => {
     (version) => {
       const { result, commands } = dispatch({ TEST_GLOBAL_VERSION: version });
       expect(result.status).toBe(0);
-      expect(commands[1]!.command).toBe("npx");
-      npxFallback(commands[1]!.args);
+      const command1 = commands[1];
+      assert.isDefined(command1);
+      expect(command1.command).toBe("npx");
+      const command2 = commands[1];
+      assert.isDefined(command2);
+      npxFallback(command2.args);
     },
   );
 
   it("falls back when the global version probe fails", () => {
     const { commands } = dispatch({ TEST_PROBE_STATUS: "1" });
-    expect(commands[1]!.command).toBe("npx");
-    npxFallback(commands[1]!.args);
+    const command3 = commands[1];
+    assert.isDefined(command3);
+    expect(command3.command).toBe("npx");
+    const command4 = commands[1];
+    assert.isDefined(command4);
+    npxFallback(command4.args);
   });
 
   it("forced pinned dispatch runs only an installed CLI of the pinned version and preserves exit status", () => {
@@ -147,7 +166,10 @@ describe.skipIf(process.platform === "win32")("Supabase CLI dispatch", () => {
 
   it("honors an explicit version override without accepting another global version", () => {
     const { commands } = dispatch({ SUPABASE_CLI_VERSION: " 2.119.1 " });
-    npxFallback(commands[1]!.args, "2.119.1");
+    expect(commands).toHaveLength(2);
+    const command5 = commands[1];
+    assert.isDefined(command5);
+    npxFallback(command5.args, "2.119.1");
   });
 
   // Council round 3, lens 2 (A10 nits): under SUPABASE_CLI_FORCE_PINNED the
@@ -316,8 +338,22 @@ describe("guardReset", () => {
     );
   });
 
-  it.each<[string, string | null | Error, RegExp | null]>([
-    ["disposable", "disposable", null],
+  function linkedReset(kind: string | null | Error) {
+    const { seen, deps: d } = deps(kind);
+
+    const run = () =>
+      guardReset(["db", "reset", "--linked", "--project-ref", "abc"], d);
+
+    return { seen, run };
+  }
+
+  it("reads a linked project's marker through the CLI: disposable", () => {
+    const { seen, run } = linkedReset("disposable");
+    expect(run()).toMatchObject({ kind: "linked" });
+    expect(seen).toEqual(["linked abc"]);
+  });
+
+  it.each<[string, string | null | Error, RegExp]>([
     ["shared", "shared", /is marked shared/],
     ["production", "production", /is marked production/],
     ["missing", null, /has no environment marker/],
@@ -329,21 +365,12 @@ describe("guardReset", () => {
   ])(
     "reads a linked project's marker through the CLI: %s",
     (_n, kind, refusal) => {
-      const { seen, deps: d } = deps(kind);
-
-      const run = () =>
-        guardReset(["db", "reset", "--linked", "--project-ref", "abc"], d);
-
-      if (refusal) {
-        expect(run).toThrow(
-          new RegExp(
-            `^refusing to reset the linked project abc: .*${refusal.source}`,
-          ),
-        );
-      } else {
-        expect(run()).toMatchObject({ kind: "linked" });
-      }
-
+      const { seen, run } = linkedReset(kind);
+      expect(run).toThrow(
+        new RegExp(
+          `^refusing to reset the linked project abc: .*${refusal.source}`,
+        ),
+      );
       expect(seen).toEqual(["linked abc"]);
     },
   );
@@ -399,7 +426,9 @@ describe("parseQueryRows", () => {
     "",
     '{"_tag":"Error"}',
   ])("throws on output with no rows: %j", (out) => {
-    expect(() => parseQueryRows(out)).toThrow(/no rows/);
+    expect(() => {
+      parseQueryRows(out);
+    }).toThrow(/no rows/);
   });
 });
 
@@ -460,14 +489,7 @@ console.log(process.env.TEST_DB_KIND || "");`,
         .trim()
         .split("\n")
         .filter(Boolean)
-        .map(
-          (line) =>
-            JSON.parse(line) as {
-              command: string;
-              args: string[];
-              password: string | null;
-            },
-        );
+        .map((line) => resetCommand.parse(JSON.parse(line)));
 
       const resets = commands.filter(
         (c) => c.command === "supabase" && c.args.includes("reset"),
@@ -530,9 +552,9 @@ console.log(process.env.TEST_DB_KIND || "");`,
       expect(local.resets.map((c) => c.args)).toEqual([
         ["db", "reset", "--local"],
       ]);
-      expect(
-        local.commands.filter((c) => c.command === "psql")[0]?.password,
-      ).toBe("postgres");
+      expect(local.commands.find((c) => c.command === "psql")?.password).toBe(
+        "postgres",
+      );
 
       const linked = reset(
         ["db", "reset", "--linked", "--project-ref", "abc"],

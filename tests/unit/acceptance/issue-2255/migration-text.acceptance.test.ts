@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   CI_STEP,
@@ -43,12 +44,18 @@ function claimTableChanges(sql: string) {
     "gi",
   );
 
-  return Array.from(sql.matchAll(ddl), ([, verb, modifiers, table, clause]) => [
-    verb!.toUpperCase(),
-    modifiers!.trim(),
-    table!.toLowerCase(),
-    clause!.replaceAll(/\s+/g, " ").trim(),
-  ]);
+  return Array.from(sql.matchAll(ddl), (match) => {
+    const [, verb, modifiers, table, clause] = z
+      .tuple([z.string(), z.string(), z.string(), z.string(), z.string()])
+      .parse(match);
+
+    return [
+      verb.toUpperCase(),
+      modifiers.trim(),
+      table.toLowerCase(),
+      clause.replaceAll(/\s+/g, " ").trim(),
+    ];
+  });
 }
 
 /** Statement 2's form after statements() blanks its literal (rulings (a)/(b)). */
@@ -69,8 +76,13 @@ function expectLockTimeout(sql: string) {
     );
 
   expect(m, "BEGIN; SET LOCAL lock_timeout = '<n>ms'|'<n>s';").not.toBeNull();
-  expect(m![2], "unit is lower case, as Postgres requires").toMatch(/^(ms|s)$/);
-  const ms = Number(m![1]) * (m![2] === "s" ? 1000 : 1);
+
+  if (!m) {
+    throw new Error("Missing lock_timeout");
+  }
+
+  expect(m[2], "unit is lower case, as Postgres requires").toMatch(/^(ms|s)$/);
+  const ms = Number(m[1]) * (m[2] === "s" ? 1000 : 1);
   expect(ms, "lock_timeout ms").toBeGreaterThanOrEqual(1000);
   expect(ms, "lock_timeout ms").toBeLessThanOrEqual(10_000);
 }
@@ -92,6 +104,7 @@ describe("#2255 forward migration text", () => {
   });
 
   it("rulings (a)/(b): statement 2 is the file's only SET: SET LOCAL lock_timeout = '<n>ms'|'<n>s', 1s to 10s", () => {
+    expect.hasAssertions();
     expectLockTimeout(sqlFile(MIGRATION));
   });
 
@@ -182,19 +195,24 @@ describe("#2255 forward migration text", () => {
           s,
         );
 
-      if (m) {
-        expect(
-          m[1]!
+      if (!m && i === 1 && LT_STMT.test(s)) {
+        continue;
+      }
+
+      const subject = m
+        ? z
+            .string()
+            .parse(m[1])
             .replaceAll('"', "")
             .replace(/^public\./, "")
-            .split(".")[0],
-          s,
-        ).toMatch(new RegExp(`^(${TABLES.join("|")})$`));
-      } else if (!(i === 1 && LT_STMT.test(s))) {
-        expect(s, "unexpected statement kind").toMatch(
-          /^(BEGIN|COMMIT|REVOKE|GRANT)\b/i,
-        );
-      }
+            .split(".")[0]
+        : s;
+
+      const allowed = m
+        ? new RegExp(`^(${TABLES.join("|")})$`)
+        : /^(BEGIN|COMMIT|REVOKE|GRANT)\b/i;
+
+      expect(subject, m ? s : "unexpected statement kind").toMatch(allowed);
     }
   });
 
@@ -246,7 +264,9 @@ describe("#2255 forward migration text", () => {
             readFileSync(
               path.join(
                 DIR,
-                readdirSync(DIR).find((f) => replacing.test(f))!,
+                z
+                  .string()
+                  .parse(readdirSync(DIR).find((f) => replacing.test(f))),
               ),
               "utf-8",
             ),
@@ -263,7 +283,10 @@ describe("#2255 forward migration text", () => {
     );
 
     expect(claimLinkFiles).toHaveLength(1);
-    const claimLink = code(sqlFile(path.join(DIR, claimLinkFiles[0]!)));
+
+    const claimLink = code(
+      sqlFile(path.join(DIR, z.string().parse(claimLinkFiles[0]))),
+    );
 
     const tableDdl = claimLink
       .replaceAll(/\s+/g, " ")
@@ -283,7 +306,9 @@ describe("#2255 forward migration text", () => {
       readFileSync(
         path.join(
           DIR,
-          readdirSync(DIR).find((f) => PROOF_MIGRATION.test(f))!,
+          z
+            .string()
+            .parse(readdirSync(DIR).find((f) => PROOF_MIGRATION.test(f))),
         ),
         "utf-8",
       ),
@@ -303,7 +328,10 @@ describe("#2255 forward migration text", () => {
       CLAIM_MIGRATION.test(f),
     );
 
-    const claim = code(readFileSync(path.join(DIR, claimMigration!), "utf-8"));
+    const claim = code(
+      readFileSync(path.join(DIR, z.string().parse(claimMigration)), "utf-8"),
+    );
+
     expect(claim).not.toMatch(/\b(CREATE|DROP)\s+TABLE\b/i);
     expect(claim).not.toMatch(/\blegacy_account_invitations\b/i);
     // Amended by AL-2675 (WP2b, second release; record D-18): the policy
@@ -330,7 +358,9 @@ describe("#2255 forward migration text", () => {
     for (const migration of [POLICY_MIGRATION, HELPER_MIGRATION]) {
       const file = readdirSync(DIR).find((f) => migration.test(f));
 
-      const naming = code(readFileSync(path.join(DIR, file!), "utf-8"))
+      const naming = code(
+        readFileSync(path.join(DIR, z.string().parse(file)), "utf-8"),
+      )
         .split("\n")
         .filter((line) => re.test(line));
 
@@ -355,12 +385,16 @@ describe("#2255 rollback", () => {
 
       expect(m, `only DROP TABLE statements (no CASCADE): ${s}`).not.toBeNull();
 
-      return m![1]!.split(",").map((x) =>
-        x
-          .trim()
-          .replaceAll('"', "")
-          .replace(/^public\./, ""),
-      );
+      return z
+        .string()
+        .parse(m?.[1])
+        .split(",")
+        .map((x) =>
+          x
+            .trim()
+            .replaceAll('"', "")
+            .replace(/^public\./, ""),
+        );
     });
 
     expect(dropped.flat().sort()).toEqual([...TABLES].sort());
@@ -435,6 +469,7 @@ describe("#2255 consumers and docs", () => {
 
 describe("#2255 CI step (Samson's ruling: own migrate step)", () => {
   it("ci-integration.yml migrate has one blocking 'Verify claim tables (real stack)' step that runs #2255's real-stack file", () => {
+    expect.hasAssertions();
     expectRealstackStep(CI_STEP.name, [CI_STEP_FILE], CI_STEP.env);
   });
 });

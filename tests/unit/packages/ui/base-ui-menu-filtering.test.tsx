@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { createRef, useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   DropdownMenu,
@@ -86,7 +86,7 @@ describe("shared Base UI menu filtering", () => {
     const renderedInputRef = createRef<HTMLInputElement>();
     const listRef = createRef<HTMLDivElement>();
     const renderedListRef = createRef<HTMLDivElement>();
-    const selected = vi.fn();
+    const selected = vi.fn<() => void>();
     render(
       <DropdownMenuFilterProvider>
         <DropdownMenu defaultOpen>
@@ -211,7 +211,8 @@ describe("shared Base UI menu filtering", () => {
       name: "Filter actions",
     });
 
-    const clear = screen.getByText("Clear") as HTMLButtonElement;
+    const clear = screen.getByText("Clear");
+    assert.instanceOf(clear, HTMLButtonElement);
     const empty = await screen.findByRole("status");
     expect(clearRef.current).toBe(clear);
     expect(renderedClearRef.current).toBe(clear);

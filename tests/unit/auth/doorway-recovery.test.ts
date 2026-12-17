@@ -1,35 +1,76 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
+import { recoveryProducer } from "../../../packages/api/src/auth/doorway-recovery";
+import {
+  landingDigest,
+  newLandingId,
+  sealWithLanding,
+} from "../../../packages/api/src/auth/link-seal";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-clear-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://clear.example.test");
+});
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
   sets: [] as {
     name: string;
     value: string;
-    options?: Record<string, unknown>;
+    options?: Partial<
+      import("next/dist/compiled/@edge-runtime/cookies").ResponseCookie
+    >;
   }[],
-  open: vi.fn(),
+  open: vi.fn<
+    (
+      ...args: Parameters<
+        typeof import("../../../packages/api/src/identity/protected-links").openProtectedLanding
+      >
+    ) => Promise<
+      | {
+          status: "sealed" | "session";
+          recipientUserId: string;
+          sealed: Buffer;
+        }
+      | { status: "refused" }
+    >
+  >(),
   confirm: vi.fn(),
-  stash: vi.fn(),
+  stash:
+    vi.fn<
+      typeof import("../../../packages/api/src/identity/protected-links").stashProtectedLandingSession
+    >(),
   consume: vi.fn(),
   advance: vi.fn(),
-  redeem: vi.fn(),
+  redeem:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-links").redeemProviderToken
+    >(),
   clear: vi.fn(),
   host: "localhost:3000",
   proto: "http",
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://doorway-fixture.supabase.co",
-    key: "fixture-anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The recovery checks need each raw cookie write including secure false and epoch expiry before Next serializes and combines cookie values.
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    set: (name: string, value: string, options?: Record<string, unknown>) => {
+    set: (
+      name: string,
+      value: string,
+      options?: Partial<
+        import("next/dist/compiled/@edge-runtime/cookies").ResponseCookie
+      >,
+    ) => {
       h.sets.push({ name, value, options });
 
       if (value) {
@@ -50,26 +91,6 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   consumeProtectedLanding: h.consume,
   advanceLoginLinkEpoch: h.advance,
 }));
-
-vi.mock("../../../packages/api/src/auth/auth-links", () => ({
-  redeemProviderToken: h.redeem,
-  visitorForwardingFetch: () => undefined,
-}));
-
-vi.mock(
-  "../../../packages/api/src/identity/sign-in-limits",
-  async (importActual) => ({
-    ...(await importActual<Record<string, unknown>>()),
-    clearSignInAccount: h.clear,
-  }),
-);
-
-import { recoveryProducer } from "../../../packages/api/src/auth/doorway-recovery";
-import {
-  landingDigest,
-  newLandingId,
-  sealWithLanding,
-} from "../../../packages/api/src/auth/link-seal";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const SELECTOR = "s".repeat(43);
@@ -114,6 +135,8 @@ const jwt = (method: string) =>
     "c2ln",
   ].join(".");
 
+const unexpected: string[] = [];
+
 type Call = { method: string; url: string; body: string; auth: string };
 
 function provider(
@@ -134,11 +157,58 @@ function provider(
       const call = {
         method: init?.method ?? "GET",
         url,
-        body: String(init?.body ?? ""),
+        body: z.string().parse(init?.body ?? ""),
         auth: new Headers(init?.headers).get("authorization") ?? "",
       };
 
+      if (
+        url ===
+          "https://clear.example.test/rest/v1/rpc/clear_sign_in_account" &&
+        call.method === "POST" &&
+        new Headers(init?.headers).get("apikey") === "fixture-clear-key"
+      ) {
+        const args = z
+          .strictObject({ p_account: z.string() })
+          .parse(JSON.parse(call.body));
+
+        await h.clear(args.p_account);
+
+        return new Response(null, { status: 204 });
+      }
+
       calls.push(call);
+
+      if (
+        url === "https://doorway-fixture.supabase.co/auth/v1/verify" &&
+        call.method === "POST"
+      ) {
+        const body = z
+          .object({
+            type: z.enum(["recovery", "signup"]),
+            token_hash: z.string(),
+          })
+          .parse(JSON.parse(call.body));
+
+        const result = await h.redeem(
+          body.type,
+          body.token_hash,
+          new Headers(init?.headers).get("sb-forwarded-for"),
+        );
+
+        if (result === "refused") {
+          return Response.json({}, { status: 403 });
+        }
+
+        if (result === "unavailable") {
+          return Response.json({}, { status: 503 });
+        }
+
+        return Response.json({
+          access_token: result.accessToken,
+          refresh_token: result.refreshToken,
+          user: { id: result.userId },
+        });
+      }
 
       if (url.endsWith("/auth/v1/user") && call.method === "GET") {
         userReads += 1;
@@ -180,7 +250,8 @@ function provider(
             });
       }
 
-      return Response.json({}, { status: 404 });
+      unexpected.push(url);
+      throw new Error("Unexpected auth provider request");
     }),
   );
 
@@ -214,7 +285,13 @@ const keyOf = (landing: string) => ({
 const form = (password: string) =>
   new URLSearchParams({ step: "password", password });
 
-const sealedFor = (landing: string) => ({
+type SealedOpening = {
+  status: "sealed";
+  recipientUserId: string;
+  sealed: Buffer;
+};
+
+const sealedFor = (landing: string): SealedOpening => ({
   status: "sealed",
   recipientUserId: USER.id,
   sealed: sealWithLanding(HASH, landing, LINK),
@@ -232,7 +309,7 @@ const landingCleared = (response: Response) =>
     .some((cookie) => cookie.startsWith("asym_landing=;"));
 
 const authCookies = () =>
-  Array.from(h.jar.keys()).filter((name) => name.includes("auth-token"));
+  [...h.jar.keys()].filter((name) => name.includes("auth-token"));
 
 function holdSession(method: string, name = "sb-doorway-fixture-auth-token") {
   const held = {
@@ -253,6 +330,12 @@ function holdSession(method: string, name = "sb-doorway-fixture-auth-token") {
 const recoverySession = () => ({ ...session(), accessToken: jwt("recovery") });
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://doorway-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
+  vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   h.jar.clear();
@@ -275,12 +358,15 @@ beforeEach(() => {
   h.stash.mockResolvedValue(true);
   h.consume.mockResolvedValue(true);
   h.advance.mockResolvedValue(undefined);
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the password is typed after the link is pressed)", () => {
@@ -313,7 +399,9 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
       form("a long new phrase"),
     );
 
-    const key = h.open.mock.calls[0]![0];
+    const firstCall = h.open.mock.calls[0];
+    assert.isDefined(firstCall);
+    const key = firstCall[0];
     expect(key).toMatchObject({
       selector: SELECTOR,
       surface: "staff",
@@ -322,7 +410,8 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
     expect(key.landingDigest.equals(landingDigest(landing))).toBe(true);
     expect(h.redeem).toHaveBeenCalledWith("recovery", HASH, "198.51.100.40");
     expect(h.confirm).toHaveBeenCalledWith(keyOf(landing), "recovery", USER.id);
-    const save = calls.find((c) => c.method === "PUT")!;
+    const save = calls.find((c) => c.method === "PUT");
+    assert.isDefined(save);
     expect(save.auth, "the save rides the redeemed session").toBe(
       `Bearer ${redeemed.accessToken}`,
     );
@@ -756,10 +845,12 @@ describe("AL-2671 N4 2b (issue 2877 item 22): a verified session survives a fail
     expect(down.status).toBe(503);
     expect(landingCleared(down)).toBe(false);
     expect(h.stash).toHaveBeenCalledOnce();
-    const [key, kind, recipient, stashed] = h.stash.mock.calls[0]!;
+    const firstCall1 = h.stash.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const [key, kind, recipient, stashed] = firstCall1;
     expect(key.landingDigest.equals(landingDigest(landing))).toBe(true);
     expect([kind, recipient]).toEqual(["recovery", USER.id]);
-    expect((stashed as Buffer).indexOf(Buffer.from("otp-refresh"))).toBe(-1);
+    expect(stashed.indexOf(Buffer.from("otp-refresh"))).toBe(-1);
     expect(h.confirm).not.toHaveBeenCalled();
 
     provider();

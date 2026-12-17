@@ -1,13 +1,17 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { runMoneySchedule } from "../../../../packages/api/src/donate/money-schedule";
 import type {
   MoneyScheduleRpc,
+  ProviderRefund,
+  ProviderDispute,
+  ProviderPayment,
   PaymentReader,
 } from "../../../../packages/api/src/donate/money-schedule";
 import {
@@ -29,8 +33,23 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Outcome, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
+const malformedPage: unknown = expect.stringMatching(
+  /^22023 comparison_page_malformed/,
+);
+
+const invalidInput: unknown = expect.stringMatching(/^22023/);
+const issueType: unknown = expect.any(String);
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -40,9 +59,31 @@ const now = () => Math.floor(Date.now() / 1000);
 const reversalId = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "")}`;
 
-type Listed = Record<string, unknown> & { id: string };
+type ListedRefund = Omit<ProviderRefund, "created"> & {
+  created: number | null;
+};
 
-const refundOf = (pi: string, over: Partial<Listed> = {}): Listed => ({
+type ListedDispute = Omit<ProviderDispute, "created"> & {
+  created: number | null;
+};
+
+type Listed = ListedRefund | ListedDispute;
+
+function compareStrings(a: unknown, b: unknown) {
+  const left = String(a);
+  const right = String(b);
+
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
+}
+
+const refundOf = (
+  pi: string,
+  over: Partial<ListedRefund> = {},
+): ListedRefund => ({
   id: reversalId("re"),
   object: "refund",
   status: "succeeded",
@@ -53,7 +94,10 @@ const refundOf = (pi: string, over: Partial<Listed> = {}): Listed => ({
   ...over,
 });
 
-const disputeOf = (pi: string, over: Partial<Listed> = {}): Listed => ({
+const disputeOf = (
+  pi: string,
+  over: Partial<ListedDispute> = {},
+): ListedDispute => ({
   id: reversalId("dp"),
   object: "dispute",
   status: "needs_response",
@@ -105,7 +149,7 @@ const migration = (name: string) =>
 describe.skipIf(!ADMIN_URL)(
   "provider reconciliation follow-up: malformed listings fail closed, stuck events and settled reservations no longer hide a reversal, adopted gifts are not reported missing, dismissal evidence names the case, and a late cancel after a snapshot adoption opens a contradiction",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -120,7 +164,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function asService(sql: string, params: unknown[]) {
+    async function asService(sql: string, params: unknown[]): Promise<Outcome> {
       await role(db, null);
       await db.query(
         "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
@@ -129,15 +173,15 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SAVEPOINT follow_up_service");
 
       try {
-        const r = (await db.query(sql, params)).rows[0].r as Outcome;
+        const r = readCommand((await db.query(sql, params)).rows[0]);
         await db.query("RELEASE SAVEPOINT follow_up_service");
 
         return r;
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT follow_up_service");
-        const err = error as { code?: string; message?: string };
+        const err = readRow(error);
 
-        return { refusal: `${err.code} ${err.message}` } as Outcome;
+        return { refusal: `${String(err.code)} ${String(err.message)}` };
       } finally {
         await role(db, null);
       }
@@ -158,32 +202,36 @@ describe.skipIf(!ADMIN_URL)(
     async function accountRowOf(tenant: string, account?: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false AND ($2::text IS NULL OR provider_account_id = $2) ORDER BY created_at LIMIT 1",
-          [tenant, account ?? null],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await db.query(
+            "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false AND ($2::text IS NULL OR provider_account_id = $2) ORDER BY created_at LIMIT 1",
+            [tenant, account ?? null],
+          )
+        ).rows[0],
+      );
     }
 
     async function casesOf(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT id, kind, provenance, event_id, payment_object_id, donation_id, provider_object,
+      return readRows(
+        (
+          await db.query(
+            `SELECT id, kind, provenance, event_id, payment_object_id, donation_id, provider_object,
                   resolution, resolution_reason, resolution_details
              FROM public.payment_event_cases WHERE tenant_id = $1 ORDER BY created_at, id`,
-          [tenant],
-        )
-      ).rows as Record<string, unknown>[];
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     async function moneyOf(tenant: string) {
       await role(db, null);
 
       const q = async (sql: string) =>
-        (await db.query(sql, [tenant])).rows as Record<string, unknown>[];
+        readRows((await db.query(sql, [tenant])).rows);
 
       return digest({
         donations: await q(
@@ -220,7 +268,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       const q = async (sql: string) =>
-        (await db.query(sql, [tenant])).rows as Record<string, unknown>[];
+        readRows((await db.query(sql, [tenant])).rows);
 
       return digest({
         money: await moneyOf(tenant),
@@ -246,12 +294,14 @@ describe.skipIf(!ADMIN_URL)(
     async function passesOf(accountRow: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT kind, cursor FROM private.provider_comparison_passes WHERE account_id=$1 ORDER BY kind",
-          [accountRow],
-        )
-      ).rows;
+      return readRows(
+        (
+          await db.query(
+            "SELECT kind, cursor FROM private.provider_comparison_passes WHERE account_id=$1 ORDER BY kind",
+            [accountRow],
+          )
+        ).rows,
+      );
     }
 
     async function paidGift(side: Side, ageDays: number) {
@@ -268,7 +318,15 @@ describe.skipIf(!ADMIN_URL)(
     async function reversalEvent(
       side: Side,
       type: string,
-      object: Record<string, unknown>,
+      object:
+        | Listed
+        | {
+            id: string;
+            object: "charge";
+            payment_intent: string;
+            amount_refunded: number;
+            currency: string;
+          },
       status: { processing: string; spent?: boolean },
     ) {
       const stored = await storeEvent(db, side, {
@@ -342,20 +400,23 @@ describe.skipIf(!ADMIN_URL)(
                     .map((name, i) => `${name} => $${i + 1}`)
                     .join(", ")}) AS r`,
                   Object.values(args).map((v) =>
-                    v !== null && typeof v === "object" ? JSON.stringify(v) : v,
+                    Array.isArray(v) || isRecord(v) ? JSON.stringify(v) : v,
                   ),
                 );
 
           await db.query("RELEASE SAVEPOINT follow_up_tick");
 
-          return { data: r.rows[0].r as unknown, error: null };
+          return { data: readRow(r.rows[0]).r, error: null };
         } catch (error) {
           await db.query("ROLLBACK TO SAVEPOINT follow_up_tick");
-          const err = error as { code?: string; message?: string };
+          const err = readRow(error);
 
           return {
             data: null,
-            error: { code: err.code, message: err.message ?? "" },
+            error: {
+              code: err.code === undefined ? undefined : readText(err.code),
+              message: readText(err.message ?? ""),
+            },
           };
         } finally {
           await role(db, null);
@@ -367,12 +428,16 @@ describe.skipIf(!ADMIN_URL)(
       accounts: string[],
       listings: Record<
         string,
-        { refunds?: Listed[]; disputes?: Listed[]; payments?: unknown[] }
+        {
+          refunds?: ListedRefund[];
+          disputes?: ProviderDispute[];
+          payments?: ProviderPayment[];
+        }
       >,
     ) {
       const reader: PaymentReader = {
         list: async (account) => ({
-          payments: (listings[account]?.payments ?? []) as never,
+          payments: listings[account]?.payments ?? [],
           hasMore: false,
         }),
         listRefunds: async (account) => ({
@@ -380,7 +445,7 @@ describe.skipIf(!ADMIN_URL)(
           hasMore: false,
         }),
         listDisputes: async (account) => ({
-          items: (listings[account]?.disputes ?? []) as never,
+          items: listings[account]?.disputes ?? [],
           hasMore: false,
         }),
       };
@@ -441,7 +506,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             compareReversals(rowA, reversalPage(kind, [item])),
           ).resolves.toMatchObject({
-            refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
+            refusal: malformedPage,
           });
           await expect(
             compareReversals(rowA, {
@@ -450,7 +515,7 @@ describe.skipIf(!ADMIN_URL)(
               next_cursor: item.id,
             }),
           ).resolves.toMatchObject({
-            refusal: expect.stringMatching(/^22023/),
+            refusal: invalidInput,
           });
         }
 
@@ -575,13 +640,92 @@ describe.skipIf(!ADMIN_URL)(
           compareReversals(rowA, reversalPage("dispute", [ownDispute])),
         ).resolves.toMatchObject({ opened: [] });
 
-        expect((await casesOf(A.tenant)).map((c) => c.kind).sort()).toEqual([
-          "dispute_missing_in_core",
-          "refund_missing_in_core",
-        ]);
+        expect(
+          (await casesOf(A.tenant)).map((c) => c.kind).sort(compareStrings),
+        ).toEqual(["dispute_missing_in_core", "refund_missing_in_core"]);
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
         await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
       }));
+
+    async function refundsEnabled(side: Side, admin: Staff) {
+      await role(db, null);
+      await db.query(
+        "update public.legal_entities set tax_id='99-0011223' where id=$1",
+        [side.entity],
+      );
+      await db.query(
+        "insert into private.staff_refund_activation(tenant_id) values($1)",
+        [side.tenant],
+      );
+
+      const policy = await asCaller(
+        db,
+        admin,
+        "select public.set_contribution_approval_policy($1,'{}','{}',$2,true) r",
+        ["one_approver", "Finance policy"],
+      );
+
+      expect(policy.ok, policy.message).toBe(true);
+    }
+
+    async function postedGift(side: Side, admin: Staff) {
+      const intake = await giftIntake(db, side, {
+        lines: [{ amount: 10_000, fund: side.fund }],
+      });
+
+      const { pi } = await pay(db, intake);
+      const stage = readStagedGift(await giftOf(db, intake.donationId));
+
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [stage.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
+
+      const posted = await asCaller(
+        db,
+        admin,
+        "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
+        [side.tenant, stage.id, rev, randomUUID(), "Post test gift"],
+      );
+
+      expect(posted.ok, posted.message).toBe(true);
+
+      return {
+        pi,
+        donationId: intake.donationId,
+        gift: readText(readCommand(posted.rows[0]).posted_gift_id),
+      };
+    }
+
+    async function reservation(
+      admin: Staff,
+      gift: string,
+      refundId: string,
+      state: string,
+    ) {
+      const asked = await asCaller(
+        db,
+        admin,
+        "select public.request_gift_refund($1,$2,null,$3,$4,true) r",
+        [gift, 3000, randomUUID(), "Reviewed refund"],
+      );
+
+      expect(asked.ok, asked.message).toBe(true);
+      await role(db, null);
+
+      const updated = await db.query(
+        "update private.posted_refund_reservations set refund_id=$2, state=$3 where operation_id=$1",
+        [readText(readCommand(asked.rows[0]).id), refundId, state],
+      );
+
+      expect(updated.rowCount).toBe(1);
+    }
 
     it("a local refund still pending after the provider finished it opens a mismatch, a released reservation no longer hides a succeeded refund, and a held reservation or a refund under an hour old opens nothing", () =>
       inTx(async () => {
@@ -637,96 +781,26 @@ describe.skipIf(!ADMIN_URL)(
           reversalPage("refund", [succeeded, failed, young, released, held]),
         );
 
+        const { opened } = compared;
+
+        if (!Array.isArray(opened)) {
+          throw new TypeError("Expected opened reconciliation cases");
+        }
+
         expect(
-          (compared.opened as Record<string, unknown>[])
+          readRows(opened)
             .map((c) => [c.kind, c.reversal_id])
-            .sort(),
+            .sort(compareStrings),
         ).toEqual(
           [
             ["refund_mismatch", succeeded.id],
             ["refund_mismatch", failed.id],
             ["refund_missing_in_core", released.id],
-          ].sort(),
+          ].sort(compareStrings),
         );
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
         await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
       }));
-
-    async function refundsEnabled(side: Side, admin: Staff) {
-      await role(db, null);
-      await db.query(
-        "update public.legal_entities set tax_id='99-0011223' where id=$1",
-        [side.entity],
-      );
-      await db.query(
-        "insert into private.staff_refund_activation(tenant_id) values($1)",
-        [side.tenant],
-      );
-
-      const policy = await asCaller(
-        db,
-        admin,
-        "select public.set_contribution_approval_policy($1,'{}','{}',$2,true) r",
-        ["one_approver", "Finance policy"],
-      );
-
-      expect(policy.ok, policy.message).toBe(true);
-    }
-
-    async function postedGift(side: Side, admin: Staff) {
-      const intake = await giftIntake(db, side, {
-        lines: [{ amount: 10_000, fund: side.fund }],
-      });
-
-      const { pi } = await pay(db, intake);
-      const stage = (await giftOf(db, intake.donationId))!;
-
-      const rev = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [stage.id],
-        )
-      ).rows[0].rev;
-
-      const posted = await asCaller(
-        db,
-        admin,
-        "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
-        [side.tenant, stage.id, rev, randomUUID(), "Post test gift"],
-      );
-
-      expect(posted.ok, posted.message).toBe(true);
-
-      return {
-        pi,
-        donationId: intake.donationId,
-        gift: posted.rows[0].r.posted_gift_id as string,
-      };
-    }
-
-    async function reservation(
-      admin: Staff,
-      gift: string,
-      refundId: string,
-      state: string,
-    ) {
-      const asked = await asCaller(
-        db,
-        admin,
-        "select public.request_gift_refund($1,$2,null,$3,$4,true) r",
-        [gift, 3000, randomUUID(), "Reviewed refund"],
-      );
-
-      expect(asked.ok, asked.message).toBe(true);
-      await role(db, null);
-
-      const updated = await db.query(
-        "update private.posted_refund_reservations set refund_id=$2, state=$3 where operation_id=$1",
-        [asked.rows[0].r.id, refundId, state],
-      );
-
-      expect(updated.rowCount).toBe(1);
-    }
 
     it("leaves out a gift adopted from parked work whose payment was created before the window, and still reports an ordinary paid gift a complete listing does not hold", () =>
       inTx(async () => {
@@ -761,14 +835,14 @@ describe.skipIf(!ADMIN_URL)(
 
         const adopted = await resolve(
           admin,
-          inCore!.id as string,
+          readRowId(inCore),
           "adopt",
           "Provider listing shows the collection",
           { lines: [{ fund_id: A.fund, amount: 10_300 }] },
         );
 
         expect(adopted.ok, adopted.message).toBe(true);
-        const target = adopted.rows[0].r.donationId as string;
+        const target = readText(readCommand(adopted.rows[0]).donationId);
         await ageIntake(db, target, 3);
 
         const ordinary = await paidGift(A, 3);
@@ -806,23 +880,25 @@ describe.skipIf(!ADMIN_URL)(
         await comparePayments(rowA, paymentPage([]));
 
         const caseFor = async (pi: string) =>
-          (await casesOf(A.tenant)).find(
-            (c) =>
-              c.kind === "effect_missing_at_provider" &&
-              c.payment_object_id === pi,
-          )!;
+          readRow(
+            (await casesOf(A.tenant)).find(
+              (c) =>
+                c.kind === "effect_missing_at_provider" &&
+                c.payment_object_id === pi,
+            ),
+          );
 
         const wrong = await caseFor(first.pi);
         const stateA = await everythingOf(A.tenant);
         const stateB = await everythingOf(B.tenant);
 
         await expect(
-          resolve(admin, wrong.id as string, "abandon", "Stripe holds none", {
+          resolve(admin, readRowId(wrong), "abandon", "Stripe holds none", {
             event: other.event.id,
           }),
         ).resolves.toMatchObject({ ok: false, code: "22023" });
         await expect(
-          resolve(admin, wrong.id as string, "adopt", "Stripe holds none", {
+          resolve(admin, readRowId(wrong), "adopt", "Stripe holds none", {
             event: other.event.id,
             lines: [{ fund_id: A.fund, amount: 10_300 }],
           }),
@@ -833,7 +909,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const dismissed = await resolve(
           admin,
-          plainCase.id as string,
+          readRowId(plainCase),
           "abandon",
           "Stripe holds no such payment",
         );
@@ -844,7 +920,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const named = await resolve(
           admin,
-          ownCase.id as string,
+          readRowId(ownCase),
           "abandon",
           "Signed event reviewed",
           { event: own.event.id },
@@ -874,6 +950,19 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
       }));
+
+    async function donationRow(id: string) {
+      await role(db, null);
+
+      return readRows(
+        (
+          await db.query(
+            "select status, amount, refund_amount, stripe_payment_intent_id from public.donations where id=$1",
+            [id],
+          )
+        ).rows,
+      )[0];
+    }
 
     async function snapshotAdopted(side: Side, admin: Staff) {
       const rowA = await accountRowOf(side.tenant);
@@ -906,11 +995,11 @@ describe.skipIf(!ADMIN_URL)(
       const inCore = (await casesOf(side.tenant)).find(
         (c) =>
           c.kind === "effect_missing_in_core" && c.payment_object_id === pi,
-      )!;
+      );
 
       const adopted = await resolve(
         admin,
-        inCore.id as string,
+        readRowId(inCore),
         "adopt",
         "Provider listing shows the collection",
         { lines: [{ fund_id: side.fund, amount: 10_300 }] },
@@ -918,7 +1007,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(adopted.ok, adopted.message).toBe(true);
 
-      return { pi, donationId: adopted.rows[0].r.donationId as string };
+      return {
+        pi,
+        donationId: readText(readCommand(adopted.rows[0]).donationId),
+      };
     }
 
     it("a signed cancel after a snapshot adoption opens a payment contradiction case and its task, keeps the gift paid and changes no money row", () =>
@@ -961,7 +1053,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(link.rows).toEqual([
-          { case_id: contradictions[0]!.id, issue_type: expect.any(String) },
+          {
+            case_id: readRow(contradictions[0]).id,
+            issue_type: issueType,
+          },
         ]);
 
         const event = await db.query(
@@ -969,7 +1064,7 @@ describe.skipIf(!ADMIN_URL)(
           [cancel.id],
         );
 
-        expect(event.rows[0].processing_status).not.toMatch(
+        expect(readRow(event.rows[0]).processing_status).not.toMatch(
           /^(failed|dead_letter)$/,
         );
         await expect(donationRow(adopted.donationId)).resolves.toEqual(
@@ -979,17 +1074,6 @@ describe.skipIf(!ADMIN_URL)(
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
         await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
       }));
-
-    async function donationRow(id: string) {
-      await role(db, null);
-
-      return (
-        await db.query(
-          "select status, amount, refund_amount, stripe_payment_intent_id from public.donations where id=$1",
-          [id],
-        )
-      ).rows[0] as Record<string, unknown>;
-    }
 
     it("a webhook-paid gift and a pending intake with no adoption meet a signed cancel exactly as before", () =>
       inTx(async () => {
@@ -1053,7 +1137,7 @@ describe.skipIf(!ADMIN_URL)(
             [fn],
           );
 
-          expect(publicAcl.rows[0].granted).toBe(false);
+          expect(readRow(publicAcl.rows[0]).granted).toBe(false);
         }
 
         const admin = await staff(db, A, "admin");
@@ -1076,7 +1160,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const [open] = await casesOf(A.tenant);
         expect(open).toMatchObject({ kind: "effect_missing_at_provider" });
-        const id = open!.id as string;
+        const id = readRowId(open);
 
         await expect(
           resolve(finance, id, "abandon", "Stripe holds none"),
@@ -1112,14 +1196,22 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const catalog = async () =>
-          (
-            await db.query(
-              `select p.oid::regprocedure::text fn, pg_get_functiondef(p.oid) def, p.proacl::text acl,
+          readRows(
+            (
+              await db.query(
+                `select p.oid::regprocedure::text fn, pg_get_functiondef(p.oid) def, p.proacl::text acl,
                       p.proowner::regrole::text owner
                  from pg_proc p where p.oid = any($1::regprocedure[]) order by 1`,
-              [[...REPLACED, ...PATCHED]],
-            )
-          ).rows as { fn: string; def: string; acl: string; owner: string }[];
+                [[...REPLACED, ...PATCHED]],
+              )
+            ).rows,
+          ).map((row) => ({
+            ...row,
+            fn: readText(row.fn),
+            def: readText(row.def),
+            acl: row.acl === null ? null : readText(row.acl),
+            owner: readText(row.owner),
+          }));
 
         const forward = await catalog();
         const cases = await casesOf(A.tenant);
@@ -1151,13 +1243,15 @@ describe.skipIf(!ADMIN_URL)(
           "compare_bound_reversal",
           "compare_payment_absences",
         ]) {
-          const body = new RegExp(
-            `FUNCTION private\\.${fn}\\([\\s\\S]*?AS \\$\\$([\\s\\S]*?)\\$\\$;`,
-          ).exec(base)![1]!;
+          const body = readText(
+            new RegExp(
+              `FUNCTION private\\.${fn}\\([\\s\\S]*?AS \\$\\$([\\s\\S]*?)\\$\\$;`,
+            ).exec(base)?.[1],
+          );
 
-          const def = restored.find((r) =>
-            r.fn.startsWith(`private.${fn}(`),
-          )!.def;
+          const def = readText(
+            restored.find((r) => r.fn.startsWith(`private.${fn}(`))?.def,
+          );
 
           expect(def).toContain(body);
         }

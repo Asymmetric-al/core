@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import path from "node:path";
+import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { NextRequest } from "next/server";
 import { expect, vi } from "vitest";
+import { z } from "zod";
 
 import { resetFrontConfigLogForTests } from "../../../../packages/auth/front";
 
@@ -60,7 +61,7 @@ export type AdmissionState = {
 
 export function hostRow(
   tenantId: string,
-  overrides: Record<string, unknown> = {},
+  overrides: { is_home?: boolean; state?: string; surfaces?: string[] } = {},
 ): Answer {
   return {
     data: [
@@ -86,18 +87,20 @@ export const BARE_B = "bare-b.localhost:25160";
 export const READY_B = "ready-b.localhost:25160";
 export const UNKNOWN = "unknown.localhost:25160";
 
-export const FIXTURES: Record<string, Answer> = {
-  [HOME_A]: hostRow(TA),
-  [HOME_B]: hostRow(TB),
-  [SITE_A]: hostRow(TA, { is_home: false, surfaces: ["website"] }),
-  [SECOND_A]: hostRow(TA, {
-    is_home: false,
-    surfaces: ["website", "donor_account"],
-  }),
-  [BARE_B]: hostRow(TB, { is_home: true, surfaces: ["donor_account"] }),
-  [READY_B]: hostRow(TB, { state: "ready" }),
-  [UNKNOWN]: { data: [], error: null },
-};
+export const FIXTURES = new Map(
+  Object.entries({
+    [HOME_A]: hostRow(TA),
+    [HOME_B]: hostRow(TB),
+    [SITE_A]: hostRow(TA, { is_home: false, surfaces: ["website"] }),
+    [SECOND_A]: hostRow(TA, {
+      is_home: false,
+      surfaces: ["website", "donor_account"],
+    }),
+    [BARE_B]: hostRow(TB, { is_home: true, surfaces: ["donor_account"] }),
+    [READY_B]: hostRow(TB, { state: "ready" }),
+    [UNKNOWN]: { data: [], error: null },
+  } satisfies Record<string, Answer>),
+);
 
 export function freshKey() {
   return randomBytes(32).toString("hex").slice(0, 32);
@@ -115,7 +118,7 @@ export function donorRequest(
   init: Init = {},
 ) {
   const origin = `http://${host && host.trim() ? host.trim() : "placeholder.localhost:25160"}`;
-  const headers: Record<string, string> = { ...init.headers };
+  const headers = { ...init.headers };
 
   if (host !== null && !("host" in headers)) {
     headers.host = host;
@@ -124,8 +127,8 @@ export function donorRequest(
   return new NextRequest(`${origin}${path}`, {
     ...init,
     headers,
-    ...(typeof init.body === "object" ? { duplex: "half" } : {}),
-  } as RequestInit);
+    ...(init.body instanceof ReadableStream ? { duplex: "half" } : undefined),
+  });
 }
 
 export function rawPathRequest(host: string, rawPathname: string) {
@@ -197,7 +200,7 @@ export function resetOnMode(state: AdmissionState) {
   state.lookups = [];
   state.lookupClients = 0;
   state.offMode = false;
-  state.answer = (host) => FIXTURES[host] ?? { data: [], error: null };
+  state.answer = (host) => FIXTURES.get(host) ?? { data: [], error: null };
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "");
   vi.stubEnv("FRONT_ADMIN_ORIGIN", "http://localhost:25161");
@@ -244,23 +247,29 @@ export function readInstalledNextTransport() {
     paths: [donorDir, repoRoot],
   });
 
-  const nextDir = path.dirname(nextPkgPath);
+  const nextDir = nodePath.dirname(nextPkgPath);
 
-  const constants = req(path.join(nextDir, "dist/lib/constants.js")) as {
-    RSC_SEGMENTS_DIR_SUFFIX: string;
-    RSC_SEGMENT_SUFFIX: string;
-    RSC_SUFFIX: string;
-    NEXT_DATA_SUFFIX: string;
-  };
+  const constants: unknown = req(
+    nodePath.join(nextDir, "dist/lib/constants.js"),
+  );
+
+  const suffixes = z
+    .looseObject({
+      RSC_SEGMENTS_DIR_SUFFIX: z.string(),
+      RSC_SEGMENT_SUFFIX: z.string(),
+      RSC_SUFFIX: z.string(),
+      NEXT_DATA_SUFFIX: z.string(),
+    })
+    .parse(constants);
 
   const readDist = (rel: string) =>
-    readFileSync(path.join(nextDir, "dist", rel), "utf-8");
+    readFileSync(nodePath.join(nextDir, "dist", rel), "utf-8");
 
   return {
-    constants,
-    strippedSegmentSuffix: constants.RSC_SEGMENT_SUFFIX.slice(
+    constants: suffixes,
+    strippedSegmentSuffix: suffixes.RSC_SEGMENT_SUFFIX.slice(
       0,
-      -constants.RSC_SUFFIX.length,
+      -suffixes.RSC_SUFFIX.length,
     ),
     appPaths: readDist("shared/lib/router/utils/app-paths.js"),
     adapter: readDist("server/web/adapter.js"),

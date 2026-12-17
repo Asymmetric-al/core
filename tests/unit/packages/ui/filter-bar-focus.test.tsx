@@ -7,7 +7,7 @@ import {
   screen,
 } from "@testing-library/react";
 import React, { useState } from "react";
-import { afterEach, expect, it } from "vitest";
+import { assert, afterEach, expect, test } from "vitest";
 
 import { FilterBar } from "../../../../packages/ui/components/primitives/filter-bar";
 
@@ -44,7 +44,7 @@ function Harness({
 
 // Removing a chip removes the focused button; focus must land on the next
 // chip's remove control, or on the search field when none remain.
-it("keeps keyboard focus in the filter bar when chips are removed", () => {
+test("keeps keyboard focus in the filter bar when chips are removed", () => {
   render(<Harness />);
 
   const first = screen.getByRole("button", {
@@ -57,13 +57,15 @@ it("keeps keyboard focus in the filter bar when chips are removed", () => {
     screen.getByRole("button", { name: "Remove Priority: High filter" }),
   );
 
-  fireEvent.click(document.activeElement as HTMLElement);
+  const focused = document.activeElement;
+  assert.instanceOf(focused, HTMLElement);
+  fireEvent.click(focused);
   expect(document.activeElement).toBe(
     screen.getByRole("textbox", { name: "Search tasks" }),
   );
 });
 
-it("moves focus to the search field after Clear all", () => {
+test("moves focus to the search field after Clear all", () => {
   const inputRef = React.createRef<HTMLInputElement>();
   render(<Harness inputRef={inputRef} />);
   expect(inputRef.current).toBe(

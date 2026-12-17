@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -119,7 +120,7 @@ describe("front stamp signing and verification", () => {
 
     await expect(
       signFrontStamp(ORIGIN, "/admin", shortKey, NOW),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Front stamp key must be at least 32 UTF-8 bytes.");
 
     await expect(
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key: undefined }, NOW),
@@ -169,7 +170,7 @@ describe("front stamp signing and verification", () => {
     ).resolves.toBe(true);
     await expect(
       signFrontStamp(ORIGIN, "/admin", multibyte30Bytes, NOW),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Front stamp key must be at least 32 UTF-8 bytes.");
   });
 
   it("refuses expired (61s old) and future (6s ahead) stamps", async () => {
@@ -267,7 +268,6 @@ describe("front runtime variables in @asym/env schema", () => {
 
   it("declares the six server variables as optional and never NEXT_PUBLIC_, and no FRONT_NAMES (D-18, N3 PR 1: the front admits a dashboard by the verified-name lookup; FRONT_NAMES is gone)", async () => {
     const { readFileSync } = await import("node:fs");
-    const path = await import("node:path");
 
     const source = readFileSync(
       path.join(process.cwd(), "packages/env/src/schema.ts"),
@@ -327,10 +327,10 @@ describe("front runtime variables in @asym/env schema", () => {
       vi.spyOn(console, "error").mockReturnValue(undefined);
       await expect(
         parseEnvWith({ FRONT_ADMIN_ORIGIN: badOrigin }),
-      ).rejects.toThrow();
+      ).rejects.toThrow("Invalid environment variables");
       await expect(
         parseEnvWith({ FRONT_MISSIONARY_ORIGIN: badOrigin }),
-      ).rejects.toThrow();
+      ).rejects.toThrow("Invalid environment variables");
     },
   );
 });

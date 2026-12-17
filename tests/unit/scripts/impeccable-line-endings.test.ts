@@ -10,7 +10,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 
 const repo = process.cwd();
 const roots: string[] = [];
@@ -74,16 +74,18 @@ describe("reviewed Impeccable launcher line endings", () => {
       }
 
       await chmod(path.join(canonical, "scripts/impeccable"), 0o755);
-      await writeFile(
-        path.join(canonical, "scripts/impeccable.cmd"),
-        form === "CRLF"
-          ? expected.toString().replaceAll("\n", "\r\n")
-          : form === "CR"
-            ? expected.toString().replaceAll("\n", "\r")
-            : form === "mixed"
-              ? expected.toString().replace("\n", "\r\n").replace(/\n$/, "\r")
-              : expected,
-      );
+      const text = expected.toString();
+
+      const launchers = new Map([
+        ["CRLF", Buffer.from(text.replaceAll("\n", "\r\n"))],
+        ["CR", Buffer.from(text.replaceAll("\n", "\r"))],
+        ["mixed", Buffer.from(text.replace("\n", "\r\n").replace(/\n$/, "\r"))],
+        ["LF", expected],
+      ]);
+
+      const launcher = launchers.get(form);
+      assert.isDefined(launcher);
+      await writeFile(path.join(canonical, "scripts/impeccable.cmd"), launcher);
 
       const sync = () =>
         spawnSync(process.execPath, ["scripts/sync-agent-skills.mjs"], {

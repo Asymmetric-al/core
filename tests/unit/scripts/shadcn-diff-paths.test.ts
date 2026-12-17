@@ -12,7 +12,7 @@ const windowsPaths = [
   String.raw`components\shadcn\button.tsx`,
   String.raw`components/shadcn\button.tsx`,
   String.raw`components\shadcn/button.tsx`,
-];
+] as const;
 
 function preview(file: string, status = "overwrite") {
   return [
@@ -71,7 +71,7 @@ describe("shadcn CLI path presentation", () => {
   it("preserves source backslashes including source that resembles diff file labels", () => {
     const before = String.raw`-- a/components\shadcn\source.tsx`;
     const after = String.raw`++ b/components\shadcn\source.tsx`;
-    const output = diff(windowsPaths[0]!, "overwrite", before, after);
+    const output = diff(windowsPaths[0], "overwrite", before, after);
     const expected = diff(canonicalPath, "overwrite", before, after);
     expect(parseFileDiff(output, "button", canonicalPath)).toBe(
       sourceHash(expected),
@@ -83,7 +83,7 @@ describe("shadcn CLI path presentation", () => {
 
   it("preserves backslashes and trailing spaces in dependency and source content", () => {
     const dependency = String.raw`│ + package\dependency`;
-    const output = preview(windowsPaths[0]!).replace("│ + cn", dependency);
+    const output = preview(windowsPaths[0]).replace("│ + cn", dependency);
     expect(parseDryRun(output, "button").previewSha256).toBe(
       sourceHash(preview(canonicalPath).replace("│ + cn", dependency)),
     );
@@ -91,7 +91,7 @@ describe("shadcn CLI path presentation", () => {
       parseDryRun(output.replaceAll("\\", "/"), "button").previewSha256,
     );
     const before = String.raw`export const file = "components\shadcn\source.tsx";`;
-    const source = diff(windowsPaths[0]!, "overwrite", before, `${before} `);
+    const source = diff(windowsPaths[0], "overwrite", before, `${before} `);
     expect(parseFileDiff(source, "button", canonicalPath)).toBe(
       sourceHash(diff(canonicalPath, "overwrite", before, `${before} `)),
     );
@@ -144,14 +144,14 @@ describe("shadcn CLI path presentation", () => {
   it("keeps mismatched paths and truncated hunks fail-closed", () => {
     expect(() =>
       parseFileDiff(
-        diff(windowsPaths[0]!),
+        diff(windowsPaths[0]),
         "button",
         "components/shadcn/dialog.tsx",
       ),
     ).toThrow(/mismatched/);
     expect(() =>
       parseFileDiff(
-        diff(windowsPaths[0]!).replace("@@ -1,1 +1,1 @@", "@@ -1,2 +1,2 @@"),
+        diff(windowsPaths[0]).replace("@@ -1,1 +1,1 @@", "@@ -1,2 +1,2 @@"),
         "button",
         canonicalPath,
       ),

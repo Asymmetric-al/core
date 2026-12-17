@@ -135,13 +135,16 @@ if (output === undefined || fs.readFileSync('${registry}', 'utf8') !== ${JSON.st
 console.log(output);`,
   );
 
-  const responses: Record<string, string> = {
-    "--version": SHADCN_CLI_VERSION,
-    "info --json": JSON.stringify({
-      config: { base: "base", ...config },
-      components: names,
-    }),
-  };
+  const responses = Object.fromEntries([
+    ["--version", SHADCN_CLI_VERSION],
+    [
+      "info --json",
+      JSON.stringify({
+        config: { base: "base", ...config },
+        components: names,
+      }),
+    ],
+  ]);
 
   for (const { name, files } of components) {
     const start = `┌ shadcn add ${name} (dry run)`;

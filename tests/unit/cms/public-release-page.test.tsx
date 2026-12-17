@@ -1,7 +1,16 @@
+import { DocumentScopeProvider } from "@asym/database/document-scope";
 import { signSiteChromeProof } from "@asym/auth/release-admission";
-import { Suspense } from "react";
+import { Suspense, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { ReactElement, ReactNode } from "react";
 
@@ -10,11 +19,34 @@ const S1 = "00000000-0000-4000-8000-0000000000b1";
 const GEN = 1;
 const HOST = "site-a.localhost:3168";
 
-const state = vi.hoisted(() => ({
+type ReleaseFixture = {
+  headers: Headers;
+  headerReads: number;
+  page: {
+    title: string;
+    blocks: readonly { blockType: string }[];
+    family?: string;
+    description?: string;
+    summary?: string;
+    content: {
+      root: {
+        type: string;
+        children: {
+          type: string;
+          tag?: string;
+          children: { type: string }[];
+        }[];
+      };
+    } | null;
+  } | null;
+  site: unknown;
+};
+
+const state = vi.hoisted((): ReleaseFixture => ({
   headers: new Headers(),
   headerReads: 0,
-  page: null as unknown,
-  site: null as unknown,
+  page: null,
+  site: null,
 }));
 
 const readPublicRelease = vi.hoisted(() =>
@@ -28,13 +60,7 @@ const readPublicSite = vi.hoisted(() =>
 );
 
 const verifySiteChromeProofSpy = vi.hoisted(() =>
-  vi.fn<
-    (
-      host: string | null | undefined,
-      pathname: string | null | undefined,
-      stamp: string | null | undefined,
-    ) => Promise<boolean>
-  >(),
+  vi.fn<typeof import("@asym/auth/release-admission").verifySiteChromeProof>(),
 );
 
 vi.mock("@asym/auth/release-admission", async (importOriginal) => {
@@ -49,43 +75,13 @@ vi.mock("@asym/auth/release-admission", async (importOriginal) => {
   };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Release rendering counts request header reads and varies the admission stamp without a running Next server.
 vi.mock("next/headers", () => ({
   headers: async () => {
     state.headerReads += 1;
 
     return state.headers;
   },
-}));
-
-vi.mock("next/navigation", () => ({
-  notFound: () => {
-    throw new Error("NEXT_NOT_FOUND");
-  },
-}));
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({ children, ...props }: React.ComponentProps<"a">) => (
-    <a data-policy-aware="" {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    prefetch: _prefetch,
-    ...rest
-  }: {
-    href: string;
-    children: ReactNode;
-    prefetch?: unknown;
-  }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
 }));
 
 vi.mock("@asym/api/cms/public", () => ({
@@ -104,20 +100,8 @@ vi.mock("@asym/api/donate/public-organization-funds", () => ({
   listPublicOrganizationFundsForHost: async () => [],
 }));
 
-const PAGE_MODULE =
-  "../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page";
-
-type PageModule = {
-  default: (props: {
-    params: Promise<{ cmsSlug?: string[] }>;
-  }) => Promise<ReactElement>;
-  generateMetadata: (props: {
-    params: Promise<{ cmsSlug?: string[] }>;
-  }) => Promise<Record<string, unknown>>;
-};
-
-async function loadPage(): Promise<PageModule> {
-  return (await import(PAGE_MODULE)) as PageModule;
+async function loadPage() {
+  return await import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page");
 }
 
 const propsFor = (cmsSlug?: string[]) => ({
@@ -252,9 +236,10 @@ describe("the public page refuses before any read", () => {
   it("reads nothing, not even the headers, while the switch is off", async () => {
     vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
     const page = await loadPage();
-    await expect(page.default(propsFor(["about-us"]))).rejects.toThrow(
-      "NEXT_NOT_FOUND",
-    );
+    await expect(page.default(propsFor(["about-us"]))).rejects.toMatchObject({
+      message: "NEXT_HTTP_ERROR_FALLBACK;404",
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
     expect(state.headerReads).toBe(0);
     expect(readPublicRelease).not.toHaveBeenCalled();
   });
@@ -273,9 +258,10 @@ describe("the public page refuses before any read", () => {
     "%s, with a forged live release ID, renders nothing and reads nothing",
     async (_label, cmsSlug) => {
       const page = await loadPage();
-      await expect(page.default(propsFor(cmsSlug))).rejects.toThrow(
-        "NEXT_NOT_FOUND",
-      );
+      await expect(page.default(propsFor(cmsSlug))).rejects.toMatchObject({
+        message: "NEXT_HTTP_ERROR_FALLBACK;404",
+        digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+      });
       await expect(page.generateMetadata(propsFor(cmsSlug))).resolves.toEqual({
         title: "Page not found",
       });
@@ -356,9 +342,10 @@ describe("the public page refuses before any read", () => {
   ])("%s: not found, with no read", async (_label, values) => {
     state.headers = new Headers(values);
     const page = await loadPage();
-    await expect(page.default(propsFor(["about-us"]))).rejects.toThrow(
-      "NEXT_NOT_FOUND",
-    );
+    await expect(page.default(propsFor(["about-us"]))).rejects.toMatchObject({
+      message: "NEXT_HTTP_ERROR_FALLBACK;404",
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
     expect(readPublicRelease).not.toHaveBeenCalled();
   });
 });
@@ -395,9 +382,10 @@ describe("the public page reads its release by host, path and release ID", () =>
   it("is not found when admission no longer answers that release", async () => {
     state.page = null;
     const page = await loadPage();
-    await expect(page.default(propsFor(["about-us"]))).rejects.toThrow(
-      "NEXT_NOT_FOUND",
-    );
+    await expect(page.default(propsFor(["about-us"]))).rejects.toMatchObject({
+      message: "NEXT_HTTP_ERROR_FALLBACK;404",
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
   });
 
   it("names the page from the same read, with the served Site's own name and the page's own address, and no other name (AL-2680 4e part 2b)", async () => {
@@ -503,18 +491,15 @@ describe("the public page reads its release by host, path and release ID", () =>
       const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
       const footerHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
 
-      if (reachesProofCheck) {
-        expect(verifySiteChromeProofSpy).toHaveBeenCalledWith(
-          HOST,
-          "/",
-          values["x-asym-site-chrome"] ?? null,
-        );
+      const proofCalls = verifySiteChromeProofSpy.mock.calls;
+      expect(proofCalls.length > 0).toBe(reachesProofCheck);
 
-        for (const result of verifySiteChromeProofSpy.mock.results) {
-          await expect(result.value).resolves.toBe(false);
-        }
-      } else {
-        expect(verifySiteChromeProofSpy).not.toHaveBeenCalled();
+      for (const args of proofCalls) {
+        expect(args).toEqual([HOST, "/", values["x-asym-site-chrome"] ?? null]);
+      }
+
+      for (const result of verifySiteChromeProofSpy.mock.results) {
+        await expect(result.value).resolves.toBe(false);
       }
 
       expect(readPublicSite).not.toHaveBeenCalled();
@@ -673,8 +658,24 @@ describe("the public page draws the release through the block registry", () => {
     const html = await markup();
     expect(html).toContain('href="/team"');
     expect(html).not.toContain("https:team");
-    expect(html).toMatch(
-      /<a(?=[^>]*data-policy-aware)(?=[^>]*href="\/checkout\?fund=general")[^>]*>/,
+    expect(html).toMatch(/<a[^>]*href="\/checkout\?fund=general"[^>]*>/);
+    const page = await loadPage();
+
+    const scope = {
+      userId: "00000000-0000-4000-8000-0000000000c1",
+      tenantId: "00000000-0000-4000-8000-0000000000d1",
+      assignmentId: "00000000-0000-4000-8000-0000000000e1",
+      addressPrefix: "/00000000-0000-4000-8000-0000000000d1",
+    };
+
+    const scoped = renderToStaticMarkup(
+      <DocumentScopeProvider scope={scope}>
+        {await page.default(propsFor(["about-us"]))}
+      </DocumentScopeProvider>,
+    );
+
+    expect(scoped).toContain(
+      'href="/00000000-0000-4000-8000-0000000000d1/checkout?fund=general"',
     );
     expect(html).toMatch(
       /<a href="https:\/\/example\.org\/partners" target="_blank" rel="noopener noreferrer">our partner network<\/a>/,
@@ -686,22 +687,20 @@ describe("the public page draws the release through the block registry", () => {
 });
 
 describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund list, each in a boundary of its own", () => {
-  const ROUTE = "../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]";
+  type FrameProps = { children?: ReactNode; fallback?: ReactNode; id?: string };
 
-  type Element = { type: unknown; props: Record<string, unknown> };
+  type Element = ReactElement<FrameProps>;
 
   function elements(node: unknown): Element[] {
     if (Array.isArray(node)) {
       return node.flatMap(elements);
     }
 
-    if (node === null || typeof node !== "object" || !("props" in node)) {
+    if (!isValidElement<FrameProps>(node)) {
       return [];
     }
 
-    const element = node as Element;
-
-    return [element, ...elements(element.props.children)];
+    return [node, ...elements(node.props.children)];
   }
 
   async function tree(cmsSlug?: string[]) {
@@ -711,15 +710,11 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
   }
 
   async function parts() {
-    const frames = (await import(`${ROUTE}/release-frames`)) as Record<
-      string,
-      unknown
-    >;
+    const frames =
+      await import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/release-frames");
 
-    const list = (await import(`${ROUTE}/support-our-ministry`)) as Record<
-      string,
-      unknown
-    >;
+    const list =
+      await import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/support-our-ministry");
 
     return {
       WorkerFrame: frames.WorkerFrame,
@@ -768,11 +763,9 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     const kinds = await parts();
     expect(
       all.filter((element) =>
-        [
-          kinds.WorkerFrame,
-          kinds.ProjectFrame,
-          kinds.SupportOurMinistry,
-        ].includes(element.type),
+        [kinds.WorkerFrame, kinds.ProjectFrame, kinds.SupportOurMinistry].some(
+          (kind) => kind === element.type,
+        ),
       ),
     ).toEqual([]);
   });
@@ -797,11 +790,15 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     );
 
     expect(anchors).toHaveLength(1);
-    const inside = elements(anchors[0]!.props.children);
+    const anchor = anchors[0];
+    assert.isDefined(anchor);
+    const inside = elements(anchor.props.children);
     const boundaries = boundaryOf(home, kinds.SupportOurMinistry);
     expect(boundaries).toHaveLength(1);
     expect(inside).toContain(boundaries[0]);
-    expect(boundaries[0]!.props.fallback).toBeNull();
+    const boundary = boundaries[0];
+    assert.isDefined(boundary);
+    expect(boundary.props.fallback).toBeNull();
     expect(
       (await tree(["about-us"])).some(
         (element) => element.props.id === "support-our-ministry",
@@ -812,26 +809,26 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
   it("what streams in late comes after everything the page draws, so its arrival moves nothing above it: a frame is the article's last part, the list the page's last", async () => {
     const page = await loadPage();
 
-    const parts = (node: unknown): Element[] =>
-      [(node as Element).props.children]
-        .flat()
-        .filter(
-          (child): child is Element =>
-            child !== null && typeof child === "object" && "props" in child,
-        );
+    const directChildren = (node: unknown): Element[] => {
+      if (!isValidElement<FrameProps>(node)) {
+        throw new Error("Missing page element");
+      }
+
+      return [node.props.children].flat().filter(isValidElement<FrameProps>);
+    };
 
     state.page = { ...ABOUT, family: "missionary" };
 
-    const article = parts(await page.default(propsFor(["about-us"]))).find(
-      (element) => element.type === "article",
-    );
+    const article = directChildren(
+      await page.default(propsFor(["about-us"])),
+    ).find((element) => element.type === "article");
 
-    const lastOfArticle = parts(article).at(-1);
+    const lastOfArticle = directChildren(article).at(-1);
     expect(lastOfArticle?.type).toBe(Suspense);
     expect(lastOfArticle?.props.fallback).toBeNull();
     state.page = ABOUT;
     expect(
-      parts(await page.default(propsFor(undefined))).at(-1)?.props.id,
+      directChildren(await page.default(propsFor(undefined))).at(-1)?.props.id,
     ).toBe("support-our-ministry");
   });
 

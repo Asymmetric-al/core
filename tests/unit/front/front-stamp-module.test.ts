@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -56,7 +57,9 @@ function readRepoIfPresent(file: string): string | null {
 }
 
 function specifiers(source: string): string[] {
-  return [...source.matchAll(SPECIFIER)].map((match) => match[1]!);
+  return [...source.matchAll(SPECIFIER)].map((match) =>
+    z.string().parse(match[1]),
+  );
 }
 
 function filesUnder(directory: string): string[] {
@@ -129,9 +132,14 @@ describe("one stamp implementation that imports nothing from Next.js", () => {
   });
 
   it("is exported as @asym/auth/front-stamp", () => {
-    const manifest = JSON.parse(readRepo("packages/auth/package.json")) as {
-      exports: Record<string, string>;
-    };
+    const manifest = z
+      .object({
+        exports: z.object({
+          "./front-stamp": z.string(),
+          "./front": z.string(),
+        }),
+      })
+      .parse(JSON.parse(readRepo("packages/auth/package.json")));
 
     expect(manifest.exports["./front-stamp"]).toBe("./front-stamp.ts");
     expect(manifest.exports["./front"]).toBe("./front.ts");

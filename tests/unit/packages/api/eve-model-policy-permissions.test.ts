@@ -1,36 +1,41 @@
-import { createClient } from "@supabase/supabase-js";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
-const hasGrantMock = vi.fn();
+function permissionClient(
+  granted: boolean,
+  insertError: { message: string } | null = null,
+) {
+  const grants = vi.fn();
+  const insert = vi.fn();
 
-vi.mock("../../../../packages/api/src/eve/model-policy/store", () => ({
-  hasEveAiSettingsGrant: hasGrantMock,
-}));
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
 
-function createPermissionClient() {
-  return createClient("https://example.test", "unit-test", {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: {
-      fetch: async () => {
-        throw new Error("Unexpected database request");
-      },
-    },
+    if (pathname === "/rest/v1/eve_ai_settings_grants") {
+      grants(Object.fromEntries(searchParams));
+
+      return Response.json(granted ? [{ id: "grant_1" }] : []);
+    }
+
+    if (pathname !== "/rest/v1/eve_audit_events" || init?.method !== "POST") {
+      throw new Error(`Unexpected policy request ${pathname}`);
+    }
+
+    insert(await parsePostgrestJsonBody(init, jsonObjectSchema));
+
+    return insertError
+      ? Response.json(insertError, { status: 403 })
+      : new Response(null, { status: 201 });
   });
-}
 
-function createAuditInsertClient(insertResult: {
-  error: { message: string } | null;
-}) {
-  const insert = vi.fn().mockResolvedValue(insertResult);
-
-  const client = {
-    from: vi.fn().mockReturnValue({ insert }),
-  } as unknown as AdminSupabaseClient;
-
-  return { client, insert };
+  return { client, grants, insert };
 }
 
 function auth(role: "admin" | "super_admin"): AuthenticatedContext {
@@ -42,7 +47,7 @@ function auth(role: "admin" | "super_admin"): AuthenticatedContext {
     memberships: [],
     profileId: "00000000-0000-4000-8000-000000000002",
     isAuthenticated: true,
-  } as AuthenticatedContext;
+  };
 }
 
 describe("Eve model-policy permission", () => {
@@ -53,6 +58,8 @@ describe("Eve model-policy permission", () => {
   // Rewritten by AL-2675 (WP2c, part 1): the platform gate was the
   // `super_admin` role name; it is the shared operator check's result now.
   it("lets a confirmed platform operator manage settings without a redundant grant lookup", async () => {
+    const { client, grants } = permissionClient(false);
+
     const { canManageEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/permissions");
 
@@ -60,14 +67,14 @@ describe("Eve model-policy permission", () => {
       canManageEveModelPolicy({
         auth: auth("admin"),
         platformOperator: true,
-        supabaseAdmin: createPermissionClient(),
+        supabaseAdmin: client,
       }),
     ).resolves.toBe(true);
-    expect(hasGrantMock).not.toHaveBeenCalled();
+    expect(grants).not.toHaveBeenCalled();
   });
 
   it("gives a super_admin role name nothing without the operator check or a grant", async () => {
-    hasGrantMock.mockResolvedValue(false);
+    const { client, grants } = permissionClient(false);
 
     const { canManageEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/permissions");
@@ -75,33 +82,32 @@ describe("Eve model-policy permission", () => {
     await expect(
       canManageEveModelPolicy({
         auth: auth("super_admin"),
-        supabaseAdmin: createPermissionClient(),
+        supabaseAdmin: client,
       }),
     ).resolves.toBe(false);
-    expect(hasGrantMock).toHaveBeenCalledOnce();
+    expect(grants).toHaveBeenCalledOnce();
   });
 
   it("recognizes an app-owned dedicated grant for a general admin", async () => {
-    hasGrantMock.mockResolvedValue(true);
+    const { client, grants } = permissionClient(true);
 
     const { canManageEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/permissions");
 
-    const client = createPermissionClient();
-
     await expect(
       canManageEveModelPolicy({ auth: auth("admin"), supabaseAdmin: client }),
     ).resolves.toBe(true);
-    expect(hasGrantMock).toHaveBeenCalledWith({
-      supabaseAdmin: client,
-      profileId: "00000000-0000-4000-8000-000000000002",
-      tenantId: "00000000-0000-4000-8000-000000000003",
+    expect(grants).toHaveBeenCalledWith({
+      select: "id",
+      profile_id: "eq.00000000-0000-4000-8000-000000000002",
+      tenant_id: "eq.00000000-0000-4000-8000-000000000003",
+      permission: "eq.ai.settings.manage",
+      is_active: "eq.true",
     });
   });
 
   it("refuses a general admin without the grant and records the attempt", async () => {
-    hasGrantMock.mockResolvedValue(false);
-    const { client, insert } = createAuditInsertClient({ error: null });
+    const { client, insert } = permissionClient(false);
 
     const { assertEveModelPolicyPermission } =
       await import("../../../../packages/api/src/eve/model-policy/permissions");
@@ -117,6 +123,14 @@ describe("Eve model-policy permission", () => {
       status: 403,
       message: "Forbidden: requires ai.settings.manage",
     });
+
+    const requiredPermission: unknown =
+      expect.stringContaining("ai.settings.manage");
+
+    const operatorDecision: unknown = expect.stringContaining(
+      "a confirmed platform operator",
+    );
+
     expect(insert).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "model_policy.permission_denied",
@@ -124,19 +138,15 @@ describe("Eve model-policy permission", () => {
         target: "model_policy:candidate",
         identity_mode: "admin",
         change_summary: '{"stateChanged":false}',
-        evidence_summary: expect.stringContaining("ai.settings.manage"),
-        decision_summary: expect.stringContaining(
-          "a confirmed platform operator",
-        ),
+        evidence_summary: requiredPermission,
+        decision_summary: operatorDecision,
       }),
     );
   });
 
   it("still refuses with 403 when the denial audit write itself fails", async () => {
-    hasGrantMock.mockResolvedValue(false);
-
-    const { client, insert } = createAuditInsertClient({
-      error: { message: "insert_denied" },
+    const { client, insert } = permissionClient(false, {
+      message: "insert_denied",
     });
 
     const { assertEveModelPolicyPermission } =

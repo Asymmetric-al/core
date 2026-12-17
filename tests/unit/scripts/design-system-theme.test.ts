@@ -2,18 +2,33 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import tailwindPostcss from "@tailwindcss/postcss";
 import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
+import postcss from "../../../apps/admin/node_modules/postcss";
+
+function compareRuleIds(a: string | null, b: string | null) {
+  const left = String(a);
+  const right = String(b);
+
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
+}
 
 const root = process.cwd();
 const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
 const rootRequire = createRequire(path.join(root, "package.json"));
-const tailwindPostcss = rootRequire("@tailwindcss/postcss");
 
 // PostCSS is owned by the declared Tailwind PostCSS plugin, not a new root dependency.
-const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-  "postcss",
+const pluginRequire = createRequire(
+  rootRequire.resolve("@tailwindcss/postcss"),
 );
+
+assert.strictEqual(pluginRequire("postcss"), postcss);
 
 const toolingRequire = createRequire(
   path.join(root, "tooling/eslint-config/package.json"),
@@ -21,7 +36,8 @@ const toolingRequire = createRequire(
 
 // Diagnostic-only use of the documented experimental API. Pin its shape to the
 // vetted package; normal lint execution uses ESLint and never imports `project`.
-const { project } = toolingRequire("@shadcn/lint");
+const { project } =
+  await import("../../../tooling/eslint-config/node_modules/@shadcn/lint");
 
 const workspaces = [
   "apps/admin",
@@ -59,18 +75,20 @@ async function compileStylesheet(
 
 describe("Core shared theme discovery", () => {
   it("pins the diagnostic API to the vetted release", () => {
-    expect(toolingRequire("@shadcn/lint/package.json").version).toBe("0.2.3");
+    expect(
+      z
+        .object({ version: z.string() })
+        .parse(toolingRequire("@shadcn/lint/package.json")).version,
+    ).toBe("0.2.3");
   });
 
   it.each(workspaces)("discovers shared semantic tokens in %s", (workspace) => {
     const filename = fixturePath(workspace);
     expect(project.themeFileFor(filename)).not.toBeNull();
-    expect(project.colorTokensFor(filename)).toEqual(
-      expect.objectContaining({
-        has: expect.any(Function),
-      }),
-    );
-    const tokens: Set<string> = project.colorTokensFor(filename);
+    const tokens = project.colorTokensFor(filename);
+
+    assert.isNotNull(tokens);
+    expect(tokens).toHaveProperty("has", expect.any(Function));
     const expectedTokens = new Set<string>();
 
     const theme = postcss.parse(
@@ -135,7 +153,7 @@ describe("Core shared theme discovery", () => {
         invalid.messages
           .filter((message) => message.ruleId?.startsWith("shadcn/"))
           .map((message) => message.ruleId)
-          .sort(),
+          .sort(compareRuleIds),
       ).toEqual(["shadcn/no-raw-colors", "shadcn/no-unknown-classes"]);
     },
   );

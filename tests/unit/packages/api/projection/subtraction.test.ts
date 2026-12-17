@@ -1,3 +1,4 @@
+import { isObjectValue } from "../../../../../packages/auth/guards";
 import { describe, expect, it } from "vitest";
 
 import { fixture } from "./fixtures";
@@ -208,7 +209,9 @@ describe("required subtractive restrictions", () => {
     const x = scoped({
       predicates: [
         ({ row }) => {
-          (row.address as { secret: string }).secret = "changed";
+          if (isObjectValue(row.address) && "secret" in row.address) {
+            row.address.secret = "changed";
+          }
 
           return { kind: "retain" };
         },

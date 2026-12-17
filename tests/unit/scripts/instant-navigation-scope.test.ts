@@ -9,7 +9,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   INSTANT_NAVIGATION_INPUTS,
@@ -55,9 +55,11 @@ describe("glob matching", () => {
 });
 
 describe("changed-file reader", () => {
-  const git = (outputs: Record<string, string | Error>) =>
+  const gitFixture = (outputs: Record<string, string | Error>) =>
     vi.fn((args: string[]) => {
-      const output = outputs[args[0]!];
+      const [command] = args;
+      assert.isDefined(command);
+      const output = outputs[command];
 
       if (output instanceof Error) {
         throw output;
@@ -67,7 +69,7 @@ describe("changed-file reader", () => {
     });
 
   it("lists both sides of a rename from the three-dot diff", () => {
-    const run = git({
+    const run = gitFixture({
       "rev-parse": "false\n",
       diff: "docs/a.md\0scripts/old.mjs\0scripts/new.mjs\0",
     });
@@ -89,7 +91,7 @@ describe("changed-file reader", () => {
 
   // Review round 6 (c1.3): without -z git quotes and escapes unusual names.
   it("keeps names with spaces, quotes or newlines exactly as git stores them", () => {
-    const run = git({
+    const run = gitFixture({
       "rev-parse": "false\n",
       diff: ' docs/lead space.md\0docs/"quoted".md\0docs/two\nlines.md\0',
     });
@@ -106,18 +108,22 @@ describe("changed-file reader", () => {
     ["a malformed head", { base: BASE, head: "HEAD" }],
     ["a short SHA", { base: "abc1234", head: HEAD }],
   ])("returns null for %s", (_label, shas) => {
-    const run = git({ "rev-parse": "false", diff: "docs/a.md" });
+    const run = gitFixture({ "rev-parse": "false", diff: "docs/a.md" });
     expect(readChangedFiles({ ...shas, git: run })).toBeNull();
     expect(run).not.toHaveBeenCalled();
   });
 
   it("returns null in a shallow checkout", () => {
-    const run = git({ "rev-parse": "true\n", diff: "docs/a.md" });
+    const run = gitFixture({ "rev-parse": "true\n", diff: "docs/a.md" });
     expect(readChangedFiles({ base: BASE, head: HEAD, git: run })).toBeNull();
   });
 
   it("returns null when git fails", () => {
-    const run = git({ "rev-parse": "false", diff: new Error("bad object") });
+    const run = gitFixture({
+      "rev-parse": "false",
+      diff: new Error("bad object"),
+    });
+
     expect(readChangedFiles({ base: BASE, head: HEAD, git: run })).toBeNull();
   });
 });

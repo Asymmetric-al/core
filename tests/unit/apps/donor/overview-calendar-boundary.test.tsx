@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -100,7 +100,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("answers for 2027 after an overview mounted on 31 December crosses midnight", async () => {
+test("answers for 2027 after an overview mounted on 31 December crosses midnight", async () => {
   stubApi([
     gift("jan-a", "2027-01-01", 50_000),
     gift("jan-b", "2027-01-01", 20_667),
@@ -125,7 +125,7 @@ it("answers for 2027 after an overview mounted on 31 December crosses midnight",
   ).toBeTruthy();
 });
 
-it.each([
+test.each([
   {
     boundary: "an ordinary month",
     date: "2026-11-16T15:00:00",

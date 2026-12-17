@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
+import { Client } from "pg";
 
 import { directoryPath } from "./directory";
 import { runLoad } from "./load";
@@ -18,14 +18,17 @@ async function proveWithdrawal() {
   const world: ReleaseWorld = JSON.parse(readFileSync(0, "utf-8"));
   assert.match(world.host, /^gg[0-9a-f]+-site-a\.localhost$/);
 
-  const db = new pg.Client({
+  const db = new Client({
     connectionString: process.env.PUBLIC_RELEASE_E2E_DB_URL,
   });
 
   await db.connect();
 
   try {
-    const marker = await db.query("SELECT platform.environment_kind() AS kind");
+    const marker = await db.query<{ kind: string | null }>(
+      "SELECT platform.environment_kind() AS kind",
+    );
+
     assert.equal(marker.rows[0]?.kind, "disposable");
 
     const report = await runLoad(

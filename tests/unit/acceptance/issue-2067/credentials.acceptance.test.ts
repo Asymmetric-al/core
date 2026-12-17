@@ -45,10 +45,12 @@ import { fakePg } from "./fake-postgres";
 import { fakeDb } from "./fake-supabase";
 import { InMemoryDocumentCutoverProofStore } from "../../../../packages/api/src/document-cutover";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The missing URL must prevent even constructing a client with the service key. A fetch stub cannot observe client construction.
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Missing credentials must cause zero connection attempts, including PG environment fallback. A real driver would open a socket before that could be observed.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {

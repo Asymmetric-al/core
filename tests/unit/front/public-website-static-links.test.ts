@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { SESSION_ROOTS } from "../../../packages/auth/organization-name";
 
@@ -11,7 +11,7 @@ const WEBSITE_SOURCES = [
   "packages/ui/components/public",
 ];
 
-const GATED: Readonly<Record<string, readonly string[]>> = {
+const GATED = {
   "apps/donor/app/(public)/(solid)/checkout/checkout-client.tsx": [
     "/auth/claim",
     "/login?next=",
@@ -42,7 +42,12 @@ const REFUSED_LITERAL = new RegExp(
 );
 
 function refusedLiterals(source: string): string[] {
-  return [...source.matchAll(REFUSED_LITERAL)].map((match) => match[1]!);
+  return [...source.matchAll(REFUSED_LITERAL)].map((match) => {
+    const literal = match[1];
+    assert.isDefined(literal);
+
+    return literal;
+  });
 }
 
 describe("N5 part 2 invariant 4 (AL-2671): the public website carries no static link to a path an organization's name refuses", () => {
@@ -50,7 +55,7 @@ describe("N5 part 2 invariant 4 (AL-2671): the public website carries no static 
     expect(refusedLiterals('<Link href="/donor-dashboard">')).toEqual([
       "/donor-dashboard",
     ]);
-    expect(refusedLiterals("href={`/login?next=${next}`}")).toEqual([
+    expect(refusedLiterals(`href={\`/login?next=\${next}\`}`)).toEqual([
       "/login?next=",
     ]);
     expect(refusedLiterals("{ href: '/register' }")).toEqual(["/register"]);

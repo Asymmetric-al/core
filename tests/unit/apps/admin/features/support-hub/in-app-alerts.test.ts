@@ -1,3 +1,4 @@
+import { supportConversation } from "./support-conversation";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -14,36 +15,16 @@ function conversation(
   overrides: Partial<SupportConversation> & { id: string },
 ): SupportConversation {
   return {
-    tenantId: "tenant-1",
-    inboxId: "inbox-1",
-    subject: "Receipt question",
-    status: "open",
-    priority: "normal",
-    channel: "email",
-    assignee: { id: ME, name: "Me", email: "me@example.org", avatarUrl: null },
-    team: null,
-    externalContactName: "Anita Gonzalez",
-    externalContactEmail: "anita@example.com",
-    contact: null,
-    labels: [],
-    unreadCount: 0,
-    messageCount: 1,
-    firstMessageAt: NOW,
-    lastMessageAt: NOW,
-    lastCustomerMessageAt: NOW,
-    lastMessageDirection: "inbound",
-    firstRespondedAt: null,
-    firstResponseDueAt: null,
-    nextResponseDueAt: null,
-    resolvedAt: null,
-    snoozedUntil: null,
-    escalatedAt: null,
-    boardOrder: 0,
-    slaPolicyId: null,
-    createdAt: NOW,
-    updatedAt: NOW,
+    ...supportConversation,
+    assignee: {
+      id: ME,
+      name: "Me",
+      email: "me@example.org",
+      avatarUrl: null,
+      title: null,
+    },
     ...overrides,
-  } as SupportConversation;
+  };
 }
 
 const someoneElse = {
@@ -51,7 +32,8 @@ const someoneElse = {
   name: "Other",
   email: "other@example.org",
   avatarUrl: null,
-} as SupportConversation["assignee"];
+  title: null,
+} satisfies SupportConversation["assignee"];
 
 const rows: SupportConversation[] = [
   // Mine, unread, open: counts as unread assigned.

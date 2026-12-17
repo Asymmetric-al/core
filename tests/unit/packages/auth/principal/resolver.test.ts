@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   TA,
@@ -188,11 +188,11 @@ describe("resolveActiveAssignment: reader failures and malformed rows", () => {
 
   it.each([new Error("rpc down"), "string rejection", null])(
     "a reader rejection (%s) is reader_error, never a throw",
-    async (error) => {
+    async (rejection) => {
       await expect(
         resolveActiveAssignment(
           { userId: U1, roleClass: "staff" },
-          failingReader(error),
+          failingReader(rejection),
         ),
       ).resolves.toEqual(no("reader_error"));
     },
@@ -473,7 +473,8 @@ describe("resolveActivePrincipal", () => {
       ).catch((error: unknown) => error);
 
       expect(err).toBeInstanceOf(PrincipalDeniedError);
-      expect((err as PrincipalDeniedError).reason).toBe(reason);
+      assert.instanceOf(err, PrincipalDeniedError);
+      expect(err.reason).toBe(reason);
     },
   );
 });

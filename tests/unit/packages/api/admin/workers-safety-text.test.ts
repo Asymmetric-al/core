@@ -6,7 +6,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -22,15 +22,15 @@ function latestDefinition(dir = MIGRATIONS): string {
     .filter((f) => /^\d{14}_.+\.sql$/.test(f))
     .sort();
 
-  const owner = files
-    .filter((f) => DEFINES.test(readFileSync(join(dir, f), "utf-8")))
-    .at(-1);
+  const owner = files.findLast((f) =>
+    DEFINES.test(readFileSync(path.join(dir, f), "utf-8")),
+  );
 
   if (!owner) {
     throw new Error("no migration defines normalize_safety_text");
   }
 
-  const text = readFileSync(join(dir, owner), "utf-8");
+  const text = readFileSync(path.join(dir, owner), "utf-8");
   const start = text.search(DEFINES);
   const end = text.indexOf("$fn$;", start);
 
@@ -51,30 +51,33 @@ function klass(definition: string, marker: string, repeated: boolean) {
     "s",
   ).exec(definition);
 
-  if (!match) {
+  const body = match?.[1];
+
+  if (body === undefined) {
     throw new Error(`no ${marker} class in the definition`);
   }
 
   const out = new Set<number>();
   const token = /\\u([0-9A-F]{4})|\\U([0-9A-F]{8})/gy;
-  const body = match[1]!;
 
-  const next = () => {
+  const readCodePoint = () => {
     const m = token.exec(body);
 
-    if (!m) {
+    const hex = m?.[1] ?? m?.[2];
+
+    if (hex === undefined) {
       throw new Error(`unreadable class at ${token.lastIndex}`);
     }
 
-    return parseInt(m[1] ?? m[2]!, 16);
+    return Number.parseInt(hex, 16);
   };
 
   while (token.lastIndex < body.length) {
-    const first = next();
+    const first = readCodePoint();
 
     if (body[token.lastIndex] === "-") {
       token.lastIndex += 1;
-      const last = next();
+      const last = readCodePoint();
 
       for (let c = first; c <= last; c++) {
         out.add(c);
@@ -129,11 +132,11 @@ describe("AL-2678 r2b1 last round: the finder of the migration that last defines
   const dirs: string[] = [];
 
   const folder = (files: Record<string, string>) => {
-    const dir = mkdtempSync(join(tmpdir(), "wp5p2r2b1-"));
+    const dir = mkdtempSync(path.join(tmpdir(), "wp5p2r2b1-"));
     dirs.push(dir);
 
     for (const [name, text] of Object.entries(files)) {
-      writeFileSync(join(dir, name), text);
+      writeFileSync(path.join(dir, name), text);
     }
 
     return dir;

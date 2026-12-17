@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -16,8 +16,9 @@ import {
 import { claimSql } from "../issue-2676/site-fixture";
 
 import type { Ids } from "./harness";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -33,7 +34,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 clause 1086: an image a republish drops is refused publicly at the next request unless another live page still uses it (real stack: pages published by a publisher through request_site_publish and by service_role through fulfil_site_publish; the media read asked as anon)",
   { timeout: 180_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const queryAs = asRole(db, id);
     const writeAs = keepAs(db, id);
@@ -98,7 +99,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(request.code, request.message).toBeNull();
-      const intent = (request.rows[0]!.res as { intent_id: string }).intent_id;
+      const intent = readText(readColumn(request.rows[0], "res", "intent_id"));
 
       const fulfil = await writeAs(
         "service_role",
@@ -112,14 +113,11 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(fulfil.code, fulfil.message).toBeNull();
 
-      const out = fulfil.rows[0]!.res as {
-        page_release_id: string;
-        already_fulfilled: boolean;
-      };
+      const out = readColumn(fulfil.rows[0], "res");
 
-      expect(out.already_fulfilled).toBe(false);
+      expect(readColumn(out, "already_fulfilled")).toBe(false);
 
-      return out.page_release_id;
+      return readText(readColumn(out, "page_release_id"));
     };
 
     const admitted = async (asset: string) => {
@@ -136,7 +134,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const headOf = async (doc: string) =>
       (
-        await db.query(
+        await db.query<{ status: string; release_id: string | null }>(
           `select status, release_id::text from public.site_release_heads
             where tenant_id = $1 and site_id = $2 and doc_id = $3`,
           [id.TA, site, doc],
@@ -150,7 +148,7 @@ describe.skipIf(!ADMIN_URL)(
             where tenant_id = $1 and asset_id = $2 order by release_id`,
           [id.TA, asset],
         )
-      ).rows.map((row) => row.release_id as string);
+      ).rows.map((row) => readText(readColumn(row, "release_id")));
 
     it("refuses the image a republish of the same page dropped, keeps admitting the image it kept, and keeps the older release and its use", () =>
       inSavepoint(async () => {

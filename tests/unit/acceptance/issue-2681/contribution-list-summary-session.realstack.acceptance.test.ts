@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -23,8 +23,15 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readBoolean,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-const LIST_AND_SUMMARY_READS: Record<string, string[]> = {
+const LIST_AND_SUMMARY_READS = {
   donations: [
     "id",
     "tenant_id",
@@ -129,17 +136,14 @@ const MIGRATION_PATH = path.resolve(
 );
 
 const downBody = () =>
-  readFileSync(MIGRATION_PATH, "utf-8")
-    .replaceAll("\r\n", "\n")
-    .match(
-      /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-    )?.[1]
+  /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+    .exec(readFileSync(MIGRATION_PATH, "utf-8").replaceAll("\r\n", "\n"))?.[1]
     ?.replaceAll(/^-- ?/gm, "");
 
 const SUMMARY_COLUMNS =
   "total_received, successful_count, pending_amount, pending_count, average_gift, recurring_count";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -147,7 +151,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 P1-7: the staff contribution list and summary read on the caller's session with today's grants, and the summary's figures (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -174,14 +178,18 @@ describe.skipIf(!ADMIN_URL)(
 
       const intake = await giftIntake(db, side, { lines });
       await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!;
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
 
-      const revision = (
-        await db.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [gift.id],
-        )
-      ).rows[0]!.updated_at as string;
+      const revision = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [gift.id],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
 
       const posted = outcomeOf(
         await asCaller(
@@ -194,8 +202,8 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         donationId: intake.donationId,
-        stagedGiftId: gift.id as string,
-        postedGiftId: posted.posted_gift_id as string,
+        stagedGiftId: gift.id,
+        postedGiftId: readText(posted.posted_gift_id),
       };
     }
 
@@ -206,12 +214,16 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const [table, columns] of Object.entries(LIST_AND_SUMMARY_READS)) {
           for (const column of columns) {
-            const readable = (
-              await db.query(
-                "SELECT has_column_privilege('authenticated', $1::regclass, $2, 'SELECT') AS ok",
-                [`public.${table}`, column],
-              )
-            ).rows[0]!.ok as boolean;
+            const readable = readBoolean(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT has_column_privilege('authenticated', $1::regclass, $2, 'SELECT') AS ok",
+                    [`public.${table}`, column],
+                  )
+                ).rows[0],
+              ).ok,
+            );
 
             if (!readable) {
               missing.push(`${table}.${column}`);
@@ -223,12 +235,14 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const fn of SESSION_FUNCTIONS) {
           expect(
-            (
-              await db.query(
-                "SELECT has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') AS ok",
-                [fn],
-              )
-            ).rows[0]!.ok,
+            readRow(
+              (
+                await db.query(
+                  "SELECT has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') AS ok",
+                  [fn],
+                )
+              ).rows[0],
+            ).ok,
           ).toBe(true);
         }
       }));
@@ -245,13 +259,15 @@ describe.skipIf(!ADMIN_URL)(
         [user, uniqueEmail(membershipRole)],
       );
 
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
            VALUES ($1, $2, $3, true) RETURNING id`,
-          [user, side.tenant, membershipRole],
-        )
-      ).rows[0]!.id as string;
+            [user, side.tenant, membershipRole],
+          )
+        ).rows[0],
+      );
 
       return { user, assignment, tenant: side.tenant };
     }
@@ -271,7 +287,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await pay(db, intake);
 
-        const gift = (await giftOf(db, intake.donationId))!;
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
 
         const sql =
           "SELECT id, is_fee_cover, created_at FROM public.staged_gift_allocations WHERE staged_gift_id = $1 ORDER BY amount";
@@ -300,12 +316,16 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const readable = async (column: string) =>
-          (
-            await db.query(
-              "SELECT has_column_privilege('authenticated', 'public.staged_gift_allocations'::regclass, $1, 'SELECT') AS ok",
-              [column],
-            )
-          ).rows[0]!.ok as boolean;
+          readBoolean(
+            readRow(
+              (
+                await db.query(
+                  "SELECT has_column_privilege('authenticated', 'public.staged_gift_allocations'::regclass, $1, 'SELECT') AS ok",
+                  [column],
+                )
+              ).rows[0],
+            ).ok,
+          );
 
         await expect(readable("is_fee_cover")).resolves.toBe(true);
 
@@ -315,11 +335,11 @@ describe.skipIf(!ADMIN_URL)(
           "REVOKE SELECT (is_fee_cover) ON public.staged_gift_allocations FROM authenticated;",
         );
 
-        await db.query(down!);
+        await db.query(readText(down));
 
         await expect(readable("is_fee_cover")).resolves.toBe(false);
 
-        for (const column of LIST_AND_SUMMARY_READS.staged_gift_allocations!.filter(
+        for (const column of LIST_AND_SUMMARY_READS.staged_gift_allocations.filter(
           (name) => name !== "is_fee_cover",
         )) {
           await expect(readable(column), column).resolves.toBe(true);
@@ -328,13 +348,20 @@ describe.skipIf(!ADMIN_URL)(
 
     it("(Q6) staff_contributions_summary() as staff equals admin_contributions_summary(organization) as service role in every figure but the pending pair, on the seed and on a two-organization fixture; (Q2) the pending pair differs by exactly the settled line-based gifts not yet posted", () =>
       inTx(db, async () => {
-        const compare = async (
-          tenant: string,
-          finance: Staff,
-        ): Promise<{
-          staffFigures: Record<string, string>;
-          adminFigures: Record<string, string>;
-        }> => {
+        const compare = async (tenant: string, finance: Staff) => {
+          function figures(row: unknown) {
+            const fields = readRow(row);
+
+            return {
+              total_received: readText(fields.total_received),
+              successful_count: readText(fields.successful_count),
+              pending_amount: readText(fields.pending_amount),
+              pending_count: readText(fields.pending_count),
+              average_gift: readText(fields.average_gift),
+              recurring_count: readText(fields.recurring_count),
+            };
+          }
+
           const asStaff = await asCaller(
             db,
             finance,
@@ -355,8 +382,8 @@ describe.skipIf(!ADMIN_URL)(
           expect(asAdmin.ok).toBe(true);
 
           return {
-            staffFigures: asStaff.rows[0] as Record<string, string>,
-            adminFigures: asAdmin.rows[0] as Record<string, string>,
+            staffFigures: figures(asStaff.rows[0]),
+            adminFigures: figures(asAdmin.rows[0]),
           };
         };
 
@@ -370,18 +397,21 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const seeded = (
-          await db.query(
+          await db.query<{ tenant_id: string }>(
             "SELECT tenant_id FROM public.donations GROUP BY tenant_id ORDER BY count(*) DESC LIMIT 1",
           )
-        ).rows[0]?.tenant_id as string | undefined;
+        ).rows[0]?.tenant_id;
 
-        if (seeded) {
-          const seedFinance = await staff(db, { tenant: seeded }, "finance");
-          const seed = await compare(seeded, seedFinance);
-
+        async function checkSeed(tenant: string) {
+          const seedFinance = await staff(db, { tenant }, "finance");
+          const seed = await compare(tenant, seedFinance);
           expect(unchanged(seed.staffFigures)).toEqual(
             unchanged(seed.adminFigures),
           );
+        }
+
+        if (seeded) {
+          await checkSeed(seeded);
         }
 
         const fx = await seedTwoTenants(db);

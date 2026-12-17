@@ -60,7 +60,7 @@ beforeEach(() => {
     },
   );
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    () => ({ width: panelWidth }) as DOMRect,
+    () => new DOMRect(0, 0, panelWidth, 0),
   );
 });
 

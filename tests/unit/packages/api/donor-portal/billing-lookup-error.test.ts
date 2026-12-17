@@ -2,14 +2,26 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import {
+  GET as paymentMethodsGET,
+  POST as billingPortalPOST,
+} from "../../../../../packages/api/src/donor-portal/billing";
+import { getDonorRecurring } from "../../../../../packages/api/src/donor-portal/recurring-routes";
 
 const state = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   getAdminClient: vi.fn(),
-  session: vi.fn(),
 }));
 
 vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
@@ -20,25 +32,6 @@ vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: state.getAdminClient,
 }));
-
-vi.mock(
-  import("../../../../../packages/api/src/shared/request-session-client"),
-  async (original) => ({
-    ...(await original()),
-    createRequestSessionClient: state.session,
-  }),
-);
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: vi.fn(),
-}));
-
-import {
-  GET as paymentMethodsGET,
-  POST as billingPortalPOST,
-} from "../../../../../packages/api/src/donor-portal/billing";
-
-import { getDonorRecurring } from "../../../../../packages/api/src/donor-portal/recurring-routes";
 
 const root = fileURLToPath(new URL("../../../../../", import.meta.url));
 const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
@@ -83,9 +76,13 @@ beforeEach(() => {
   });
 });
 
-it("returns the donor's monthly commitments only on their session and forbids storage of the response", async () => {
-  const rpc = vi.fn(async () => ({ data: [], error: null }));
-  state.session.mockResolvedValue({ rpc });
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+test("returns the donor's monthly commitments only on their session and forbids storage of the response", async () => {
+  const rpc = vi.fn<typeof fetch>(async () => Response.json([]));
+  vi.stubGlobal("fetch", rpc);
 
   const response = await getDonorRecurring(
     new NextRequest("https://donor.example.test/api/donor/recurring", {
@@ -94,11 +91,27 @@ it("returns the donor's monthly commitments only on their session and forbids st
   );
 
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ commitments: [], nextCursor: null });
-  expect(rpc).toHaveBeenCalledWith(
-    "donor_recurring_commitments",
-    expect.objectContaining({ p_tenant: TENANT }),
+  await expect(response.json()).resolves.toEqual({
+    commitments: [],
+    nextCursor: null,
+  });
+  expect(rpc).toHaveBeenCalledOnce();
+  const call = rpc.mock.calls[0];
+  assert.isDefined(call);
+  const request = new Request(...call);
+  const url = new URL(request.url);
+  expect(request.method).toBe("POST");
+  expect(url.origin).toBe(process.env.NEXT_PUBLIC_SUPABASE_URL);
+  expect(url.pathname).toBe("/rest/v1/rpc/donor_recurring_commitments");
+  expect(request.headers.get("authorization")).toBe("Bearer caller-token");
+  expect(request.headers.get("x-asym-tenant")).toBe(TENANT);
+  expect(request.headers.get("x-asym-assignment")).toBe(
+    donorAuthContext().assignment.assignmentId,
   );
+  await expect(request.json()).resolves.toEqual({
+    p_tenant: TENANT,
+    p_limit: 51,
+  });
   expect(state.getAdminClient).not.toHaveBeenCalled();
   expect(response.headers.get("cache-control")).toContain("no-store");
 });
@@ -184,19 +197,40 @@ describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error 
         .mockImplementation(() => {});
 
       try {
-        state.session.mockResolvedValue(
-          strictTableClient(
-            {},
-            { failures: { account_links: { message: lookupMessage } } },
-          ),
-        );
+        const ownership = vi.fn<typeof fetch>(async (input, init) => {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+
+          if (
+            request.method !== "GET" ||
+            url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+            url.pathname !== "/rest/v1/account_links" ||
+            url.searchParams.get("select") !== "party_id" ||
+            url.searchParams.get("tenant_id") !== `eq.${TENANT}` ||
+            url.searchParams.get("user_id") !== "eq.user-donor" ||
+            request.headers.get("authorization") !== "Bearer fixture" ||
+            request.headers.get("x-asym-tenant") !== TENANT ||
+            request.headers.get("x-asym-assignment") !==
+              donorAuthContext().assignment.assignmentId
+          ) {
+            throw new Error(`Unexpected billing request ${url.pathname}`);
+          }
+
+          return Response.json({ message: lookupMessage }, { status: 400 });
+        });
+
+        vi.stubGlobal("fetch", ownership);
         const response = await call();
-        const body = (await response.json()) as Record<string, unknown>;
+        expect(
+          ownership.mock.settledResults.map((result) => result.type),
+        ).toEqual(["fulfilled"]);
+        expect(ownership).toHaveBeenCalledOnce();
+        const body: unknown = await response.json();
 
         expect(response.status).toBe(500);
         expect(state.getAdminClient).not.toHaveBeenCalled();
-        expect(body.error).toBe("Internal error");
-        expect(body.requestId).toBeTypeOf("string");
+        expect(body).toHaveProperty("error", "Internal error");
+        expect(body).toHaveProperty("requestId", expect.any(String));
         expect(JSON.stringify(body)).not.toContain(lookupMessage);
         expect(JSON.stringify(body)).not.toContain("Unauthorized");
         expect(JSON.stringify(body)).not.toContain("Forbidden");

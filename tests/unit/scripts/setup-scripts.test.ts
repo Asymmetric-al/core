@@ -68,7 +68,8 @@ describe("setup script contracts", () => {
       { shell: false, stdio: "inherit" },
     );
     expect(spawn.mock.calls[2]?.[0]).toBe(process.execPath);
-    expect(spawn.mock.calls[2]?.[1][0]).toBe(
+    expect(spawn.mock.calls[2]?.[1]).toHaveProperty(
+      [0],
       path.join(repoRoot, "node_modules/vitest/vitest.mjs"),
     );
     expect(spawn).toHaveBeenCalledTimes(3);

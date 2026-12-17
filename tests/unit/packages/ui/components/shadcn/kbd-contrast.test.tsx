@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 
 import { Kbd } from "../../../../../../packages/ui/components/shadcn/kbd";
 
@@ -18,9 +18,35 @@ const MIN_TEXT_CONTRAST = 4.5;
 const TOOLTIP = "[[data-slot=tooltip-content]_&]:";
 
 const css = readFileSync(
-  path.resolve(__dirname, "../../../../../../packages/ui/styles/globals.css"),
+  path.resolve(
+    import.meta.dirname,
+    "../../../../../../packages/ui/styles/globals.css",
+  ),
   "utf-8",
 );
+
+function oklchToSrgb(l: number, c: number, h: number): Rgb {
+  const a = c * Math.cos((h * Math.PI) / 180);
+  const b = c * Math.sin((h * Math.PI) / 180);
+  const lc = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const mc = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const sc = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
+
+  const linear: Rgb = [
+    4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc,
+    -1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc,
+    -0.0041960863 * lc - 0.7034186147 * mc + 1.707614701 * sc,
+  ];
+
+  function encode(value: number) {
+    const x = Math.min(1, Math.max(0, value));
+    const encoded = x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
+
+    return Math.round(encoded * 255);
+  }
+
+  return [encode(linear[0]), encode(linear[1]), encode(linear[2])];
+}
 
 function themeTokens(theme: Theme) {
   const start = css.indexOf(`\n${theme} {`);
@@ -30,8 +56,9 @@ function themeTokens(theme: Theme) {
   for (const match of block.matchAll(
     /--([\w-]+):\s*oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/g,
   )) {
+    assert.isDefined(match[1]);
     tokens.set(
-      match[1]!,
+      match[1],
       oklchToSrgb(Number(match[2]), Number(match[3]), Number(match[4])),
     );
   }
@@ -39,45 +66,30 @@ function themeTokens(theme: Theme) {
   return tokens;
 }
 
-function oklchToSrgb(l: number, c: number, h: number): Rgb {
-  const a = c * Math.cos((h * Math.PI) / 180);
-  const b = c * Math.sin((h * Math.PI) / 180);
-  const lc = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const mc = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const sc = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
-
-  const linear = [
-    4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc,
-    -1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc,
-    -0.0041960863 * lc - 0.7034186147 * mc + 1.707614701 * sc,
-  ];
-
-  return linear.map((value) => {
-    const x = Math.min(1, Math.max(0, value));
-    const encoded = x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
-
-    return Math.round(encoded * 255);
-  }) as Rgb;
-}
-
 function over(fg: Rgb, alpha: number, bg: Rgb): Rgb {
-  return fg.map((v, i) => Math.round(v * alpha + bg[i]! * (1 - alpha))) as Rgb;
+  const blend = (index: 0 | 1 | 2) =>
+    Math.round(fg[index] * alpha + bg[index] * (1 - alpha));
+
+  return [blend(0), blend(1), blend(2)];
 }
 
 function luminance(rgb: Rgb) {
-  const [r, g, b] = rgb.map((v) => {
+  function linearize(v: number) {
     const s = v / 255;
 
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  });
+  }
 
-  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  const [r, g, b] = rgb;
+
+  return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
 }
 
 function contrast(a: Rgb, b: Rgb) {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  const first = luminance(a);
+  const second = luminance(b);
 
-  return (hi! + 0.05) / (lo! + 0.05);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
 function kbdClasses() {
@@ -104,9 +116,15 @@ function utility(
         cls.slice(variant.length),
       );
 
-      if (match && tokens.has(match[1]!)) {
+      if (!match || match[1] === undefined) {
+        continue;
+      }
+
+      const rgb = tokens.get(match[1]);
+
+      if (rgb) {
         return {
-          rgb: tokens.get(match[1]!)!,
+          rgb,
           alpha: match[2] ? Number(match[2]) / 100 : 1,
         };
       }
@@ -142,8 +160,10 @@ describe("Kbd text contrast", () => {
       const classes = kbdClasses();
 
       for (const surface of ["background", "card", "popover"]) {
+        const background = tokens.get(surface);
+        assert.isDefined(background);
         expect(
-          textContrast(classes, variants, tokens, tokens.get(surface)!),
+          textContrast(classes, variants, tokens, background),
           `${theme} on ${surface}`,
         ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       }
@@ -160,8 +180,10 @@ describe("Kbd text contrast", () => {
     "meets 4.5:1 inside a tooltip (bg-foreground) in $theme",
     ({ theme, variants }) => {
       const tokens = themeTokens(theme);
+      const foreground = tokens.get("foreground");
+      assert.isDefined(foreground);
       expect(
-        textContrast(kbdClasses(), variants, tokens, tokens.get("foreground")!),
+        textContrast(kbdClasses(), variants, tokens, foreground),
       ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
     },
   );

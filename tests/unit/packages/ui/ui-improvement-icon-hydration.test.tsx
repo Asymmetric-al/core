@@ -10,9 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppIcon } from "../../../../packages/ui/components/shadcn/icons/AppIcon";
 import { Activity } from "../../../../packages/ui/node_modules/lucide-react";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let root: Root | undefined;
 
@@ -57,7 +55,9 @@ describe("active navigation icon hydration", () => {
     }));
     await act(async () => {
       root = hydrateRoot(container, icon, {
-        onRecoverableError: (error) => recoverableErrors.push(error),
+        onRecoverableError: (error) => {
+          recoverableErrors.push(error);
+        },
       });
     });
     expect(recoverableErrors).toEqual([]);

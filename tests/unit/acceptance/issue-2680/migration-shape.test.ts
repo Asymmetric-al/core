@@ -2,6 +2,14 @@ import { readFileSync, readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+function capture(value: string | undefined) {
+  if (value === undefined) {
+    throw new Error("Missing required SQL capture");
+  }
+
+  return value;
+}
+
 const MIG = "supabase/migrations";
 
 const normalized = (signature: string) =>
@@ -21,15 +29,15 @@ function grantsAfterHandOver(text: string) {
     /ALTER\s+FUNCTION\s+([\w."]+\s*\([^)]*\))\s+OWNER\s+TO\s+tenant_guard\s*;/gi;
 
   for (const match of body.matchAll(handOver)) {
-    const signature = normalized(match[1]!);
-    const after = body.slice(match.index! + match[0].length);
+    const signature = normalized(capture(match[1]));
+    const after = body.slice(match.index + match[0].length);
 
     const touch =
       /(GRANT|REVOKE)\s[^;]*?\sON\s+FUNCTION\s+([\w."]+\s*\([^)]*\))/gi;
 
     for (const later of after.matchAll(touch)) {
-      if (normalized(later[2]!) === signature) {
-        findings.push(`${later[1]!.toUpperCase()} after ${signature}`);
+      if (normalized(capture(later[2])) === signature) {
+        findings.push(`${capture(later[1]).toUpperCase()} after ${signature}`);
       }
     }
   }
@@ -173,17 +181,17 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   const normalizeIdentifierList = (raw: string) =>
     raw.split(",").map((part) => normalizeSavepointName(part));
 
-  const schemaCreateChange = (text: string) => {
+  const schemaCreateChange = (statement: string) => {
     const match =
       /^(GRANT|REVOKE)\s+(GRANT\s+OPTION\s+FOR\s+)?([\s\S]+?)\s+ON\s+SCHEMA\s+([\s\S]+?)\s+(?:TO|FROM)\s+([\s\S]+)$/i.exec(
-        text,
+        statement,
       );
 
     if (!match) {
       return null;
     }
 
-    const privileges = match[3]!
+    const privileges = capture(match[3])
       .split(",")
       .map((privilege) =>
         privilege.trim().replaceAll(/\s+/g, " ").toLowerCase(),
@@ -196,10 +204,10 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
         privilege === "all privileges",
     );
 
-    const schemas = normalizeIdentifierList(match[4]!);
+    const schemas = normalizeIdentifierList(capture(match[4]));
 
     const roles = normalizeIdentifierList(
-      match[5]!.replaceAll(
+      capture(match[5]).replaceAll(
         /\s+(?:WITH\s+GRANT\s+OPTION|GRANTED\s+BY\s+\S+|CASCADE|RESTRICT)\b/gi,
         "",
       ),
@@ -209,7 +217,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       return null;
     }
 
-    const isGrant = match[1]!.toUpperCase() === "GRANT";
+    const isGrant = capture(match[1]).toUpperCase() === "GRANT";
 
     if (!isGrant && match[2]) {
       return null;
@@ -226,7 +234,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   let start = 0;
   let line = 1;
   let stmtLine = 1;
-  const statements: { text: string; line: number }[] = [];
+  const parsedStatements: { text: string; line: number }[] = [];
 
   for (let i = 0; i < cleaned.length; i += 1) {
     const ch = cleaned[i];
@@ -235,7 +243,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       const raw = cleaned.slice(start, i);
 
       if (raw.trim() !== "") {
-        statements.push({ text: raw.trim(), line: stmtLine });
+        parsedStatements.push({ text: raw.trim(), line: stmtLine });
       }
 
       start = i + 1;
@@ -252,10 +260,10 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   const tail = cleaned.slice(start).trim();
 
   if (tail !== "") {
-    statements.push({ text: tail, line: stmtLine });
+    parsedStatements.push({ text: tail, line: stmtLine });
   }
 
-  for (const stmt of statements) {
+  for (const stmt of parsedStatements) {
     const createChange = schemaCreateChange(stmt.text);
 
     if (createChange) {
@@ -294,7 +302,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
 
     if (savepointMatch) {
       savepoints.push({
-        name: normalizeSavepointName(savepointMatch[1]!),
+        name: normalizeSavepointName(capture(savepointMatch[1])),
         grantees: new Set(grantees),
         inTenantGuardRole,
         grantLine,
@@ -308,10 +316,10 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       );
 
     if (releaseMatch) {
-      const target = normalizeSavepointName(releaseMatch[1]!);
+      const target = normalizeSavepointName(capture(releaseMatch[1]));
 
       for (let idx = savepoints.length - 1; idx >= 0; idx -= 1) {
-        if (savepoints[idx]!.name === target) {
+        if (savepoints[idx]?.name === target) {
           savepoints.length = idx;
           break;
         }
@@ -326,12 +334,12 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       );
 
     if (rollbackToMatch) {
-      const target = normalizeSavepointName(rollbackToMatch[1]!);
+      const target = normalizeSavepointName(capture(rollbackToMatch[1]));
 
       for (let idx = savepoints.length - 1; idx >= 0; idx -= 1) {
-        const snapshot = savepoints[idx]!;
+        const snapshot = savepoints[idx];
 
-        if (snapshot.name === target) {
+        if (snapshot?.name === target) {
           grantees = new Set(snapshot.grantees);
           inTenantGuardRole = snapshot.inTenantGuardRole;
           grantLine = snapshot.grantLine;
@@ -423,26 +431,31 @@ function unbracketedTenantGuardHandOvers(text: string) {
   const body = statements(text);
 
   const events: (
-    | { pos: number; kind: "grant" | "revoke" }
+    | { pos: number; kind: "grant" }
+    | { pos: number; kind: "revoke" }
     | { pos: number; kind: "owner"; sig: string }
   )[] = [];
 
   for (const m of body.matchAll(
     /GRANT\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+TO\s+"?tenant_guard"?\s*;/gi,
   )) {
-    events.push({ pos: m.index!, kind: "grant" });
+    events.push({ pos: m.index, kind: "grant" });
   }
 
   for (const m of body.matchAll(
     /REVOKE\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+FROM\s+"?tenant_guard"?\s*;/gi,
   )) {
-    events.push({ pos: m.index!, kind: "revoke" });
+    events.push({ pos: m.index, kind: "revoke" });
   }
 
   for (const m of body.matchAll(
     /ALTER\s+FUNCTION\s+([\w."]+\s*\([^)]*\))\s+OWNER\s+TO\s+"?tenant_guard"?\s*;/gi,
   )) {
-    events.push({ pos: m.index!, kind: "owner", sig: normalized(m[1]!) });
+    events.push({
+      pos: m.index,
+      kind: "owner",
+      sig: normalized(capture(m[1])),
+    });
   }
 
   events.sort((a, b) => a.pos - b.pos);
@@ -534,7 +547,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
   });
 
   it("S3: the review migration's Down names every function it creates, and its first statements lock the tables in the live order before it alters posts", () => {
-    const file = readdirSync(MIG).find((f) => f.endsWith("_wp7_1_review.sql"))!;
+    const file = readdirSync(MIG).find((f) => f.endsWith("_wp7_1_review.sql"));
     const text = readFileSync(`${MIG}/${file}`, "utf-8");
     const header = text.slice(0, text.indexOf("\nBEGIN;"));
     const down = header.slice(header.indexOf("-- Down"));
@@ -543,7 +556,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
       ...statements(text).matchAll(
         /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([\w.]+)\s*\(/gi,
       ),
-    ].map((m) => m[1]!);
+    ].map((m) => capture(m[1]));
 
     expect(created.length).toBeGreaterThanOrEqual(15);
     const downText = down.replaceAll("--", " ").replaceAll(/\s+/g, " ");
@@ -568,7 +581,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
   it("S3: the post tables' migration takes its locks, tenants first, before its preflight", () => {
     const file = readdirSync(MIG).find((f) =>
       f.endsWith("_wp7_1_post_children.sql"),
-    )!;
+    );
 
     const text = readFileSync(`${MIG}/${file}`, "utf-8");
     const body = statements(text.slice(text.indexOf("\nBEGIN;")));

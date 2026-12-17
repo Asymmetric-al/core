@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * The admin proxy on a Web Studio REST call refreshes the Supabase session
@@ -17,6 +18,7 @@ const ssr = vi.hoisted(() => ({
   writes: [] as [CookieWrite, Record<string, string>][],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: One user read deliberately invokes setAll twice with different cookies and cache headers to exercise the Studio proxy's accumulation of both writes.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -39,21 +41,21 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://127.0.0.1:54321",
-    key: "anon-key",
-  }),
-}));
-
 const { refreshWebStudioApiSession } =
   await import("../../../packages/auth/web-studio-proxy");
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://127.0.0.1:54321",
+    "anon-key",
+  );
+
   ssr.writes = [];
+
+  return restorePublicEnv;
 });
 
-it("keeps every cache header and cookie Supabase asked for when it writes the session twice", async () => {
+test("keeps every cache header and cookie Supabase asked for when it writes the session twice", async () => {
   ssr.writes = [
     [
       [{ name: "sb-access", value: "1" }],

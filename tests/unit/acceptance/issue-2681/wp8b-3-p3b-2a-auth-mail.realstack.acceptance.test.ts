@@ -1,13 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { deliverTestSend } from "../../../../packages/api/src/email/test-send-mail";
 import {
   storedMailLink,
   storedMailInvitation,
   storedMailChange,
 } from "./wp8b-3-auth-mail-sources";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -52,6 +52,7 @@ import type {
 } from "../../../../packages/api/src/identity/auth-mail-store";
 
 import type { EmailSendResult } from "@asym/email/types";
+import { readRow, readRowId, readRows } from "./postgres-result";
 
 type IssuerFixture = AuthMailRequest & { anchor: AuthMailAnchor };
 
@@ -66,10 +67,15 @@ function refuseIssuedMail({ anchor, ...request }: IssuerFixture) {
   return refuseAuthMail(request, anchor);
 }
 
-const wiring = vi.hoisted(() => ({
-  client: null as unknown,
-  send: null as unknown as (...args: unknown[]) => Promise<unknown>,
-}));
+type MailFixture = {
+  client:
+    | ReturnType<typeof serviceClient>
+    | ReturnType<typeof recording>["client"]
+    | null;
+  send: ReturnType<typeof provider>["send"] | null;
+};
+
+const wiring = vi.hoisted((): MailFixture => ({ client: null, send: null }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: wiring.client, error: null }),
@@ -77,7 +83,13 @@ vi.mock("@asym/database/supabase/admin", () => ({
 
 vi.mock("@asym/email", async (importActual) => ({
   ...(await importActual<typeof import("@asym/email")>()),
-  sendEmail: (...args: unknown[]) => wiring.send(...args),
+  sendEmail: (...args: Parameters<ReturnType<typeof provider>["send"]>) => {
+    if (!wiring.send) {
+      throw new TypeError("No mail provider configured");
+    }
+
+    return wiring.send(...args);
+  },
 }));
 
 type Read = { table: string; select: string; filters: unknown[][] };
@@ -104,35 +116,39 @@ const SELF_SERVICE: AuthMailPurpose[] = [
   "auth_account_claim",
 ];
 
+function isChainMethod(
+  value: unknown,
+): value is (...args: unknown[]) => unknown {
+  return typeof value === "function";
+}
+
 function recording(inner: ReturnType<typeof serviceClient>) {
-  const log = {
-    functions: [] as string[],
-    calls: [] as [string, Record<string, unknown>][],
-    reads: [] as Read[],
-    writes: [] as string[],
-  };
+  type Call = Parameters<typeof inner.rpc>;
+
+  const functions: string[] = [];
+  const calls: Call[] = [];
+  const reads: Read[] = [];
+  const writes: string[] = [];
+  const log = { functions, calls, reads, writes };
 
   const client = {
-    rpc: (name: string, args: Record<string, unknown>) => {
+    rpc: (name: string, args: Parameters<typeof inner.rpc>[1]) => {
       log.functions.push(name);
       log.calls.push([name, args]);
 
       return inner.rpc(name, args);
     },
     from: (table: string) => {
-      const target = inner.from(table) as unknown as Record<
-        string,
-        (...args: unknown[]) => unknown
-      >;
+      const target = inner.from(table);
 
       const read: Read = { table, select: "", filters: [] };
       log.reads.push(read);
 
-      const proxy: Record<string, unknown> = new Proxy(target, {
+      const proxy = new Proxy(target, {
         get(chain, prop: string) {
-          const value = chain[prop];
+          const value = readRow(chain)[prop];
 
-          if (typeof value !== "function") {
+          if (!isChainMethod(value)) {
             return value;
           }
 
@@ -163,7 +179,7 @@ function recording(inner: ReturnType<typeof serviceClient>) {
   return { log, client };
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -171,7 +187,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b 3 P3b-2a: auth mail goes through the mail gateway, with one delivery record and no address (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const sides: MailSide[] = [];
     const users: string[] = [];
 
@@ -205,7 +221,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const useProvider = (steps: Parameters<typeof provider>[0] = []) => {
       const p = provider(steps);
-      wiring.send = p.send as (...args: unknown[]) => Promise<unknown>;
+      wiring.send = p.send;
 
       return p;
     };
@@ -261,12 +277,14 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const auditsOf = async (tenant: string) =>
-      (
-        await db.query(
-          "SELECT action, details FROM public.audit_logs WHERE tenant_id = $1",
-          [tenant],
-        )
-      ).rows as Record<string, unknown>[];
+      readRows(
+        (
+          await db.query(
+            "SELECT action, details FROM public.audit_logs WHERE tenant_id = $1",
+            [tenant],
+          )
+        ).rows,
+      );
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -329,7 +347,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    const typed = "chosen-recipient@example.test";
+    const chosenEmail = "chosen-recipient@example.test";
 
     const submitTest = (
       client: ReturnType<typeof serviceClient>,
@@ -341,7 +359,7 @@ describe.skipIf(!ADMIN_URL)(
         supabaseAdmin: client as never,
         tenantId,
         askerId,
-        toEmail: typed,
+        toEmail: chosenEmail,
         settingsId,
         sender: {
           apiKey: "fixture-not-a-key",
@@ -364,16 +382,18 @@ describe.skipIf(!ADMIN_URL)(
         [user, [own.tenant, other.tenant]],
       );
 
-      const ownMembership = memberships.rows.find(
-        (r) => r.tenant_id === own.tenant,
-      )!.id;
+      const ownMembership = readRowId(
+        readRows(memberships.rows).find((r) => r.tenant_id === own.tenant),
+      );
 
-      const setting = (
-        await db.query(
-          "SELECT id FROM public.tenant_email_settings WHERE tenant_id=$1",
-          [other.tenant],
-        )
-      ).rows[0]!.id;
+      const setting = readRowId(
+        (
+          await db.query(
+            "SELECT id FROM public.tenant_email_settings WHERE tenant_id=$1",
+            [other.tenant],
+          )
+        ).rows[0],
+      );
 
       const recorder = useProvider();
       const client = serviceClient(ADMIN_URL);
@@ -401,10 +421,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect((await requests()).rows).toEqual([]);
       const template = await submit();
-      await expect(template.json()).resolves.toMatchObject({
-        success: true,
-        messageId: expect.any(String),
-      });
+      const templateResult: unknown = await template.json();
+      expect(templateResult).toMatchObject({ success: true });
+      expect(templateResult).toHaveProperty("messageId", expect.any(String));
       expect(
         (
           await db.query(
@@ -418,7 +437,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(recorder.calls).toHaveLength(1);
       const missingConnection = await submit();
       expect(missingConnection.status).toBe(503);
-      const missingAnswer = await missingConnection.json();
+      const missingAnswer: unknown = await missingConnection.json();
       expect(missingAnswer).toMatchObject({
         success: false,
         code: "delivery_records_unavailable",
@@ -427,10 +446,9 @@ describe.skipIf(!ADMIN_URL)(
       expect((await requests()).rows).toEqual(before);
       expect(recorder.calls).toHaveLength(1);
       const session = await submit(null);
-      await expect(session.json()).resolves.toMatchObject({
-        success: true,
-        messageId: expect.any(String),
-      });
+      const sessionResult: unknown = await session.json();
+      expect(sessionResult).toMatchObject({ success: true });
+      expect(sessionResult).toHaveProperty("messageId", expect.any(String));
       const stored = (await requests()).rows;
       expect(stored).toHaveLength(2);
       const records = await recordsOf(db, own.tenant);
@@ -442,12 +460,23 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      expect(records.map((r) => r.idempotency_key).sort()).toEqual(
-        recorder.calls.map((c) => c.options.idempotencyKey).sort(),
-      );
+      expect(
+        records
+          .map((r) => r.idempotency_key)
+          .sort((left, right) => {
+            const a = String(left);
+            const b = String(right);
+
+            if (a === b) {
+              return 0;
+            }
+
+            return a < b ? -1 : 1;
+          }),
+      ).toEqual(recorder.calls.map((c) => c.options.idempotencyKey).sort());
       expect(recorder.calls.map((c) => c.options.to)).toEqual([
-        { email: typed },
-        { email: typed },
+        { email: chosenEmail },
+        { email: chosenEmail },
       ]);
       await expect(recordsOf(db, other.tenant)).resolves.toEqual([]);
     });
@@ -473,7 +502,7 @@ describe.skipIf(!ADMIN_URL)(
         rpc.mockClear();
         const response = await submitTest(client, own.tenant, asker, null);
         expect(response.status, label).toBe(503);
-        const body = await response.json();
+        const body: unknown = await response.json();
         expect(body).toMatchObject({
           success: false,
           code: "delivery_records_unavailable",
@@ -595,9 +624,9 @@ describe.skipIf(!ADMIN_URL)(
       expect(JSON.stringify(records)).not.toContain(s.email);
       expect(JSON.stringify(records)).not.toContain("selector");
       expect(p.calls).toHaveLength(1);
-      expect(p.calls[0]!.options).toMatchObject({
+      expect(readRow(p.calls[0]).options).toMatchObject({
         to: { email: s.email },
-        idempotencyKey: records[0]!.idempotency_key,
+        idempotencyKey: readRow(records[0]).idempotency_key,
         tags: [{ name: "asym_record", value: "1" }],
       });
     });
@@ -702,14 +731,12 @@ describe.skipIf(!ADMIN_URL)(
       async (reason) => {
         const s = await side(`Invite${reason}`);
 
-        if (reason === "do_not_contact") {
-          await db.query(
-            "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
-            [s.donor],
-          );
-        } else {
-          await suppress(s, s.email, "bounce");
-        }
+        await (reason === "do_not_contact"
+          ? db.query(
+              "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
+              [s.donor],
+            )
+          : suppress(s, s.email, "bounce"));
 
         const inviter = await inviterLogin();
         const p = useProvider();
@@ -743,17 +770,15 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(p.calls).toHaveLength(0);
 
-        if (reason === "do_not_contact") {
-          await db.query(
-            "UPDATE public.donors SET do_not_contact = false WHERE id = $1",
-            [s.donor],
-          );
-        } else {
-          await db.query(
-            "DELETE FROM public.email_suppressions WHERE tenant_id = $1",
-            [s.tenant],
-          );
-        }
+        await (reason === "do_not_contact"
+          ? db.query(
+              "UPDATE public.donors SET do_not_contact = false WHERE id = $1",
+              [s.donor],
+            )
+          : db.query(
+              "DELETE FROM public.email_suppressions WHERE tenant_id = $1",
+              [s.tenant],
+            ));
 
         const again = await ask(s, "auth_invitation", {
           kind: "typed",
@@ -785,13 +810,15 @@ describe.skipIf(!ADMIN_URL)(
         [party, elsewhere.tenant],
       );
 
-      const donor = (
-        await db.query(
-          `INSERT INTO public.donors (tenant_id, party_id, name, email, profile_id, do_not_contact)
+      const donor = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.donors (tenant_id, party_id, name, email, profile_id, do_not_contact)
            VALUES ($1, $2, 'Elsewhere', $3, $4, true) RETURNING id`,
-          [elsewhere.tenant, party, address, user],
-        )
-      ).rows[0].id as string;
+            [elsewhere.tenant, party, address, user],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
@@ -921,12 +948,14 @@ describe.skipIf(!ADMIN_URL)(
       const p = useProvider();
       const requestId = randomUUID();
 
-      const membership = (
-        await db.query(
-          "INSERT INTO authz.memberships(user_id,tenant_id,role) VALUES($1,$2,'donor') RETURNING id",
-          [user, s.tenant],
-        )
-      ).rows[0].id as string;
+      const membership = readRowId(
+        (
+          await db.query(
+            "INSERT INTO authz.memberships(user_id,tenant_id,role) VALUES($1,$2,'donor') RETURNING id",
+            [user, s.tenant],
+          )
+        ).rows[0],
+      );
 
       const source = await storedMailChange(db, s.tenant, user, s.email, fresh);
 
@@ -1054,7 +1083,7 @@ describe.skipIf(!ADMIN_URL)(
       const records = await recordsOf(db, s.tenant);
       const ofFailed = records.filter((r) => r.source_id === failedOnce);
       expect(ofFailed.map((r) => r.status)).toEqual(["failed", "sent"]);
-      expect(ofFailed[1]!.resend_of).toBe(ofFailed[0]!.id);
+      expect(readRow(ofFailed[1]).resend_of).toBe(readRow(ofFailed[0]).id);
       expect(
         records.filter((r) => r.source_id === unanswered).map((r) => r.status),
       ).toEqual(["submitting"]);
@@ -1103,20 +1132,26 @@ describe.skipIf(!ADMIN_URL)(
         recordId: first.recordId,
       });
       expect(p.calls).toHaveLength(2);
-      expect(p.calls[1]!.options.idempotencyKey).toBe(
-        p.calls[0]!.options.idempotencyKey,
+      const [original, retry] = p.calls;
+
+      if (!original || !retry) {
+        throw new TypeError("Expected the original mail call and retry");
+      }
+
+      expect(retry.options.idempotencyKey).toBe(
+        original.options.idempotencyKey,
       );
-      expect(p.calls[1]!.options).toEqual(p.calls[0]!.options);
-      expect(p.calls[1]!.apiKey).toBe(p.calls[0]!.apiKey);
+      expect(retry.options).toEqual(original.options);
+      expect(retry.apiKey).toBe(original.apiKey);
 
       const after = await recordsOf(db, s.tenant);
       expect(after).toHaveLength(1);
       expect(after[0]).toMatchObject({
         id: first.recordId,
         status: "sent",
-        idempotency_key: before!.idempotency_key,
-        request_digest: before!.request_digest,
-        retry_count: Number(before!.retry_count) + 1,
+        idempotency_key: readRow(before).idempotency_key,
+        request_digest: readRow(before).request_digest,
+        retry_count: Number(readRow(before).retry_count) + 1,
       });
       await expect(press()).resolves.toMatchObject({
         status: "sent",
@@ -1143,28 +1178,26 @@ describe.skipIf(!ADMIN_URL)(
       const [record] = await recordsOf(db, s.tenant);
       await db.query(
         "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
-        [record!.id],
+        [readRow(record).id],
       );
       const part = provider();
       await runMailPart({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: serviceClient(ADMIN_URL),
         deps: mailDeps(ADMIN_URL, part.send),
         limit: 200,
       });
       expect(
-        part.calls.filter((c) =>
-          String(c.options.idempotencyKey).includes(s.tenant),
-        ),
+        part.calls.filter((c) => c.options.idempotencyKey.includes(s.tenant)),
       ).toHaveLength(0);
       expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
         status: "submitting",
       });
       await db.query(
         "UPDATE public.email_send_logs SET requested_at = pg_catalog.clock_timestamp() - INTERVAL '24 hours' WHERE id = $1",
-        [record!.id],
+        [readRow(record).id],
       );
       await runMailPart({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: serviceClient(ADMIN_URL),
         deps: mailDeps(ADMIN_URL, provider().send),
         limit: 200,
       });
@@ -1214,9 +1247,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(outcome.status).toBe("failed");
         const [record] = await recordsOf(db, s.tenant);
-        expect(String(record!.error_message)).toContain("[address]");
-        expect(String(record!.error_message)).not.toContain("@");
-        expect(String(record!.error_message)).not.toContain("%40");
+        expect(String(readRow(record).error_message)).toContain("[address]");
+        expect(String(readRow(record).error_message)).not.toContain("@");
+        expect(String(readRow(record).error_message)).not.toContain("%40");
         expect(JSON.stringify(outcome)).not.toContain(address);
       },
     );
@@ -1249,7 +1282,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(outcome.status).toBe("failed");
       const [record] = await recordsOf(db, s.tenant);
-      expect(String(record!.error_message)).toContain("[address]");
+      expect(String(readRow(record).error_message)).toContain("[address]");
 
       for (const kept of [
         JSON.stringify(await recordsOf(db, s.tenant)),

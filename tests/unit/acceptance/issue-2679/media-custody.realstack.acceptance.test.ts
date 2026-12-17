@@ -1,13 +1,25 @@
+import type { Outcome } from "../issue-2674/harness";
+import { isString } from "../../../../apps/admin/lib/value-guards";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { loadManifest } from "../../../../scripts/verify/field-policy-census.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+  readRow,
+  readRowId,
+  readStrings,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -21,7 +33,7 @@ type Caller = {
 };
 
 type QueryOutcome = {
-  rows: Record<string, unknown>[];
+  rows: Outcome["rows"];
   code: string | null;
   message: string;
 };
@@ -61,7 +73,7 @@ function sortedPair(a: string, b: string): [string, string] {
   return a < b ? [a, b] : [b, a];
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => {
     expect(ADMIN_URL).not.toBe("");
@@ -71,7 +83,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2679 WP6 part 1 media custody (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = makeFixtureIds();
     const [lowerSubId, higherSubId] = sortedPair(id.mSub1, id.mSub2);
     const sampleHashA = "a".repeat(64);
@@ -234,21 +246,21 @@ describe.skipIf(!ADMIN_URL)(
                 set_config('request.headers', $2, true)`,
           [claims, caller.headers ? JSON.stringify(caller.headers) : ""],
         );
-        const res = await db.query(sql, params);
+        const res = await db.query<QueryOutcome["rows"][number]>(sql, params);
         succeeded = true;
 
         return {
-          rows: res.rows as Record<string, unknown>[],
+          rows: res.rows,
           code: null,
           message: "",
         };
       } catch (error) {
-        const err = error as { code?: string; message?: string };
+        const err = isRecord(error) ? error : undefined;
 
         return {
           rows: [],
-          code: err.code ?? "?",
-          message: err.message ?? String(error),
+          code: isString(err?.code) ? err.code : "?",
+          message: isString(err?.message) ? err.message : String(error),
         };
       } finally {
         if (succeeded && options.keepWrite) {
@@ -311,8 +323,12 @@ describe.skipIf(!ADMIN_URL)(
         `select indexname, indexdef from pg_indexes where schemaname = 'public' and tablename = 'media_assets'`,
       );
 
-      const defs = indexDefs.rows.map((r) => String(r.indexdef));
-      const indexNames = indexDefs.rows.map((r) => String(r.indexname));
+      const defs = indexDefs.rows.map((r) => String(readColumn(r, "indexdef")));
+
+      const indexNames = indexDefs.rows.map((r) =>
+        String(readColumn(r, "indexname")),
+      );
+
       expect(defs.some((d) => /UNIQUE INDEX.*\(tenant_id, id\)/.test(d))).toBe(
         true,
       );
@@ -425,17 +441,22 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      const manifest = loadManifest();
+      const records = readRow(readColumn(loadManifest(), "record_types"));
 
-      const mediaColumns = Object.keys(
-        manifest.record_types.media_assets ?? {},
-      );
+      const mediaColumns = Object.keys(readRow(records.media_assets ?? {}));
 
       expect(mediaColumns).toHaveLength(25);
       expect(mediaColumns).toContain("care_purpose");
-      expect(manifest.record_types.media_purge_claims).toBeDefined();
+      expect(records.media_purge_claims).toBeDefined();
 
-      const policyRows = await db.query(
+      const policyRows = await db.query<{
+        field_key: string;
+        surface: string;
+        visible: boolean;
+        editable: boolean;
+        exportable: boolean;
+        sensitivity_category: string;
+      }>(
         `select field_key, surface, visible, editable, exportable, sensitivity_category
          from public.field_policies
         where record_type = 'media_assets' and tenant_id is null
@@ -445,7 +466,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(policyRows.rows).toHaveLength(mediaColumns.length * 5);
 
       const careRows = policyRows.rows.filter(
-        (row) => row.field_key === "care_purpose",
+        (row) => readColumn(row, "field_key") === "care_purpose",
       );
 
       expect(careRows).toHaveLength(5);
@@ -460,7 +481,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const statusRows = policyRows.rows.filter(
-        (r) => r.field_key === "status",
+        (r) => readColumn(r, "field_key") === "status",
       );
 
       expect(statusRows).toHaveLength(5);
@@ -479,7 +500,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(claimPolicyRows.rows).toHaveLength(
-        Object.keys(manifest.record_types.media_purge_claims ?? {}).length * 5,
+        Object.keys(readRow(records.media_purge_claims ?? {})).length * 5,
       );
 
       await inTx(async () => {
@@ -523,9 +544,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(allowDeclare.code, allowDeclare.message).toBeNull();
-        expect((allowDeclare.rows[0]!.res as { outcome: string }).outcome).toBe(
-          "declared",
-        );
+        expect(
+          readText(readColumn(allowDeclare.rows[0], "res", "outcome")),
+        ).toBe("declared");
 
         const allowPublish = await queryAs(
           "service_role",
@@ -536,9 +557,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(allowPublish.code, allowPublish.message).toBeNull();
-        expect((allowPublish.rows[0]!.res as { outcome: string }).outcome).toBe(
-          "published",
-        );
+        expect(
+          readText(readColumn(allowPublish.rows[0], "res", "outcome")),
+        ).toBe("published");
 
         const forbiddenStatements: [string, string, unknown[]][] = [
           [
@@ -603,14 +624,18 @@ describe.skipIf(!ADMIN_URL)(
         name: "cms-media",
         public: false,
       });
-      expect(Number(bucket.rows[0]!.file_size_limit)).toBe(MAX_MEDIA_BYTES);
+      expect(Number(readColumn(bucket.rows[0], "file_size_limit"))).toBe(
+        MAX_MEDIA_BYTES,
+      );
       expect(
-        [...(bucket.rows[0]!.allowed_mime_types as string[])].sort(),
+        [
+          ...readStrings(readColumn(bucket.rows[0], "allowed_mime_types")),
+        ].sort(),
       ).toEqual(["image/jpeg", "image/png", "image/webp"]);
 
       const migrationSql = readFileSync(
         path.resolve(
-          __dirname,
+          import.meta.dirname,
           "../../../../supabase/migrations/20261123020000_media_custody.sql",
         ),
         "utf-8",
@@ -618,7 +643,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const doBlockMatch = /DO \$\$[\s\S]*?END \$\$;/m.exec(migrationSql);
       expect(doBlockMatch).not.toBeNull();
-      const postAssertBlock = doBlockMatch![0];
+      const postAssertBlock = readText(doBlockMatch?.[0]);
 
       const effectivePolicies = await db.query(
         `select policyname
@@ -669,18 +694,21 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           await db.query(policySql);
-          let caught: unknown = null;
+          let rejection: { reason: unknown } | null = null;
 
           try {
             await db.query(postAssertBlock);
           } catch (error) {
-            caught = error;
+            rejection = { reason: error };
           }
 
+          const caught = rejection === null ? null : rejection.reason;
+
           expect(caught, label).not.toBeNull();
-          expect(String((caught as Error).message), label).toMatch(
-            /cms-media|storage\.objects/i,
-          );
+          expect(
+            String(isRecord(caught) ? caught.message : undefined),
+            label,
+          ).toMatch(/cms-media|storage\.objects/i);
         } finally {
           await db.query("rollback");
         }
@@ -711,7 +739,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(readA.code, readA.message).toBeNull();
-        expect(readA.rows.map((r) => r.id).sort()).toEqual(
+        expect(readA.rows.map(readRowId).sort()).toEqual(
           [
             id.assetReadyA,
             id.assetUploadingA,
@@ -801,12 +829,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(ok.code, ok.message).toBeNull();
-        const payload = ok.rows[0]!.res as Record<string, unknown>;
+        const payload = readRow(readColumn(ok.rows[0], "res"));
         expect(payload.tenant_id).toBe(id.TA);
         expect(payload.status).toBe("uploading");
         expect(payload.declared_byte_size).toBe(1024);
         expect(payload.declared_mime_type).toBe("image/webp");
-        expect(payload.staging_key).toBe(`tmp/${id.TA}/${payload.asset_id}`);
+        expect(payload.staging_key).toBe(
+          `tmp/${id.TA}/${readText(payload.asset_id)}`,
+        );
 
         const stored = await db.query(
           `select status, created_by, content_hash, master_key, variants, byte_size, width, height
@@ -827,12 +857,15 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const countBefore = Number(
-          (
-            await db.query(
-              `select count(*) as c from public.media_assets where tenant_id in ($1, $2)`,
-              [id.TA, id.TB],
-            )
-          ).rows[0]!.c,
+          readColumn(
+            (
+              await db.query(
+                `select count(*) as c from public.media_assets where tenant_id in ($1, $2)`,
+                [id.TA, id.TB],
+              )
+            ).rows[0],
+            "c",
+          ),
         );
 
         for (const [bytes, mime] of [
@@ -904,12 +937,15 @@ describe.skipIf(!ADMIN_URL)(
         expect(svcCall.code).toBe("42501");
 
         const countAfter = Number(
-          (
-            await db.query(
-              `select count(*) as c from public.media_assets where tenant_id in ($1, $2)`,
-              [id.TA, id.TB],
-            )
-          ).rows[0]!.c,
+          readColumn(
+            (
+              await db.query(
+                `select count(*) as c from public.media_assets where tenant_id in ($1, $2)`,
+                [id.TA, id.TB],
+              )
+            ).rows[0],
+            "c",
+          ),
         );
 
         expect(countAfter).toBe(countBefore);
@@ -977,10 +1013,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(firstDelete.code, firstDelete.message).toBeNull();
 
-        const firstPayload = firstDelete.rows[0]!.res as Record<
-          string,
-          unknown
-        >;
+        const firstPayload = readRow(readColumn(firstDelete.rows[0], "res"));
 
         expect(firstPayload.status).toBe("deleted");
         expect(firstPayload.already_deleted).toBe(false);
@@ -994,13 +1027,13 @@ describe.skipIf(!ADMIN_URL)(
           [id.assetReadyA],
         );
 
-        expect(deletedRow.rows[0]!.status).toBe("deleted");
-        expect(Number(deletedRow.rows[0]!.delay_seconds)).toBe(
+        expect(readColumn(deletedRow.rows[0], "status")).toBe("deleted");
+        expect(Number(readColumn(deletedRow.rows[0], "delay_seconds"))).toBe(
           EXPECTED_PURGE_DELAY_SECONDS,
         );
-        expect(Number(deletedRow.rows[0]!.delay_seconds)).toBeGreaterThan(
-          MIN_PURGE_DELAY_SECONDS,
-        );
+        expect(
+          Number(readColumn(deletedRow.rows[0], "delay_seconds")),
+        ).toBeGreaterThan(MIN_PURGE_DELAY_SECONDS);
 
         const secondDelete = await queryAs(
           "authenticated",
@@ -1011,10 +1044,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(secondDelete.code, secondDelete.message).toBeNull();
 
-        const secondPayload = secondDelete.rows[0]!.res as Record<
-          string,
-          unknown
-        >;
+        const secondPayload = readRow(readColumn(secondDelete.rows[0], "res"));
 
         expect(secondPayload.already_deleted).toBe(true);
         expect(secondPayload.deleted_at).toBe(firstPayload.deleted_at);
@@ -1030,10 +1060,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(uploadDelete.code, uploadDelete.message).toBeNull();
 
-        const uploadPayload = uploadDelete.rows[0]!.res as Record<
-          string,
-          unknown
-        >;
+        const uploadPayload = readRow(readColumn(uploadDelete.rows[0], "res"));
 
         expect(uploadPayload.status).toBe("deleted");
         expect(uploadPayload.already_deleted).toBe(false);
@@ -1125,14 +1152,17 @@ describe.skipIf(!ADMIN_URL)(
         },
       });
 
-      const blocker = new pg.Client({ connectionString: ADMIN_URL });
-      const caller = new pg.Client({ connectionString: ADMIN_URL });
+      const blocker = new Client({ connectionString: ADMIN_URL });
+      const caller = new Client({ connectionString: ADMIN_URL });
       await blocker.connect();
       await caller.connect();
 
       try {
         const callerPid = Number(
-          (await caller.query(`select pg_backend_pid() as pid`)).rows[0]!.pid,
+          readColumn(
+            (await caller.query(`select pg_backend_pid() as pid`)).rows[0],
+            "pid",
+          ),
         );
 
         await db.query("begin");
@@ -1246,40 +1276,47 @@ describe.skipIf(!ADMIN_URL)(
             );
 
             let settled = false;
+            const isSettled = () => settled;
 
-            const commandPromise = caller
-              .query(params.commandSql, params.commandArgs)
-              .then(
-                () => {
-                  settled = true;
+            const commandPromise = (async () => {
+              try {
+                await caller.query(params.commandSql, params.commandArgs);
 
-                  return { code: null as string | null, message: "" };
-                },
-                (error: { code?: string; message?: string }) => {
-                  settled = true;
+                return { code: null, message: "" };
+              } catch (error) {
+                const failure = isRecord(error) ? error : undefined;
 
-                  return {
-                    code: error.code ?? "?",
-                    message: error.message ?? String(error),
-                  };
-                },
-              );
+                return {
+                  code: isString(failure?.code) ? failure.code : "?",
+                  message: isString(failure?.message)
+                    ? failure.message
+                    : String(error),
+                };
+              } finally {
+                settled = true;
+              }
+            })();
 
             let waitedOnLock = false;
             const deadline = Date.now() + 1500;
 
-            while (!settled && Date.now() < deadline) {
+            while (!isSettled() && Date.now() < deadline) {
               const waitRes = await db.query(
                 `select wait_event_type from pg_stat_activity where pid = $1`,
                 [callerPid],
               );
 
-              if (waitRes.rows[0]?.wait_event_type === "Lock") {
+              if (
+                readOptionalColumn(waitRes.rows[0], "wait_event_type") ===
+                "Lock"
+              ) {
                 waitedOnLock = true;
                 break;
               }
 
-              await new Promise((resolve) => setTimeout(resolve, 25));
+              await new Promise((resolve) => {
+                setTimeout(resolve, 25);
+              });
             }
 
             await blocker.query("commit");
@@ -1287,11 +1324,7 @@ describe.skipIf(!ADMIN_URL)(
 
             const outcome = await commandPromise;
 
-            if (outcome.code === null) {
-              await caller.query("commit");
-            } else {
-              await caller.query("rollback");
-            }
+            await caller.query(outcome.code === null ? "commit" : "rollback");
 
             return { waitedOnLock, ...outcome };
           } finally {
@@ -1394,7 +1427,7 @@ describe.skipIf(!ADMIN_URL)(
           [tStartSusp],
         );
 
-        expect(startCount.rows[0]!.c).toBe(0);
+        expect(readInteger(readColumn(startCount.rows[0], "c"))).toBe(0);
       } finally {
         await caller.end().catch(() => undefined);
         await blocker.end().catch(() => undefined);
@@ -1554,7 +1587,7 @@ describe.skipIf(!ADMIN_URL)(
           `select pg_get_functiondef('public.resolve_staff_media_access(uuid)'::regprocedure) as def`,
         );
 
-        expect(String(fnDef.rows[0]!.def)).toMatch(
+        expect(String(readColumn(fnDef.rows[0], "def"))).toMatch(
           /'web_studio\.edit'\s*=\s*ANY\s*\(\s*authz\.assignment_capabilities\(m\.id\)\s*\)/i,
         );
 
@@ -1588,7 +1621,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const writers = fns.rows.filter((row) => {
-        const src = String(row.prosrc);
+        const src = String(readColumn(row, "prosrc"));
 
         const mutatesTable =
           /\b(insert\s+into|update)\s+public\.media_assets\b/i.test(src);
@@ -1604,7 +1637,9 @@ describe.skipIf(!ADMIN_URL)(
         );
       });
 
-      expect(fns.rows.map((r) => String(r.fn_name)).sort()).toEqual([
+      expect(
+        fns.rows.map((r) => String(readColumn(r, "fn_name"))).sort(),
+      ).toEqual([
         "authz.approved_profile_photo_uses",
         "authz.media_asset_candidates",
         "public.admit_donor_avatar_finalize",

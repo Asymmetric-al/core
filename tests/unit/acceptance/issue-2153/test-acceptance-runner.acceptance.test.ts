@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const ROOT = process.cwd();
 const ACC = "tests/unit/acceptance";
@@ -40,12 +41,19 @@ const write = (file: string, body: string) => {
 
 /** Minimal Vitest JSON report: one passing acceptance file, one test. */
 const report = (dir: string) => ({
-  ...{ numTotalTestSuites: 1, numPassedTestSuites: 1, numFailedTestSuites: 0 },
-  ...{ numTotalTests: 1, numPassedTests: 1, numFailedTests: 0 },
-  ...{ numPendingTests: 0, numTodoTests: 0, success: true },
+  numTotalTestSuites: 1,
+  numPassedTestSuites: 1,
+  numFailedTestSuites: 0,
+  numTotalTests: 1,
+  numPassedTests: 1,
+  numFailedTests: 0,
+  numPendingTests: 0,
+  numTodoTests: 0,
+  success: true,
   testResults: [
     {
-      ...{ name: path.join(dir, P1), status: "passed" },
+      name: path.join(dir, P1),
+      status: "passed",
       assertionResults: [{ title: "passes", status: "passed" }],
     },
   ],
@@ -99,8 +107,10 @@ function fixture(files: Record<string, string>, modules: Modules) {
   const env = Object.entries(process.env).filter(([k]) => !strip.test(k));
 
   const run = spawnSync(process.execPath, [RUNNER], {
-    ...{ cwd: dir, env: Object.fromEntries(env) },
-    ...{ encoding: "utf-8", timeout: 120_000 },
+    cwd: dir,
+    env: Object.fromEntries(env),
+    encoding: "utf-8",
+    timeout: 120_000,
   });
 
   const out = `${run.stdout}\n${run.stderr}`;
@@ -108,7 +118,7 @@ function fixture(files: Record<string, string>, modules: Modules) {
   const read = () => fs.readFileSync(argvFile, "utf-8");
 
   const cliArgv = fs.existsSync(argvFile)
-    ? (JSON.parse(read()) as string[])
+    ? z.array(z.string()).parse(JSON.parse(read()))
     : null;
 
   return { status: run.status, out, cliArgv };

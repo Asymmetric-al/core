@@ -1,19 +1,24 @@
-import { describe, expect, it, vi } from "vitest";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { describe, expect, it } from "vitest";
 
 import { loadEveAdminMemoryEntryById } from "../../../../packages/api/src/eve/admin-memory/store";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-
 describe("Eve admin-memory store", () => {
   it("loads an entry only through the verified tenant, owner, and private scope", async () => {
-    const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-    const query = { select: vi.fn(), eq: vi.fn(), maybeSingle };
-    query.select.mockReturnValue(query);
-    query.eq.mockReturnValue(query);
+    const filters: [string, string][] = [];
 
-    const client = {
-      from: vi.fn().mockReturnValue(query),
-    } as unknown as AdminSupabaseClient;
+    const client = createFakeSupabaseClient(async (input) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+      expect(pathname).toBe("/rest/v1/eve_admin_memory_entries");
+      filters.push(
+        ...[...searchParams].filter(([column]) => column !== "select"),
+      );
+
+      return Response.json([]);
+    });
 
     await expect(
       loadEveAdminMemoryEntryById({
@@ -24,11 +29,11 @@ describe("Eve admin-memory store", () => {
       }),
     ).resolves.toBeNull();
 
-    expect(query.eq.mock.calls).toEqual([
-      ["id", "00000000-0000-4000-8000-000000000001"],
-      ["tenant_id", "00000000-0000-4000-8000-000000000002"],
-      ["owner_profile_id", "00000000-0000-4000-8000-000000000003"],
-      ["scope_type", "admin_private"],
+    expect(filters).toEqual([
+      ["id", "eq.00000000-0000-4000-8000-000000000001"],
+      ["tenant_id", "eq.00000000-0000-4000-8000-000000000002"],
+      ["owner_profile_id", "eq.00000000-0000-4000-8000-000000000003"],
+      ["scope_type", "eq.admin_private"],
     ]);
   });
 });

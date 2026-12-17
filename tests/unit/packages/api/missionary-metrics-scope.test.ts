@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthModule from "../../../../packages/auth/context";
-import type { AuthContext } from "../../../../packages/auth/context";
+import { GET } from "../../../../packages/api/src/missionaries/metrics";
 
 /**
  * WP2b, AL-2675 (council round 1 on slice B, SB14): the missionary metrics
@@ -16,7 +16,7 @@ const TENANT = "00000000-0000-4000-8000-0000000000b1";
 const ROW = "00000000-0000-4000-8000-00000000b0b1";
 
 const h = vi.hoisted(() => ({
-  auth: vi.fn(),
+  auth: vi.fn<typeof AuthModule.getAuthContext>(),
   clientOptions: [] as { global?: { headers?: Record<string, string> } }[],
 }));
 
@@ -25,24 +25,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null, error: null }),
-}));
-
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
-  },
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://127.0.0.1:54321",
-    key: "test-anon-key",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The route must construct exactly one scoped session reader. Capture its initial headers because a wire trace cannot count unused clients or expose constructor options.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -51,7 +34,7 @@ vi.mock("@supabase/ssr", () => ({
   ) => {
     h.clientOptions.push(options);
 
-    const chain: Record<string, unknown> = {
+    const chain = {
       select: () => chain,
       eq: () => chain,
       limit: async () => ({ data: [], error: null }),
@@ -61,8 +44,6 @@ vi.mock("@supabase/ssr", () => ({
     return { from: () => chain, rpc: () => chain };
   },
 }));
-
-import { GET } from "../../../../packages/api/src/missionaries/metrics";
 
 beforeEach(() => {
   h.clientOptions.length = 0;
@@ -92,7 +73,7 @@ beforeEach(() => {
       isTenantAdmin: true,
     },
     assignmentDenial: null,
-  } as AuthContext);
+  });
 });
 
 describe("the missionary metrics route without a service-key client", () => {

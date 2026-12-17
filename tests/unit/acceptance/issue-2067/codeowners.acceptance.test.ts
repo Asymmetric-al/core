@@ -5,8 +5,8 @@
  * Addendum: {@link https://github.com/Asymmetric-al/core/issues/2067#issuecomment-6306190263}
  *
  * `.github/CODEOWNERS` has a path-specific entry for
- * docs/ops/document-cutover/allowlist.json owned by `@II-ricky-bobby-II
- * @cobmojo`, and a path-specific entry for docs/ops/document-cutover/proofs/
+ * docs/ops/document-cutover/allowlist.json owned by
+ * `@II-ricky-bobby-II @cobmojo`, and a path-specific entry for docs/ops/document-cutover/proofs/
  * owned by `@II-ricky-bobby-II`, and those are the effective owners (GitHub
  * semantics: last matching pattern wins).
  *

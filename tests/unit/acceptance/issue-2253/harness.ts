@@ -5,6 +5,7 @@
  *
  * The spec adds no migration, so no migration-text check exists here.
  */
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -34,7 +35,7 @@ export const REALSTACK =
 /** Lead's ruling: #2253's own migrate step, by exact path (#2706: its position is not pinned). */
 export const CI_STEP = {
   name: "Verify RLS catalog gate (real stack)",
-  env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+  env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
 };
 
 export const FACTORY = "@asym/database/supabase/admin";
@@ -95,7 +96,8 @@ function copyModule(rel: string, root: string, seen = new Set<string>()) {
   const re = /(?:from|import\(|require\()\s*["'](\.{1,2}\/[^"']+)["']/g;
 
   for (const m of read(rel).matchAll(re)) {
-    copyModule(path.posix.join(path.posix.dirname(rel), m[1]!), root, seen);
+    assert.ok(m[1] !== undefined);
+    copyModule(path.posix.join(path.posix.dirname(rel), m[1]), root, seen);
   }
 }
 

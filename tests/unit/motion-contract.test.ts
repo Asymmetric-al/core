@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   listScanTargets,
@@ -20,7 +21,16 @@ import {
  * no-restricted-imports by base.mjs and the root config).
  */
 
-const REPO_ROOT = join(__dirname, "..", "..");
+const violations = z.array(
+  z.object({
+    file: z.string(),
+    line: z.number(),
+    kind: z.string(),
+    hint: z.string(),
+  }),
+);
+
+const REPO_ROOT = path.join(import.meta.dirname, "..", "..");
 
 const BANNED_PATTERNS: { name: string; regex: RegExp; hint: string }[] = [
   {
@@ -49,7 +59,7 @@ function isCommentLine(line: string): boolean {
 describe("motion contract", () => {
   const files = listScanTargets()
     .filter((file) => file.endsWith(".tsx"))
-    .map((file) => join(REPO_ROOT, file));
+    .map((file) => path.join(REPO_ROOT, file));
 
   it("scans a non-trivial number of component files", () => {
     expect(files.length).toBeGreaterThan(100);
@@ -69,7 +79,7 @@ describe("motion contract", () => {
 
           if (regex.test(line)) {
             offenders.push(
-              `${relative(REPO_ROOT, file)}:${index + 1}  ${line.trim().slice(0, 120)}`,
+              `${path.relative(REPO_ROOT, file)}:${index + 1}  ${line.trim().slice(0, 120)}`,
             );
           }
         });
@@ -88,7 +98,7 @@ describe("motion contract", () => {
     // selector targets a view-transition NAME instead, silently matches
     // nothing, and the animation degrades to the browser default.
     const css = readFileSync(
-      join(REPO_ROOT, "packages", "ui", "styles", "globals.css"),
+      path.join(REPO_ROOT, "packages", "ui", "styles", "globals.css"),
       "utf-8",
     );
 
@@ -127,9 +137,9 @@ describe("motion contract", () => {
         continue;
       }
 
-      const raw = readFileSync(join(REPO_ROOT, rel), "utf-8");
+      const raw = readFileSync(path.join(REPO_ROOT, rel), "utf-8");
 
-      for (const violation of scanMotionSource(rel, raw)) {
+      for (const violation of violations.parse(scanMotionSource(rel, raw))) {
         if (violation.kind !== "motion-layout-property") {
           continue;
         }

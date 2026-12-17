@@ -1,8 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -12,6 +12,7 @@ import {
   keepAs,
   migration,
   preflight,
+  readPgFailure,
 } from "./harness";
 import {
   callArities,
@@ -26,8 +27,15 @@ import {
   person,
   seedTwoTenants,
 } from "../issue-2681/wp8a-rest1-harness";
+import {
+  readColumn,
+  readRequiredRow,
+  readRowId,
+  readText,
+  readBoolean,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -201,21 +209,21 @@ const COLUMN_DEPENDENTS = [
   "profiles.tenant_id: constraint profiles_tenant_id_fkey on table profiles",
 ];
 
-const PROFILE_KEYED_MISSIONARY_IDS = [
+const PROFILE_KEYED_MISSIONARY_IDS = new Set([
   "public.donors.missionary_id donors_missionary_id_fkey",
   "public.follower_requests.missionary_id follower_requests_missionary_id_fkey",
   "public.follows.missionary_id follows_missionary_id_fkey",
   "public.missionary_tasks.missionary_id missionary_tasks_missionary_id_fkey",
   "public.posts.missionary_id posts_missionary_id_fkey",
-];
+]);
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5-Expand: nothing live reads or writes profiles.role, profiles.tenant_id, donors.profile_id or missionaries.profile_id, so Release 12 drops them without CASCADE (real stack)",
   () => {
-    let db: pg.Client;
+    let db: Client;
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
     });
 
@@ -231,7 +239,7 @@ describe.skipIf(!ADMIN_URL)(
 
         return result.rowCount === 1 ? null : `${result.rowCount ?? 0} rows`;
       } catch (error) {
-        return (error as { code?: string }).code ?? "unknown";
+        return readPgFailure(error).code ?? "unknown";
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT wp5_expand_undone");
         await db.query("RELEASE SAVEPOINT wp5_expand_undone");
@@ -248,7 +256,7 @@ describe.skipIf(!ADMIN_URL)(
         return { code: null as string | null, message: "" };
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp5_expand_preflight");
-        const { code, message } = error as { code?: string; message: string };
+        const { code, message } = readPgFailure(error);
 
         return { code: code ?? null, message };
       }
@@ -271,7 +279,9 @@ describe.skipIf(!ADMIN_URL)(
                           WHERE al.tenant_id = m.tenant_id AND al.party_id = m.party_id) > 1) AS shared`,
       );
 
-      return [rows[0]!.donors, rows[0]!.workers, rows[0]!.shared];
+      const row = readRequiredRow(rows[0]);
+
+      return [row.donors, row.workers, row.shared];
     }
 
     it("the migration's preflight sits inside its one transaction before the first function it replaces, so a refusal applies nothing (review N2)", () => {
@@ -326,8 +336,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(refused.message).toMatch(
           /^WP5-Expand legacy login preflight failed: 1 donor rows and 1 worker rows name a login in profile_id with no account link from that login to their Party, and 0 worker rows sit on a Party that more than one login links; nothing was changed; run the census in docs\/security\/identity-person-anchor\.md/,
         );
-        expect(refused.message).not.toContain(id.US!);
-        expect(refused.message).not.toContain(id.UBS!);
+        expect(refused.message).not.toContain(id.US);
+        expect(refused.message).not.toContain(id.UBS);
 
         const text = readFileSync(EXPAND, "utf-8");
 
@@ -435,18 +445,20 @@ describe.skipIf(!ADMIN_URL)(
         [[...DYNAMIC_SQL_ROUTINES.keys()]],
       );
 
-      const changed = rows
-        .filter(
-          (row) => DYNAMIC_SQL_ROUTINES.get(row.name)?.digest !== row.digest,
-        )
-        .map((row) => row.name);
+      const changed = new Set<string>();
+
+      for (const row of rows) {
+        if (DYNAMIC_SQL_ROUTINES.get(row.name)?.digest !== row.digest) {
+          changed.add(row.name);
+        }
+      }
 
       return [...new Set([...built, ...DYNAMIC_SQL_ROUTINES.keys()])]
         .filter(
           (name) =>
             !built.includes(name) ||
             !DYNAMIC_SQL_ROUTINES.has(name) ||
-            changed.includes(name),
+            changed.has(name),
         )
         .sort();
     }
@@ -642,9 +654,9 @@ describe.skipIf(!ADMIN_URL)(
           `SELECT pg_catalog.pg_get_functiondef('${crm}'::regprocedure) AS def`,
         );
 
-        expect(current.rows[0]!.def).toContain(guard);
+        expect(readRequiredRow(current.rows[0]).def).toContain(guard);
         await db.query(
-          current.rows[0]!.def.replace(
+          readRequiredRow(current.rows[0]).def.replace(
             guard,
             "p_column NOT IN ('name', 'type', 'status', 'profile_id')",
           ),
@@ -724,7 +736,7 @@ describe.skipIf(!ADMIN_URL)(
 
           return rows
             .map((row) => row.key)
-            .filter((key) => !PROFILE_KEYED_MISSIONARY_IDS.includes(key));
+            .filter((key) => !PROFILE_KEYED_MISSIONARY_IDS.has(key));
         };
 
         for (const removedBefore of [false, true]) {
@@ -1273,7 +1285,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.donor_is_restricted_party(d) AS r FROM public.donors AS d WHERE d.id = $1",
               [id.dA],
             )
-            .then((r) => r.rows[0].r as boolean);
+            .then((r) => readBoolean(readColumn(r.rows[0], "r")));
 
         await expect(restricted()).resolves.toBe(false);
         await db.query(
@@ -1315,12 +1327,14 @@ describe.skipIf(!ADMIN_URL)(
           [worker, id.TA],
         );
 
-        const workerRow = (
-          await db.query(
-            "INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $1) RETURNING id",
-            [id.TA, worker],
-          )
-        ).rows[0].id as string;
+        const workerRow = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $1) RETURNING id",
+              [id.TA, worker],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           "INSERT INTO public.posts (tenant_id, missionary_id, content, visibility, status) VALUES ($1, $2, 'written before', 'public', 'published')",
@@ -1365,12 +1379,17 @@ describe.skipIf(!ADMIN_URL)(
           id.TA,
         ]);
 
-        const claimedParty = (
-          await db.query(
-            "SELECT public.donor_party_for_insert($1, null, 'Claimed giver', $2) AS p",
-            [id.TA, claimEmail],
-          )
-        ).rows[0].p as string;
+        const claimedParty = readText(
+          readColumn(
+            (
+              await db.query(
+                "SELECT public.donor_party_for_insert($1, null, 'Claimed giver', $2) AS p",
+                [id.TA, claimEmail],
+              )
+            ).rows[0],
+            "p",
+          ),
+        );
 
         await db.query(
           "SELECT private.insert_giver_donor($1, $2, 'Claimed giver', $3, null)",
@@ -1407,12 +1426,12 @@ describe.skipIf(!ADMIN_URL)(
         const issued = await db.query(
           "SELECT public.issue_account_claim_token($1, $2) AS r",
           [
-            pending.rows[0].id,
+            readRowId(pending.rows[0]),
             createHash("sha256").update(token, "utf-8").digest(),
           ],
         );
 
-        expect(issued.rows[0].r).toMatchObject({ issued: true });
+        expect(readColumn(issued.rows[0], "r")).toMatchObject({ issued: true });
         await db.query("SELECT set_config('app.current_tenant_id', '', true)");
         await expect(
           as(

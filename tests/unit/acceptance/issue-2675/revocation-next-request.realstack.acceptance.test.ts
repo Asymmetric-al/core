@@ -1,6 +1,15 @@
+import type { Outcome } from "./harness";
+import {
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { fixtureSessionId } from "../shared/provider-session";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createServerClient } from "@supabase/ssr";
+import type { Database } from "@asym/database/types";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, fixtureIds, fixtureSql } from "./harness";
 import { createSupabaseAuthStrategy } from "../../../../apps/admin/src/cms/auth/supabase-strategy";
@@ -17,24 +26,20 @@ import {
   signWebStudioSelection,
 } from "../../../../packages/auth/web-studio";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
 const SECRET = "realstack-revocation-cookie-secret";
 
-type Outcome = {
-  rows: Record<string, unknown>[];
-  code: string | null;
-  message: string;
-};
-
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c rest: a membership revoked with revoke_membership is refused at the next request (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let id: Record<string, string> = {};
+
+    const unexpected: string[] = [];
 
     beforeAll(async () => {
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
@@ -46,6 +51,12 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       vi.unstubAllEnvs();
       await db.end();
+
+      if (unexpected.length > 0) {
+        throw new Error(
+          `Unexpected Web Studio requests: ${unexpected.join(", ")}`,
+        );
+      }
     });
 
     async function tx(fn: () => Promise<void>) {
@@ -102,12 +113,16 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query("release savepoint call");
 
-        return { rows: r.rows, code: null, message: "" };
+        return { rows: readRows(r.rows), code: null, message: "" };
       } catch (error) {
         await db.query("rollback to savepoint call");
-        const err = error as { code?: string; message?: string };
+        const err = readRow(error);
 
-        return { rows: [], code: err.code ?? "?", message: err.message ?? "" };
+        return {
+          rows: [],
+          code: readText(err.code ?? "?"),
+          message: readText(err.message ?? ""),
+        };
       }
     }
 
@@ -127,21 +142,25 @@ describe.skipIf(!ADMIN_URL)(
             ? { data: null, error: { code: out.code, message: out.message } }
             : { data: out.rows, error: null };
         },
-      } as never);
+      });
 
     async function missionControl(who: string, row: string) {
       const named = await resolveActiveAssignment(
         {
-          userId: id[who]!,
+          userId: readText(id[who]),
           roleClass: "staff",
-          proposedAssignmentId: id[row]!,
-          expectedTenantId: id.TA!,
+          proposedAssignmentId: readText(id[row]),
+          expectedTenantId: readText(id.TA),
         },
         readerFor(who),
       );
 
       const unnamed = await resolveActiveAssignment(
-        { userId: id[who]!, roleClass: "staff", expectedTenantId: id.TA! },
+        {
+          userId: readText(id[who]),
+          roleClass: "staff",
+          expectedTenantId: readText(id.TA),
+        },
         readerFor(who),
       );
 
@@ -154,11 +173,16 @@ describe.skipIf(!ADMIN_URL)(
     async function notes(who: string, row: string) {
       const counts: number[] = [];
 
-      for (const headers of [
-        { "x-asym-tenant": id.TA!, "x-asym-assignment": id[row]! },
-        { "x-asym-tenant": id.TA! },
+      const scopes: (Record<string, string> | undefined)[] = [
+        {
+          "x-asym-tenant": readText(id.TA),
+          "x-asym-assignment": readText(id[row]),
+        },
+        { "x-asym-tenant": readText(id.TA) },
         undefined,
-      ]) {
+      ];
+
+      for (const headers of scopes) {
         const out = await call(
           who,
           "select count(*)::int as n from public.crm_notes",
@@ -166,7 +190,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(out.code, out.message).toBeNull();
-        counts.push(out.rows[0]!.n as number);
+        counts.push(readInteger(readRow(out.rows[0]).n));
       }
 
       return counts;
@@ -174,47 +198,69 @@ describe.skipIf(!ADMIN_URL)(
 
     async function webStudio(who: string, row: string) {
       const strategy = createSupabaseAuthStrategy({
-        createSupabaseClient: (() => ({
-          auth: {
-            getUser: async () => ({
-              data: { user: { id: id[who], email: `${who}@example.org` } },
-            }),
-          },
-          rpc: async (fn: string) => {
-            if (fn !== "current_user_assignments") {
-              throw new Error(fn);
-            }
+        createSupabaseClient: (url, key, options) =>
+          createServerClient<Database>(url, key, {
+            ...options,
+            global: {
+              headers: { Authorization: "Bearer web-studio-session" },
+              async fetch(input, init) {
+                const request = new Request(input, init);
+                const { origin, pathname } = new URL(request.url);
 
-            try {
-              return {
-                data: await readerFor(who).listActiveAssignments(),
-                error: null,
-              };
-            } catch (error) {
-              return { data: null, error };
-            }
-          },
-        })) as never,
+                if (
+                  origin === "https://example.supabase.co" &&
+                  request.headers.get("authorization") ===
+                    "Bearer web-studio-session"
+                ) {
+                  if (
+                    request.method === "GET" &&
+                    pathname === "/auth/v1/user"
+                  ) {
+                    return Response.json({
+                      id: id[who],
+                      email: `${who}@example.org`,
+                    });
+                  }
+
+                  if (
+                    request.method === "POST" &&
+                    pathname === "/rest/v1/rpc/current_user_assignments"
+                  ) {
+                    return Response.json(
+                      await readerFor(who).listActiveAssignments(),
+                    );
+                  }
+                }
+
+                unexpected.push(`${request.method} ${pathname}`);
+                throw new Error("Unexpected Web Studio request");
+              },
+            },
+          }),
         readWebStudioCookie: (value: string | null) =>
           readWebStudioCookie(value, SECRET),
       });
 
-      const store = new Map<string, Record<string, unknown>>();
+      const store = new Map<string, { collection?: string; id?: number }>();
 
       const payload = {
         find: async (options: {
           collection: string;
           where?: Record<string, { equals?: unknown }>;
         }) => {
-          const [[field, condition]] = Object.entries(options.where ?? {}) as [
-            [string, { equals?: unknown }],
-          ];
+          const [filter] = Object.entries(options.where ?? {});
+
+          if (!filter) {
+            throw new TypeError("Expected a principal link filter");
+          }
+
+          const [field, condition] = filter;
 
           return {
             docs: [...store.values()].filter(
               (doc) =>
                 doc.collection === options.collection &&
-                doc[field] === condition?.equals,
+                readRow(doc)[field] === condition?.equals,
             ),
           };
         },
@@ -231,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
         },
         update: async (options: {
           collection: string;
-          id: unknown;
+          id: string | number;
           data: object;
         }) => {
           const key = `${options.collection}:${options.id}`;
@@ -243,15 +289,18 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const cookie = await signWebStudioSelection(
-        { tenantId: id.TA!, assignmentId: id[row]! },
+        { tenantId: readText(id.TA), assignmentId: readText(id[row]) },
         SECRET,
       );
 
-      const req: {
-        method: string;
-        context: Record<string, unknown>;
+      type StudioRequest = NonNullable<
+        Parameters<typeof readWebStudioRefusal>[0]
+      > & {
+        method: "GET";
         responseHeaders?: Headers;
-      } = { method: "GET", context: {} };
+      };
+
+      const req: StudioRequest = { method: "GET", context: {} };
 
       const { user } = await strategy.authenticate({
         headers: new Headers({
@@ -273,15 +322,15 @@ describe.skipIf(!ADMIN_URL)(
         error: forbidden,
         req,
         context: req.context,
-      } as never) as { status?: number; response?: unknown } | undefined;
+      } as never);
 
       return {
         admitted: false,
         refusal: readWebStudioRefusal(req),
-        status: answer?.status,
+        status: answer && "status" in answer ? answer.status : undefined,
         header: req.responseHeaders?.get(WEB_STUDIO_REFUSAL_HEADER) ?? null,
         location: req.responseHeaders?.get("location") ?? null,
-        body: answer?.response,
+        body: answer && "response" in answer ? answer.response : undefined,
       };
     }
 
@@ -299,11 +348,14 @@ describe.skipIf(!ADMIN_URL)(
         const revoked = await call(
           "UADM",
           `select public.revoke_membership('${id.TA}', '${id.mDev}', 'Left the organization') as r`,
-          { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
+          {
+            "x-asym-tenant": readText(id.TA),
+            "x-asym-assignment": readText(id.mAdm),
+          },
         );
 
         expect([revoked.code, revoked.message]).toEqual([null, ""]);
-        expect(revoked.rows[0]!.r).toMatchObject({
+        expect(readRow(revoked.rows[0]).r).toMatchObject({
           changed: true,
           membership_id: id.mDev,
         });
@@ -313,15 +365,19 @@ describe.skipIf(!ADMIN_URL)(
           "no_assignment",
         ]);
         await expect(notes("UDEV", "mDev")).resolves.toEqual([0, 0, 0]);
+
+        const message: unknown = expect.stringMatching(
+          /Choose the organization/,
+        );
+
+        const refusalBody: unknown = expect.objectContaining({ message });
         await expect(webStudio("UDEV", "mDev")).resolves.toEqual({
           admitted: false,
           refusal: "no_selection",
           status: 403,
           header: "no_selection",
           location: null,
-          body: expect.objectContaining({
-            message: expect.stringMatching(/Choose the organization/),
-          }),
+          body: refusalBody,
         });
 
         await expect(notes("UFC", "mFin")).resolves.toEqual([1, 0, 0]);

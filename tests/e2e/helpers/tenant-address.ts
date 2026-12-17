@@ -151,7 +151,7 @@ async function stubControl(
 
 /** A Supabase session cookie the stub accepts; the token is not signed. */
 async function addStubSession(
-  context: BrowserContext,
+  context: Pick<BrowserContext, "addCookies">,
   baseURL: string,
   userId: string,
 ) {
@@ -201,7 +201,7 @@ async function addStubSession(
 
 /** Signs a fixture person in to one app, replacing any earlier session. */
 export async function signInAs(
-  page: Page,
+  page: { context: () => Pick<BrowserContext, "addCookies" | "clearCookies"> },
   surface: E2EAuthAppSurface,
   name: FixturePerson,
   baseURL: string,

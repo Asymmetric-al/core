@@ -14,11 +14,14 @@
  * correcting the stale inventory `line` values) do not need to re-pin it, and
  * every assertion below names the bullet, item or field it checks.
  */
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { SMOKE_GATE_NEEDS } from "../../helpers/migrate-jobs";
+import { isNumber, isObject } from "../../helpers/workflow-values";
 import * as W from "../../helpers/workflow-yaml";
 
 const CII = ".github/workflows/ci-integration.yml";
@@ -97,8 +100,9 @@ describe("#2233 C1: the e2e-smoke-gate bullet lists every need of the gate", () 
   });
 
   it("matches the e2e-smoke-gate `needs` in ci-integration.yml", () => {
+    assert.ok(jobs["e2e-smoke-gate"]);
     expect(coveredJobs("e2e-smoke-gate")).toEqual(
-      W.needsList(jobs["e2e-smoke-gate"]!),
+      W.needsList(jobs["e2e-smoke-gate"]),
     );
   });
 
@@ -113,8 +117,9 @@ describe("#2233 C1: the e2e-smoke-gate bullet lists every need of the gate", () 
 
 describe("#2233 C2: the integration-gate bullet still matches the workflow", () => {
   it("lists `migrate`, `smoke`, `e2e-smoke-gate` = integration-gate `needs`", () => {
+    assert.ok(jobs["integration-gate"]);
     expect(coveredJobs("integration-gate")).toEqual(
-      W.needsList(jobs["integration-gate"]!),
+      W.needsList(jobs["integration-gate"]),
     );
   });
 });
@@ -144,18 +149,39 @@ describe("#2233 C3: the gate section keeps its four gate bullets", () => {
 /* Inventory                                                                */
 /* ------------------------------------------------------------------------ */
 
-type Item = Record<string, unknown>;
+const inventoryItem = z.looseObject({});
 
-type Inventory = { items: Item[] } & Record<string, unknown>;
+type Item = z.infer<typeof inventoryItem>;
 
-const parseInventory = (): Inventory => JSON.parse(inventoryRaw) as Inventory;
+function isInventory(input: unknown): input is { items: Item[] } {
+  return (
+    isObject(input) &&
+    "items" in input &&
+    Array.isArray(input.items) &&
+    input.items.every(
+      (entry: unknown) => inventoryItem.safeParse(entry).success,
+    )
+  );
+}
+
+const parseInventory = () => {
+  const inventory: unknown = JSON.parse(inventoryRaw);
+
+  if (!isInventory(inventory)) {
+    throw new Error("Invalid inventory");
+  }
+
+  return inventory;
+};
 
 const isCiPostgres = (i: Item) =>
   i.kind === "container-image" && i.sourcePath === CII;
 
 describe("#2233 C4: the inventory stays valid JSON with the same shape", () => {
   it("parses as JSON", () => {
-    expect(() => parseInventory()).not.toThrow();
+    expect(() => {
+      JSON.parse(inventoryRaw);
+    }).not.toThrow();
   });
 
   it("keeps the same top-level keys and 76 items", () => {
@@ -185,7 +211,7 @@ describe("#2233 C5, amended by AL-2671 (ruling D-16): the four ci-integration.ym
       .items.filter(isCiPostgres)
       .map((i) => i.selector);
 
-    expect(selectors).toEqual(Array(4).fill(CI_IMAGE));
+    expect(selectors).toEqual(Array.from({ length: 4 }, () => CI_IMAGE));
   });
 
   it("each upstream is the ECR Public gallery page", () => {
@@ -193,14 +219,16 @@ describe("#2233 C5, amended by AL-2671 (ruling D-16): the four ci-integration.ym
       .items.filter(isCiPostgres)
       .map((i) => i.upstream);
 
-    expect(upstreams).toEqual(Array(4).fill(ECR_UPSTREAM));
+    expect(upstreams).toEqual(Array.from({ length: 4 }, () => ECR_UPSTREAM));
   });
 
   it("the selector is byte-identical to every postgres image in ci-integration.yml", () => {
     const workflowImages = Object.values(jobs).flatMap((job) =>
-      Object.values((job.services ?? {}) as Record<string, Item>).map(
-        (s) => s.image,
-      ),
+      Object.values(
+        z
+          .record(z.string(), z.object({ image: z.string() }))
+          .parse(job.services ?? {}),
+      ).map((s) => s.image),
     );
 
     const selectors = parseInventory()
@@ -291,7 +319,7 @@ describe("#2233 C7: the four CI postgres items stay consistent with their select
   it("each keeps a positive integer `line`", () => {
     for (const { at, i } of ciItems()) {
       expect(
-        Number.isInteger(i.line) && (i.line as number) > 0,
+        Number.isInteger(i.line) && isNumber(i.line) && i.line > 0,
         `${at}: line`,
       ).toBe(true);
     }

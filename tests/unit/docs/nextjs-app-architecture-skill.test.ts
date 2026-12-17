@@ -1,7 +1,11 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+
+import authPackage from "../../../packages/auth/package.json" with { type: "json" };
+import apiPackage from "../../../packages/api/package.json" with { type: "json" };
+import lock from "../../../skills-lock.json" with { type: "json" };
 
 const repoRoot = process.cwd();
 const skillName = "nextjs-app-architecture";
@@ -13,7 +17,7 @@ const runtimeRoots = [
   ".claude/skills",
 ] as const;
 
-const ecosystemExtraFiles = [] as const;
+const ecosystemExtraFiles: readonly string[] = [];
 
 const sharedSkillFiles = [
   "LICENSE",
@@ -67,18 +71,6 @@ function readInstructionItem(content: string, marker: string) {
 
 describe("nextjs-app-architecture skill", () => {
   it("pins the Skills CLI source and reviewed hash", () => {
-    const lock = JSON.parse(readRepoFile("skills-lock.json")) as {
-      skills: Record<
-        string,
-        {
-          source?: string;
-          sourceType?: string;
-          skillPath?: string;
-          computedHash?: string;
-        }
-      >;
-    };
-
     expect(lock.skills[skillName]).toEqual({
       source: "aurorascharff/nextjs-app-architecture-skill",
       sourceType: "github",
@@ -229,12 +221,6 @@ describe("nextjs-app-architecture skill", () => {
   });
 
   it("uses published API subpaths in Core examples", () => {
-    const apiPackage = JSON.parse(
-      readRepoFile("packages/api/package.json"),
-    ) as {
-      exports: Record<string, unknown>;
-    };
-
     const examples = readSkillFile(
       "docs/ai/skills",
       "references/queries-actions.md",
@@ -247,6 +233,7 @@ describe("nextjs-app-architecture skill", () => {
     expect(apiImports.length).toBeGreaterThan(0);
 
     for (const [statement, moduleName] of apiImports) {
+      assert.isDefined(moduleName);
       const subpath = moduleName.replace("@asym/api", ".");
       expect(Object.hasOwn(apiPackage.exports, subpath), statement).toBe(true);
     }
@@ -263,15 +250,10 @@ describe("nextjs-app-architecture skill", () => {
     expect(componentApiImports.length).toBeGreaterThan(0);
 
     for (const [statement, moduleName] of componentApiImports) {
+      assert.isDefined(moduleName);
       const subpath = moduleName.replace("@asym/api", ".");
       expect(Object.hasOwn(apiPackage.exports, subpath), statement).toBe(true);
     }
-
-    const authPackage = JSON.parse(
-      readRepoFile("packages/auth/package.json"),
-    ) as {
-      exports: Record<string, unknown>;
-    };
 
     const componentAuthImports = [
       ...components.matchAll(/from ["'](@asym\/auth(?:\/[^"']+)?)['"]/g),
@@ -280,6 +262,7 @@ describe("nextjs-app-architecture skill", () => {
     expect(componentAuthImports.length).toBeGreaterThan(0);
 
     for (const [statement, moduleName] of componentAuthImports) {
+      assert.isDefined(moduleName);
       const subpath = moduleName.replace("@asym/auth", ".");
       expect(Object.hasOwn(authPackage.exports, subpath), statement).toBe(true);
     }
@@ -314,8 +297,8 @@ describe("nextjs-app-architecture skill", () => {
     const skill = readSkillFile("docs/ai/skills", "SKILL.md");
 
     const extractCoreCallout = (content: string) => {
-      const match = content.match(
-        /> \*\*Core:\*\*([\s\S]*?)(?=\n\n[^>]|\n\n$|$)/,
+      const match = /> \*\*Core:\*\*([\s\S]*?)(?=\n\n[^>]|\n\n$|$)/.exec(
+        content,
       );
 
       return match ? match[1] : "";
@@ -348,8 +331,12 @@ describe("nextjs-app-architecture skill", () => {
     expect(components).toContain("createClient(scope)");
 
     const extractDashboardStatsCalls = (content: string) =>
-      [...content.matchAll(/getDashboardStats\s*\(([^)]*)\)/g)].map((match) =>
-        match[1]!.replaceAll(/\s+/g, " ").trim(),
+      [...content.matchAll(/getDashboardStats\s*\(([^)]*)\)/g)].map(
+        ([, args]) => {
+          assert.isDefined(args);
+
+          return args.replaceAll(/\s+/g, " ").trim();
+        },
       );
 
     expect(components).toContain("sessionClient");

@@ -13,33 +13,33 @@ const KEYS = [
   "CMS_LOCAL_STRICT",
 ] as const;
 
-const original = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
-
 afterEach(() => {
-  for (const key of KEYS) {
-    if (original[key] === undefined) {
-      delete process.env[key];
-    } else {
-      process.env[key] = original[key];
-    }
-  }
-
+  vi.unstubAllEnvs();
   vi.resetModules();
 });
 
-type Server = { command: string; env: Record<string, string | undefined> };
-
 async function serversFor(env: Partial<Record<(typeof KEYS)[number], string>>) {
   for (const key of KEYS) {
-    delete process.env[key];
+    vi.stubEnv(key, env[key]);
   }
 
-  Object.assign(process.env, env);
   vi.resetModules();
   const config = (await import("../../playwright.config")).default;
-  const webServer = config.webServer as Server | Server[] | undefined;
+  const { webServer } = config;
 
-  return webServer ? ([] as Server[]).concat(webServer) : [];
+  if (!webServer) {
+    return [];
+  }
+
+  const servers = Array.isArray(webServer) ? webServer : [webServer];
+
+  return servers.map((server) => {
+    if (!server.env) {
+      throw new Error(`Missing environment for ${server.command}`);
+    }
+
+    return { command: server.command, env: server.env };
+  });
 }
 
 describe("playwright.config.ts sets E2E_AUTH_TENANT_ID wherever it turns the bypass on (AL-2676)", () => {

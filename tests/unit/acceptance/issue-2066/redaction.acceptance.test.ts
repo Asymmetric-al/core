@@ -193,7 +193,7 @@ describe("issue #2066 — DC6 failure.message redaction the existing redactor al
       }),
     );
 
-    const proof = await recordDocumentCutoverApproval({
+    const legacyInput = {
       assessment,
       owner: ACCEPTANCE_OWNER,
       approval: {
@@ -206,7 +206,12 @@ describe("issue #2066 — DC6 failure.message redaction the existing redactor al
         attestationContext: "issue-2066",
       },
       store: new InMemoryDocumentCutoverProofStore(),
-    });
+    } as const;
+
+    const proof = await recordDocumentCutoverApproval(legacyInput);
+
+    expect(proof.approval).not.toHaveProperty("approverId");
+    expect(proof).not.toHaveProperty("attestation");
 
     expect(JSON.stringify(proof)).toContain(FAILURE_MARKER);
     expectNoFailureValue(JSON.stringify(proof), "serialized proof");
@@ -308,7 +313,7 @@ describe("issue #2066 — DC6 redaction at the command layer", () => {
       }),
     );
 
-    const proof = await recordDocumentCutoverApproval({
+    const legacyInput = {
       assessment,
       owner: ACCEPTANCE_OWNER,
       approval: {
@@ -321,9 +326,21 @@ describe("issue #2066 — DC6 redaction at the command layer", () => {
         attestationContext: "issue-2066",
       },
       store: new InMemoryDocumentCutoverProofStore(),
-    });
+    } as const;
 
-    expectNoneOf(JSON.stringify(proof), "serialized proof");
+    const proof = await recordDocumentCutoverApproval(legacyInput);
+
+    expect(proof.approval).not.toHaveProperty("approverId");
+    expect(proof).not.toHaveProperty("attestation");
+
+    const serialized = JSON.stringify(proof);
+
+    for (const value of FORBIDDEN) {
+      expect(serialized, `serialized proof leaked ${value}`).not.toContain(
+        value,
+      );
+    }
+
     expectNoneOf(JSON.stringify(proof, null, 2), "pretty serialized proof");
   });
 });

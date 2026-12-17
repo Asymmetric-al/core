@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -11,6 +11,7 @@ import {
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -28,22 +29,13 @@ import type { ComponentType } from "react";
  * keeps its save contract.
  */
 
-const notesHook = vi.hoisted(() => vi.fn());
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { toast } from "sonner";
 
-vi.mock("@asym/database/hooks", () => ({
-  useAdminCrmNotesGrid: notesHook,
-}));
-
-const toastMock = vi.hoisted(() => ({
-  info: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  dismiss: vi.fn(),
-}));
-
-vi.mock("sonner", () => ({ toast: toastMock }));
-
-function makeNote(index: number, overrides: Partial<CrmNoteRow> = {}) {
+function makeNote(
+  index: number,
+  overrides: Partial<CrmNoteRow> = {},
+): CrmNoteRow {
   const number = String(index + 1).padStart(2, "0");
 
   return {
@@ -61,33 +53,102 @@ function makeNote(index: number, overrides: Partial<CrmNoteRow> = {}) {
     createdAt: "2026-10-01T12:00:00.000Z",
     updatedAt: "2026-10-02T12:00:00.000Z",
     ...overrides,
-  } as CrmNoteRow;
+  };
 }
 
 const FIFTY_NOTES = Array.from({ length: 50 }, (_, index) => makeNote(index));
 
-function notesState(overrides: Record<string, unknown> = {}) {
+function notesState(
+  overrides: {
+    notes?: CrmNoteRow[];
+    totalCount?: number;
+    missing?: string[];
+    configured?: boolean;
+    tableError?: Error;
+    isLoading?: boolean;
+    hasMore?: boolean;
+    search?: string;
+  } = {},
+) {
   return {
     configured: true,
-    createNote: vi.fn().mockResolvedValue({}),
-    createNoteError: null,
-    isCreatingNote: false,
     hasMore: false,
-    isFetchingMore: false,
     isLoading: false,
-    loadMore: vi.fn(),
     missing: [],
     mode: "local",
     notes: FIFTY_NOTES,
-    onRefresh: vi.fn().mockResolvedValue(undefined),
-    onSearchChange: vi.fn(),
-    onSortingChange: vi.fn(),
     rollback: { existingCrmPath: "/crm" },
     search: "",
     sorting: [{ id: "updatedAt", desc: true }],
     tableError: null,
+    totalCount: undefined,
     ...overrides,
   };
+}
+
+const client = getQueryClient();
+let pending: ReturnType<typeof Promise.withResolvers<Response>>;
+let response: Response;
+
+const transport = vi.fn(async (path: string, init: RequestInit) => {
+  if (path === "/api/admin/crm/notes" && init.method === "POST") {
+    return Response.json({ note: makeNote(50) });
+  }
+
+  if (
+    (init.method ?? "GET") === "GET" &&
+    path.startsWith("/api/admin/crm/notes?")
+  ) {
+    return (await pending.promise).clone();
+  }
+
+  throw new Error(`Unexpected CRM request: ${path}`);
+});
+
+function seed(
+  state: Omit<ReturnType<typeof notesState>, "notes"> & {
+    notes: { id: string }[];
+  },
+) {
+  const {
+    notes: rows,
+    isLoading,
+    tableError,
+    sorting,
+    search,
+    ...rest
+  } = state;
+
+  const queryKey = ["admin", "crm", "notes", { search, sorting }];
+
+  const page = {
+    ...rest,
+    rows,
+    nextCursor: state.hasMore ? "next-page" : null,
+  };
+
+  response = Response.json(page);
+
+  const query = client
+    .getQueryCache()
+    .build(client, client.defaultQueryOptions({ queryKey }));
+
+  if (isLoading) {
+    query.reset();
+
+    return;
+  }
+
+  client.setQueryData(queryKey, { pages: [page], pageParams: [null] });
+
+  if (tableError) {
+    query.setState({
+      status: "error",
+      error: tableError,
+      errorUpdatedAt: Date.now(),
+      errorUpdateCount: 1,
+    });
+  }
 }
 
 let NotesPage: ComponentType;
@@ -110,18 +171,11 @@ describe("CRM notes workspace", () => {
     });
   }, 120_000);
 
-  afterAll(() => {
-    if (clientHeight) {
-      Object.defineProperty(
-        HTMLElement.prototype,
-        "clientHeight",
-        clientHeight,
-      );
-    }
-  });
-
   beforeEach(() => {
-    notesHook.mockReturnValue(notesState());
+    pending = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", transport);
+    vi.spyOn(toast, "dismiss");
+    seed(notesState());
     vi.stubGlobal(
       "matchMedia",
       vi.fn().mockImplementation((query: string) => ({
@@ -135,30 +189,61 @@ describe("CRM notes workspace", () => {
         dispatchEvent: vi.fn(),
       })),
     );
-    globalThis.ResizeObserver = class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-    Element.prototype.getAnimations ??= () => [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+
+    if (!("getAnimations" in Element.prototype)) {
+      Object.defineProperty(Element.prototype, "getAnimations", {
+        configurable: true,
+        writable: true,
+        value: () => [],
+      });
+    }
   });
 
   afterEach(() => {
     cleanup();
-    vi.clearAllMocks();
+    client.clear();
+    pending.resolve(response.clone());
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    toast.dismiss();
+
+    for (const result of transport.mock.settledResults) {
+      if (result.type === "rejected") {
+        throw result.value;
+      }
+    }
+  });
+
+  afterAll(() => {
+    if (clientHeight) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        "clientHeight",
+        clientHeight,
+      );
+    }
   });
 
   it("reports an incomplete CRM note without treating missing visibility as standard", () => {
-    notesHook.mockReturnValue(
-      notesState({ notes: [{ id: "n1" }], hasIncompleteRows: true }),
-    );
-    render(<NotesPage />);
+    seed({
+      ...notesState(),
+      notes: [{ id: "n1" }],
+    });
+    render(<NotesPage />, { wrapper: QueryProvider });
     expect(screen.getByText("Couldn't load CRM notes")).toBeTruthy();
     expect(screen.queryByText("No CRM notes")).toBeNull();
   });
 
   it("renders every loaded note and says when all are loaded", () => {
-    render(<NotesPage />);
+    render(<NotesPage />, { wrapper: QueryProvider });
     expect(
       screen.getAllByRole("button", { name: /^Follow-up note \d+/ }),
     ).toHaveLength(50);
@@ -170,7 +255,7 @@ describe("CRM notes workspace", () => {
   });
 
   it("offers a skip link that lands on the first note", () => {
-    render(<NotesPage />);
+    render(<NotesPage />, { wrapper: QueryProvider });
     const link = screen.getByRole("link", { name: "Skip to notes" });
     // Invisible until focused, so it never moves the layout.
     expect(link.className.split(" ")).toEqual(
@@ -197,24 +282,31 @@ describe("CRM notes workspace", () => {
 
     it("offers server sorting on phones, where the table headers are gone", async () => {
       const state = notesState();
-      notesHook.mockReturnValue(state);
-      render(<NotesPage />);
+      seed(state);
+      render(<NotesPage />, { wrapper: QueryProvider });
       const sort = screen.getByRole("combobox", { name: "Sort notes" });
       expect(sort.textContent).toContain("Updated: newest");
       fireEvent.click(sort);
       const option = await screen.findByRole("option", { name: "Title: A–Z" });
       fireEvent.pointerDown(option, { pointerType: "mouse" });
       fireEvent.click(option);
-      expect(state.onSortingChange).toHaveBeenCalledWith([
-        { id: "title", desc: false },
-      ]);
+      expect(transport).toHaveBeenCalledExactlyOnceWith(
+        "/api/admin/crm/notes?limit=50&sort=title&dir=asc",
+        expect.anything(),
+      );
+      pending.resolve(response.clone());
+      await waitFor(() => expect(client.isFetching()).toBe(0));
       // Refresh stays on phones as a named icon button beside the search.
       fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-      expect(state.onRefresh).toHaveBeenCalledOnce();
+      expect(transport).toHaveBeenCalledTimes(2);
+      expect(transport).toHaveBeenLastCalledWith(
+        "/api/admin/crm/notes?limit=50&sort=title&dir=asc",
+        expect.anything(),
+      );
     });
 
     it("gives a card's linked record its own line instead of clipping it", () => {
-      notesHook.mockReturnValue(
+      seed(
         notesState({
           notes: [
             makeNote(0, {
@@ -226,7 +318,7 @@ describe("CRM notes workspace", () => {
           ],
         }),
       );
-      render(<NotesPage />);
+      render(<NotesPage />, { wrapper: QueryProvider });
 
       const linked = screen.getByText("Margaret Okonkwo-Hale", {
         exact: false,
@@ -241,27 +333,30 @@ describe("CRM notes workspace", () => {
 
     it("continues past the first page from Load more", () => {
       const state = notesState({ hasMore: true });
-      notesHook.mockReturnValue(state);
-      render(<NotesPage />);
+      seed(state);
+      render(<NotesPage />, { wrapper: QueryProvider });
       fireEvent.click(screen.getByRole("button", { name: "Load more" }));
-      expect(state.loadMore).toHaveBeenCalledOnce();
+      expect(transport).toHaveBeenCalledExactlyOnceWith(
+        "/api/admin/crm/notes?limit=50&after=next-page&sort=updatedAt&dir=desc",
+        expect.anything(),
+      );
     });
   });
 
   it("counts notes below the page limit", () => {
-    notesHook.mockReturnValue(notesState({ notes: FIFTY_NOTES.slice(0, 25) }));
-    render(<NotesPage />);
+    seed(notesState({ notes: FIFTY_NOTES.slice(0, 25) }));
+    render(<NotesPage />, { wrapper: QueryProvider });
     expect(screen.getByText("25 notes")).toBeTruthy();
   });
 
   it("counts every note of the listing, not only the loaded page: the exact total the page function states (AL-2678 WP5 rest r6, plan line 999)", () => {
-    notesHook.mockReturnValue(notesState({ hasMore: true, totalCount: 1500 }));
-    render(<NotesPage />);
+    seed(notesState({ hasMore: true, totalCount: 1500 }));
+    render(<NotesPage />, { wrapper: QueryProvider });
     expect(screen.getByText("1500 notes")).toBeTruthy();
   });
 
   it("shows the data source only when it needs attention", () => {
-    const view = render(<NotesPage />);
+    const view = render(<NotesPage />, { wrapper: QueryProvider });
     const region = screen.getByRole("region", { name: "CRM notes" });
     // Working normally, a provenance chip is only noise.
     expect(
@@ -269,8 +364,8 @@ describe("CRM notes workspace", () => {
     ).toBeNull();
     view.unmount();
 
-    notesHook.mockReturnValue(notesState({ configured: false }));
-    render(<NotesPage />);
+    seed(notesState({ configured: false }));
+    render(<NotesPage />, { wrapper: QueryProvider });
     const notConfigured = screen.getByRole("region", { name: "CRM notes" });
 
     const sources = within(notConfigured).getByRole("group", {
@@ -283,7 +378,7 @@ describe("CRM notes workspace", () => {
   });
 
   it("opens a note to read its full body", async () => {
-    notesHook.mockReturnValue(
+    seed(
       notesState({
         notes: [
           makeNote(0, {
@@ -294,7 +389,7 @@ describe("CRM notes workspace", () => {
         ],
       }),
     );
-    render(<NotesPage />);
+    render(<NotesPage />, { wrapper: QueryProvider });
     fireEvent.click(
       screen.getByRole("button", { name: /^Year-end call plan/ }),
     );
@@ -314,11 +409,15 @@ describe("CRM notes workspace", () => {
 
     const header = dialog.querySelector<HTMLElement>(
       '[data-slot="crm-note-dialog-header"]',
-    )!;
+    );
+
+    assert.isNotNull(header);
 
     const footer = dialog.querySelector<HTMLElement>(
       '[data-slot="crm-note-dialog-footer"]',
-    )!;
+    );
+
+    assert.isNotNull(footer);
 
     expect(header.className.split(" ")).toEqual(
       expect.arrayContaining(["sticky", "-top-6", "bg-background"]),
@@ -340,26 +439,26 @@ describe("CRM notes workspace", () => {
       name: "Close",
     });
 
-    expect(header.contains(closeIcon!)).toBe(true);
-    expect(footer.contains(closeButton!)).toBe(true);
+    assert.isDefined(closeIcon);
+    assert.isDefined(closeButton);
+    expect(header.contains(closeIcon)).toBe(true);
+    expect(footer.contains(closeButton)).toBe(true);
     const body = within(dialog).getByText(/She prefers mornings/);
     expect(header.contains(body) || footer.contains(body)).toBe(false);
   });
 
   it("clears a lingering save toast when a note opens, so it never covers the note", async () => {
-    notesHook.mockReturnValue(
-      notesState({ notes: [makeNote(0, { title: "Year-end call plan" })] }),
-    );
-    render(<NotesPage />);
+    seed(notesState({ notes: [makeNote(0, { title: "Year-end call plan" })] }));
+    render(<NotesPage />, { wrapper: QueryProvider });
     fireEvent.click(
       screen.getByRole("button", { name: /^Year-end call plan/ }),
     );
     await screen.findByRole("dialog", { name: "Year-end call plan" });
-    expect(toastMock.dismiss).toHaveBeenCalledWith();
+    expect(toast.dismiss).toHaveBeenCalledWith();
   });
 
   it("links notes on CRM records back to the record drawer", () => {
-    notesHook.mockReturnValue(
+    seed(
       notesState({
         notes: [
           makeNote(0, {
@@ -375,7 +474,7 @@ describe("CRM notes workspace", () => {
         ],
       }),
     );
-    render(<NotesPage />);
+    render(<NotesPage />, { wrapper: QueryProvider });
     expect(
       screen
         .getByRole("link", { name: "Margaret Okonkwo-Hale" })
@@ -393,20 +492,21 @@ describe("CRM notes workspace", () => {
   });
 
   it("marks restricted notes", () => {
-    notesHook.mockReturnValue(
+    seed(
       notesState({
         notes: [makeNote(0, { visibility: "restricted" })],
       }),
     );
-    render(<NotesPage />);
+    render(<NotesPage />, { wrapper: QueryProvider });
     const table = screen.getByRole("table");
     expect(within(table).getByText("Restricted")).toBeTruthy();
   });
 
   it("saves a note through the composer and clears it", async () => {
     const state = notesState();
-    notesHook.mockReturnValue(state);
-    render(<NotesPage />);
+    seed(state);
+    pending.resolve(response.clone());
+    render(<NotesPage />, { wrapper: QueryProvider });
     fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
       target: { value: "Gala follow-up" },
     });
@@ -415,21 +515,26 @@ describe("CRM notes workspace", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save note" }));
     await waitFor(() =>
-      expect(state.createNote).toHaveBeenCalledWith({
-        body: "Thank the table hosts.",
-        title: "Gala follow-up",
-      }),
+      expect(transport).toHaveBeenCalledWith(
+        "/api/admin/crm/notes",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            body: "Thank the table hosts.",
+            title: "Gala follow-up",
+          }),
+        }),
+      ),
     );
     await waitFor(() =>
       expect(
-        (screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement)
-          .value,
+        screen.getByRole<HTMLInputElement>("textbox", { name: "Title" }).value,
       ).toBe(""),
     );
   });
 
   it("explains what a new note needs before it can be saved", () => {
-    render(<NotesPage />);
+    render(<NotesPage />, { wrapper: QueryProvider });
     const composer = screen.getByRole("complementary", { name: "New note" });
     const title = within(composer).getByRole("textbox", { name: "Title" });
     const body = within(composer).getByRole("textbox", { name: "Body" });
@@ -442,9 +547,9 @@ describe("CRM notes workspace", () => {
     const save = within(composer).getByRole("button", { name: "Save note" });
     expect(save.hasAttribute("disabled")).toBe(true);
 
-    const hint = document.getElementById(
-      save.getAttribute("aria-describedby") ?? "",
-    );
+    const hintId = save.getAttribute("aria-describedby");
+    assert.isNotNull(hintId);
+    const hint = document.querySelector(`[id="${hintId}"]`);
 
     expect(hint?.textContent).toBe("Add a title and note to save.");
 
@@ -474,8 +579,8 @@ describe("CRM notes workspace", () => {
       "Checking your CRM access…",
     ],
   ])("turns writing off when %s, and says why", (_case, overrides, reason) => {
-    notesHook.mockReturnValue(notesState(overrides));
-    render(<NotesPage />);
+    seed(notesState(overrides));
+    render(<NotesPage />, { wrapper: QueryProvider });
     const composer = screen.getByRole("complementary", { name: "New note" });
     expect(
       within(composer)
@@ -500,10 +605,8 @@ describe("CRM notes workspace", () => {
   });
 
   it("keeps writing on after a load failure that is not an access denial", () => {
-    notesHook.mockReturnValue(
-      notesState({ notes: [], tableError: new Error("Gateway timeout") }),
-    );
-    render(<NotesPage />);
+    seed(notesState({ notes: [], tableError: new Error("Gateway timeout") }));
+    render(<NotesPage />, { wrapper: QueryProvider });
     const composer = screen.getByRole("complementary", { name: "New note" });
     expect(
       within(composer)
@@ -513,16 +616,16 @@ describe("CRM notes workspace", () => {
   });
 
   it("shows an empty state that keeps the e2e copy", () => {
-    notesHook.mockReturnValue(notesState({ notes: [] }));
-    render(<NotesPage />);
+    seed(notesState({ notes: [] }));
+    render(<NotesPage />, { wrapper: QueryProvider });
     expect(screen.getByText("No CRM notes")).toBeTruthy();
   });
 
   it("leaves no blank footer band under an empty list", () => {
-    notesHook.mockReturnValue(notesState({ notes: [] }));
-    render(<NotesPage />);
+    seed(notesState({ notes: [] }));
+    render(<NotesPage />, { wrapper: QueryProvider });
     const panel = screen.getByRole("region", { name: "CRM notes" });
-    const last = panel.lastElementChild as HTMLElement | null;
+    const last = panel.lastElementChild;
     expect(last?.textContent?.trim()).not.toBe("");
   });
 
@@ -532,12 +635,16 @@ describe("CRM notes workspace", () => {
       tableError: new Error("Forbidden: staff CRM access required"),
     });
 
-    notesHook.mockReturnValue(state);
-    render(<NotesPage />);
+    seed(state);
+    render(<NotesPage />, { wrapper: QueryProvider });
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
-    expect(alerts[0]!.textContent).toContain("Access required");
-    expect(alerts[0]!.textContent).toContain(
+    const alert = alerts[0];
+    assert.isDefined(alert);
+    expect(alert.textContent).toContain("Access required");
+    const alert1 = alerts[0];
+    assert.isDefined(alert1);
+    expect(alert1.textContent).toContain(
       "Your account doesn't have staff access to this organization's CRM. Ask an administrator for access.",
     );
     expect(screen.queryByText("Couldn't load CRM notes")).toBeNull();
@@ -550,9 +657,12 @@ describe("CRM notes workspace", () => {
       tableError: new Error("Gateway timeout"),
     });
 
-    notesHook.mockReturnValue(state);
-    render(<NotesPage />);
+    seed(state);
+    render(<NotesPage />, { wrapper: QueryProvider });
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(state.onRefresh).toHaveBeenCalledOnce();
+    expect(transport).toHaveBeenCalledExactlyOnceWith(
+      "/api/admin/crm/notes?limit=50&sort=updatedAt&dir=desc",
+      expect.anything(),
+    );
   });
 });

@@ -1,6 +1,8 @@
-import AxeBuilder from "@axe-core/playwright";
+import assert from "node:assert/strict";
 
-import { test, expect } from "./test";
+import { AxeBuilder } from "@axe-core/playwright";
+
+import { test, expect, requireBoundingBox } from "./test";
 
 import type { Locator, Page } from "@playwright/test";
 
@@ -10,19 +12,19 @@ async function scrollTargetIntoViewWhileDragging(
   start: { x: number; y: number; width: number; height: number },
   viewport: { width: number; height: number },
 ) {
-  if ((await target.boundingBox())!.x > viewport.width - 50) {
+  if ((await requireBoundingBox(target)).x > viewport.width - 50) {
     // The real board auto-scrolls while the pointer is in the outer fifth of
     // its scroll area, faster towards the edge. Hold the pointer just inside
     // that band so the board scrolls slowly enough to stop on the column even
     // when the machine is loaded.
-    const area = (await target.locator("xpath=..").boundingBox())!;
+    const area = await requireBoundingBox(target.locator("xpath=.."));
     await page.mouse.move(
       area.x + area.width * 0.8 + 8,
       start.y + start.height / 2,
       { steps: 12 },
     );
     await expect
-      .poll(async () => (await target.boundingBox())!.x, {
+      .poll(async () => (await requireBoundingBox(target)).x, {
         intervals: [16],
         timeout: 15_000,
       })
@@ -44,7 +46,7 @@ test("a pointer move to an empty Waiting column submits exactly one move", async
   });
 
   const target = page.getByRole("region", { name: "Waiting", exact: true });
-  const start = (await source.boundingBox())!;
+  const start = await requireBoundingBox(source);
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
   await page.mouse.down();
   await page.mouse.move(
@@ -52,10 +54,13 @@ test("a pointer move to an empty Waiting column submits exactly one move", async
     start.y + start.height / 2 + 12,
     { steps: 3 },
   );
-  const viewport = page.viewportSize()!;
+  const viewport = page.viewportSize();
+
+  assert.ok(viewport);
+
   await scrollTargetIntoViewWhileDragging(page, target, start, viewport);
 
-  const end = (await target.boundingBox())!;
+  const end = await requireBoundingBox(target);
 
   const dropX = Math.max(
     80,
@@ -94,11 +99,17 @@ test("keyboard sorting keeps order, the final index and focus", async ({
   ]);
   await expect
     .poll(() =>
-      page.locator('[data-drag-overlay="true"]').evaluate((element) =>
-        getComputedStyle(element.closest("[data-dnd-overlay]")!)
+      page.locator('[data-drag-overlay="true"]').evaluate((element) => {
+        const overlay = element.closest("[data-dnd-overlay]");
+
+        if (!overlay) {
+          throw new Error("Missing drag overlay");
+        }
+
+        return getComputedStyle(overlay)
           .transitionDuration.split(",")
-          .every((duration) => parseFloat(duration) <= 0.00001),
-      ),
+          .every((duration) => Number.parseFloat(duration) <= 0.00001);
+      }),
     )
     .toBe(true);
   await page.keyboard.press("Space");
@@ -472,8 +483,8 @@ test("touch dragging the grip sorts without handing the gesture to page scrollin
     exact: true,
   });
 
-  const start = (await handle.boundingBox())!;
-  const end = (await next.boundingBox())!;
+  const start = await requireBoundingBox(handle);
+  const end = await requireBoundingBox(next);
   const x = start.x + start.width / 2;
   const from = start.y + start.height / 2;
   const to = end.y + end.height / 2;
@@ -516,7 +527,7 @@ test("short grip movements and dropping outside the board submit no mutation", a
     exact: true,
   });
 
-  const start = (await handle.boundingBox())!;
+  const start = await requireBoundingBox(handle);
   const x = start.x + start.width / 2;
   const y = start.y + start.height / 2;
   await page.mouse.move(x, y);

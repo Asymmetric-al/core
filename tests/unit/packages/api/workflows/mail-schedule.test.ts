@@ -1,56 +1,114 @@
+import { SupabaseClient } from "@supabase/supabase-js";
+import { isDeepStrictEqual } from "node:util";
+import { getAdminClient } from "@asym/database/supabase/admin";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
+import { EMAIL_CONSENT_RULE_VERSION } from "../../../../../packages/api/src/email/consent";
+import { isString } from "../../../helpers/workflow-values";
+import { jsonObjectSchema } from "../../../../../packages/database/types/json";
+import type { JsonObject } from "@asym/database/types";
+import { z } from "zod";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it, vi } from "vitest";
-
-const adminClient = vi.hoisted(() => ({
-  rpc: vi.fn(async (fn: string) =>
-    fn === "mail_delivery_sweep"
-      ? { data: { expired: 0, rows: [] }, error: null }
-      : { data: null, error: { message: "unexpected" } },
-  ),
-  from: vi.fn(() => {
-    throw new Error("an empty sweep reads no table");
-  }),
-}));
-
-const admin = vi.hoisted(() => ({ client: null as unknown }));
-const sendEmailMock = vi.hoisted(() => vi.fn());
-
-vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
-  requireWorkflowAdminClient: (name: string) => {
-    expect(name).toBe("mail_schedule");
-
-    return admin.client ?? adminClient;
-  },
-}));
-
-vi.mock("@asym/database/supabase/admin", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  getAdminClient: () => ({ client: admin.client ?? adminClient, error: null }),
-  createAdminClient: () => admin.client ?? adminClient,
-}));
-
-vi.mock("@asym/email", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  sendEmail: sendEmailMock,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/email/crypto",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    decryptResendApiKey: () => "fixture-not-a-key",
-  }),
-);
-
+import { beforeEach, assert, describe, expect, it, vi } from "vitest";
 import { runMailPart } from "../../../../../packages/api/src/email/mail-part";
 import {
   mailSchedule,
   mailScheduleHandler,
 } from "../../../../../packages/api/src/workflows/functions/mail-schedule";
-
 import type { MailDependencies } from "../../../../../packages/api/src/email/gateway";
+
+import { encryptResendApiKey } from "../../../../../packages/api/src/email/crypto";
+
+vi.hoisted(() => vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "schedule-fixture"));
+
+const adminClient = {
+  rpc: vi.fn<(fn: string, args: JsonObject) => void>(),
+  from: vi.fn<(table: string) => void>(),
+};
+
+let active: Recording | undefined;
+
+const emailRequest = z.looseObject({
+  text: z.string(),
+  html: z.string(),
+  tags: z.array(z.looseObject({ name: z.string(), value: z.string() })),
+  attachments: z
+    .array(z.looseObject({ content: z.unknown(), content_type: z.string() }))
+    .optional(),
+});
+
+const delivered =
+  vi.fn<(key: string | null, message: z.infer<typeof emailRequest>) => void>();
+
+const provider = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+
+  const url = new URL(request.url);
+
+  if (url.origin === process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    if (
+      request.headers.get("authorization") !== "Bearer schedule-fixture" ||
+      request.headers.get("apikey") !== "schedule-fixture"
+    ) {
+      throw new Error("Expected workflow credentials");
+    }
+
+    if (active) {
+      return await active.respond(request, url);
+    }
+
+    if (
+      request.method === "POST" &&
+      url.pathname === "/rest/v1/rpc/mail_delivery_sweep"
+    ) {
+      adminClient.rpc(
+        "mail_delivery_sweep",
+        jsonObjectSchema.parse(await request.json()),
+      );
+
+      return Response.json({ expired: 0, rows: [] });
+    }
+
+    adminClient.from(url.pathname);
+    throw new Error("An empty sweep reads no table");
+  }
+
+  if (
+    request.method !== "POST" ||
+    request.url !== "https://api.resend.com/emails" ||
+    request.headers.get("authorization") !== "Bearer fixture-not-a-key"
+  ) {
+    throw new Error("Unexpected mail request");
+  }
+
+  if (delivered.mock.calls.length !== 0) {
+    throw new Error("Unexpected duplicate send");
+  }
+
+  const message = emailRequest.parse(await request.json());
+  delivered(request.headers.get("idempotency-key"), message);
+
+  return Response.json({ id: "msg_1" });
+});
+
+beforeEach(() => {
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", "offline-fixture-sealing-key");
+
+  vi.stubGlobal("fetch", provider);
+
+  return () => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+
+    for (const result of provider.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected mail request", { cause: result.value });
+      }
+    }
+  };
+});
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const GIFT = "22222222-2222-4222-8222-222222222222";
@@ -66,7 +124,18 @@ const WRONG_SOURCE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const KEY = `donation-receipt/${TENANT}/d/${GIFT}`;
 const WRITES = new Set(["insert", "update", "upsert", "delete"]);
 
-function sweepRow(overrides: Record<string, unknown>) {
+function sweepRow(overrides: {
+  submission_key?: string;
+  resend_of?: string;
+  status?: string;
+  requested_at?: string;
+  id?: string;
+  recipient_id?: string;
+  purpose?: string;
+  source_kind?: string;
+  staged_gift_id?: string | null;
+  recipient_kind?: string;
+}) {
   return {
     id: RECORD,
     tenant_id: TENANT,
@@ -84,12 +153,12 @@ function sweepRow(overrides: Record<string, unknown>) {
   };
 }
 
-function deps(): MailDependencies & { sendEmail: ReturnType<typeof vi.fn> } {
+function deps() {
   return {
-    sendEmail: vi.fn(),
+    sendEmail: vi.fn<MailDependencies["sendEmail"]>(),
     readSender: vi.fn(async () => null),
-    evaluateConsent: vi.fn(),
-  } as never;
+    evaluateConsent: vi.fn<MailDependencies["evaluateConsent"]>(),
+  } satisfies MailDependencies;
 }
 
 const FUND = "720b11ba-4287-cd78-10b8-4470f0de5ef4";
@@ -112,25 +181,28 @@ type FileCase =
   | "foreign key"
   | "missing delivery";
 
+type QueryCalls = [string, unknown[]][];
+
 function recordingClient(
-  rows: unknown[],
+  rows: ReturnType<typeof sweepRow>[],
   overrides: {
     file?: FileCase;
-    tables?: Record<string, unknown>;
-    answers?: Record<string, Record<string, unknown>>;
+    tables?: JsonObject;
+    answers?: Record<string, JsonObject | string>;
+    sender?: boolean;
   } = {},
 ) {
-  const rpcs: [string, Record<string, unknown>][] = [];
+  const rpcs: [string, JsonObject][] = [];
   const reads: { table: string; calls: [string, unknown[]][] }[] = [];
   const objectReads: [string, string, string][] = [];
 
-  const tableRows: Record<string, unknown> = {
+  const tableRows: JsonObject = {
     tenant_email_settings: {
       id: "settings",
       tenant_id: TENANT,
       is_connected: true,
       domain_authenticated: true,
-      resend_api_key_encrypted: "fixture-sealed",
+      resend_api_key_encrypted: encryptResendApiKey("fixture-not-a-key"),
       default_from_email: "receipts@example.test",
       default_from_name: "Receipts",
       reply_to_email: null,
@@ -209,112 +281,140 @@ function recordingClient(
     ...overrides.tables,
   };
 
-  const answers: Record<string, Record<string, unknown>> = {
-    mail_delivery_sweep: { expired: 1, rows },
-    mail_delivery_open_anchored: {
-      id: RECORD,
-      status: "pending",
-      created: false,
-      requested_at: "2026-12-03T10:00:00.000Z",
-    },
-    mail_delivery_claim_anchored: {
-      id: RECORD,
-      claimed: true,
-      status: "submitting",
-      submission_key: KEY,
-    },
-    mail_delivery_settle_anchored: {
-      id: RECORD,
-      status: "sent",
-      message_id: "msg_1",
-    },
-    ...overrides.answers,
-  };
+  if (overrides.sender === false) {
+    tableRows.tenant_email_settings = null;
+  }
 
-  return {
-    objectReads,
-    storage: {
-      from: (bucket: string) => ({
-        info: async (key: string) => {
-          objectReads.push(["info", bucket, key]);
-
-          return overrides.file === "missing"
-            ? { data: null, error: { statusCode: "404" } }
-            : {
-                data: {
-                  metadata: {
-                    receiptProjection: digest(
-                      JSON.stringify([[1, "Public name"]]),
-                    ),
-                  },
-                },
-                error: null,
-              };
-        },
-        download: async (key: string) => {
-          objectReads.push(["download", bucket, key]);
-
-          return { data: new Blob([PDF]), error: null };
-        },
-      }),
-    },
-    rpcs,
-    reads,
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
-      rpcs.push([fn, args]);
-
-      if (fn === "mail_suppression_key") {
-        return { data: String(args.raw).trim().toLowerCase(), error: null };
-      }
-
-      if (fn === "mail_read_tenant_sender") {
-        return { data: tableRows.tenant_email_settings ?? null, error: null };
-      }
-
-      if (fn === "record_mail_suppression_audit") {
-        return { data: "audit", error: null };
-      }
-
-      const data = answers[fn];
-
-      if (typeof data === "object" && data && "refusedWith" in data) {
-        return { data: null, error: data.refusedWith };
-      }
-
-      return data
-        ? { data, error: null }
-        : { data: null, error: { message: "unexpected" } };
+  const answers = new Map<string, JsonObject | string>(
+    Object.entries({
+      mail_delivery_sweep: { expired: 1, rows },
+      mail_delivery_open_anchored: {
+        id: RECORD,
+        status: "pending",
+        created: false,
+        requested_at: "2026-12-03T10:00:00.000Z",
+      },
+      mail_delivery_claim_anchored: {
+        id: RECORD,
+        claimed: true,
+        status: "submitting",
+        submission_key: KEY,
+      },
+      mail_delivery_settle_anchored: {
+        id: RECORD,
+        status: "sent",
+        message_id: "msg_1",
+      },
+      ...overrides.answers,
     }),
-    from: vi.fn((table: string) => {
-      const read = { table, calls: [] as [string, unknown[]][] };
-      reads.push(read);
-      const answer = { data: tableRows[table] ?? null, error: null };
+  );
 
-      const chain: object = new Proxy(
-        {},
-        {
-          get: (_target, name) => {
-            if (name === "then") {
-              return (resolve: (value: unknown) => void) => resolve(answer);
-            }
+  function rpc(fn: string, args: JsonObject) {
+    rpcs.push([fn, args]);
 
-            return (...args: unknown[]) => {
-              read.calls.push([String(name), args]);
+    if (fn === "mail_suppression_key") {
+      return {
+        data: z.string().parse(args.raw).trim().toLowerCase(),
+        error: null,
+      };
+    }
 
-              return name === "single" || name === "maybeSingle"
-                ? Promise.resolve(answer)
-                : chain;
-            };
-          },
+    if (fn === "mail_read_tenant_sender") {
+      return { data: tableRows.tenant_email_settings ?? null, error: null };
+    }
+
+    if (fn === "record_mail_suppression_audit") {
+      return { data: "audit", error: null };
+    }
+
+    const data = answers.get(fn);
+
+    if (data !== undefined && !isString(data) && "refusedWith" in data) {
+      return { data: null, error: data.refusedWith };
+    }
+
+    return data !== undefined && data !== ""
+      ? { data, error: null }
+      : { data: null, error: { message: "unexpected" } };
+  }
+
+  async function respond(request: Request, url: URL) {
+    if (url.pathname.startsWith("/rest/v1/rpc/") && request.method === "POST") {
+      const fn = url.pathname.slice("/rest/v1/rpc/".length);
+      const result = rpc(fn, jsonObjectSchema.parse(await request.json()));
+
+      return Response.json(result.error ?? result.data, {
+        status: result.error === null ? 200 : 400,
+      });
+    }
+
+    if (request.method !== "GET") {
+      throw new Error("Unexpected mail write");
+    }
+
+    if (url.pathname === `/storage/v1/object/info/gift-files/${FILE_KEY}`) {
+      objectReads.push(["info", "gift-files", FILE_KEY]);
+
+      if (overrides.file === "missing") {
+        return Response.json({ statusCode: "404" }, { status: 404 });
+      }
+
+      return Response.json({
+        metadata: {
+          receiptProjection: digest(JSON.stringify([[1, "Public name"]])),
         },
-      );
+      });
+    }
 
-      return chain;
-    }),
-  };
+    if (url.pathname === `/storage/v1/object/gift-files/${FILE_KEY}`) {
+      objectReads.push(["download", "gift-files", FILE_KEY]);
+
+      return new Response(PDF);
+    }
+
+    const table = url.pathname.slice("/rest/v1/".length);
+
+    if (
+      !url.pathname.startsWith("/rest/v1/") ||
+      !Object.hasOwn(tableRows, table)
+    ) {
+      throw new Error(`Unexpected schedule read ${url.pathname}`);
+    }
+
+    for (const [key, value] of url.searchParams) {
+      if (
+        !["select", "limit", "order"].includes(key) &&
+        !value.startsWith("eq.") &&
+        !value.startsWith("in.(")
+      ) {
+        throw new Error(`Unexpected mail predicate ${key}`);
+      }
+    }
+
+    const read = defined(reads.findLast((entry) => entry.table === table));
+    const data = tableRows[table] ?? null;
+
+    if (read.calls.some(([name]) => name === "maybeSingle")) {
+      return Response.json(data === null ? [] : [data]);
+    }
+
+    return Response.json(data);
+  }
+
+  return { rpcs, reads, objectReads, respond };
 }
 
-const unique = (values: unknown[]) => [...new Set(values)].sort();
+const unique = (values: unknown[]) =>
+  [...new Set(values)].sort((left, right) => {
+    const a = String(left);
+    const b = String(right);
+
+    if (a === b) {
+      return 0;
+    }
+
+    return a < b ? -1 : 1;
+  });
 
 const READ_TABLES = [
   "account_links",
@@ -338,13 +438,100 @@ const writesOf = (client: Recording) =>
       .map(([m, args]) => ({ table: read.table, method: m, row: args[0] })),
   );
 
-async function underAdmin(client: Recording) {
-  admin.client = client;
+async function underAdmin(client: Recording, dependencies?: MailDependencies) {
+  const sdk = defined(getAdminClient().client);
+  const from = sdk.from.bind(sdk);
+
+  const procedures = vi.spyOn(SupabaseClient.prototype, "rpc");
+
+  const observation = vi.spyOn(sdk, "from").mockImplementation((table) => {
+    const calls: QueryCalls = [];
+    const read = { table, calls, predicates: (): QueryCalls => [] };
+    const query = from(table);
+
+    const writes = {
+      insert: vi.spyOn(query, "insert"),
+      update: vi.spyOn(query, "update"),
+      upsert: vi.spyOn(query, "upsert"),
+      delete: vi.spyOn(query, "delete"),
+    };
+
+    client.reads.push({
+      table,
+      get calls() {
+        return [
+          ...read.calls,
+          ...read.predicates(),
+          ...Object.entries(writes).flatMap(([method, spy]) =>
+            spy.mock.calls.map((values): QueryCalls[number] => [
+              method,
+              values,
+            ]),
+          ),
+        ];
+      },
+    });
+
+    const select = query.select.bind(query);
+    vi.spyOn(query, "select").mockImplementation((...args) => {
+      calls.push(["select", args]);
+      const filters = select<string, unknown>(...args);
+
+      const observed = {
+        neq: vi.spyOn(filters, "neq"),
+        is: vi.spyOn(filters, "is"),
+        not: vi.spyOn(filters, "not"),
+        or: vi.spyOn(filters, "or"),
+        filter: vi.spyOn(filters, "filter"),
+        range: vi.spyOn(filters, "range"),
+        eq: vi.spyOn(filters, "eq"),
+        in: vi.spyOn(filters, "in"),
+        limit: vi.spyOn(filters, "limit"),
+        order: vi.spyOn(filters, "order"),
+        single: vi.spyOn(filters, "single"),
+        maybeSingle: vi.spyOn(filters, "maybeSingle"),
+      };
+
+      read.predicates = () =>
+        Object.entries(observed)
+          .flatMap(([method, spy]) =>
+            spy.mock.calls.map((values, index) => ({
+              method,
+              values,
+              order: defined(spy.mock.invocationCallOrder[index]),
+            })),
+          )
+          .sort((left, right) => left.order - right.order)
+          .map(({ method, values }): QueryCalls[number] => [method, values]);
+
+      return filters;
+    });
+
+    return query;
+  });
+
+  active = client;
 
   try {
-    return await mailScheduleHandler();
+    const result = dependencies
+      ? await runMailPart({ supabaseAdmin: sdk, deps: dependencies })
+      : await mailScheduleHandler();
+
+    if (
+      procedures.mock.contexts.some((context) => context !== sdk) ||
+      !isDeepStrictEqual(
+        procedures.mock.calls.map(([name]) => name),
+        client.rpcs.map(([name]) => name),
+      )
+    ) {
+      throw new Error("Unmatched SDK mail RPC");
+    }
+
+    return result;
   } finally {
-    admin.client = null;
+    active = undefined;
+    procedures.mockRestore();
+    observation.mockRestore();
   }
 }
 
@@ -371,13 +558,7 @@ async function allowedRun(file?: FileCase) {
     { file },
   );
 
-  sendEmailMock.mockReset();
-  sendEmailMock.mockResolvedValueOnce({
-    success: true,
-    messageId: "msg_1",
-    correlationId: "c",
-    recipientCount: 1,
-  });
+  delivered.mockClear();
 
   return { client, result: await underAdmin(client) };
 }
@@ -405,10 +586,148 @@ async function refusedRun() {
     },
   });
 
-  sendEmailMock.mockReset();
+  delivered.mockReset();
 
   return { client, result: await underAdmin(client) };
 }
+
+const FACTS = "f1000000-0000-4000-8000-000000000001";
+const TARGET_KEY = `receipt-reissue/${FACTS}`;
+const REPLACES = "This receipt replaces any earlier receipt for this gift.";
+const CLOCK = "2026-12-03T10:00:00.000Z";
+
+const PINS = {
+  receipt_target: FACTS,
+  receipt_facts_id: FACTS,
+  receipt_facts_version: "2",
+  receipt_file_id: FILE_ID,
+  receipt_template_version: "2",
+  receipt_sha256: digest(PDF),
+};
+
+function dueTarget(overrides: JsonObject = {}) {
+  return {
+    tenant_id: TENANT,
+    staged_gift_id: GIFT,
+    posted_gift_id: "posted",
+    donor_id: DONOR,
+    mail_reason: "money",
+    facts_id: FACTS,
+    facts_version: 2,
+    file_id: FILE_ID,
+    template_version: 2,
+    sha256: digest(PDF),
+    ...overrides,
+  };
+}
+
+function targetClient(
+  input: {
+    rows?: ReturnType<typeof sweepRow>[];
+    targets?: JsonObject[];
+    sender?: boolean;
+    prior?: boolean;
+    fileSha?: string;
+    log?: JsonObject | null;
+    answers?: Record<string, JsonObject>;
+  } = {},
+) {
+  return recordingClient(input.rows ?? [], {
+    file: "ready",
+    sender: input.sender,
+    tables: {
+      email_send_logs: input.log ?? null,
+      gift_receipt_facts: {
+        id: FACTS,
+        donor_id: DONOR,
+        receipt_number: 7,
+        facts_version: 2,
+        fact_reason: "refund",
+        donor_legal_name: "Giver",
+        currency: "usd",
+        gift_date: "2026-12-03",
+        total_amount_cents: 1500,
+        lines_snapshot: [{ line_number: 1, fund_id: FUND }],
+      },
+      gift_receipt_files: {
+        id: FILE_ID,
+        facts_id: FACTS,
+        template_version: 2,
+        status: "ready",
+        receipt_file_frozen_projection: null,
+        sha256: input.fileSha ?? digest(PDF),
+        byte_size: PDF.length,
+        storage_key: FILE_KEY,
+        prior_delivery_event_id: input.prior === false ? null : "evt-1",
+        prior_delivery_checked_at: "2026-12-03T09:00:00.000Z",
+      },
+    },
+    answers: {
+      mail_delivery_sweep: {
+        expired: 0,
+        rows: input.rows ?? [],
+        targets: input.targets ?? [dueTarget()],
+      },
+      mail_receipt_clock: CLOCK,
+      mail_delivery_open_anchored: {
+        id: RECORD,
+        status: "pending",
+        created: true,
+        requested_at: CLOCK,
+      },
+      mail_delivery_claim_anchored: {
+        id: RECORD,
+        claimed: true,
+        status: "submitting",
+        submission_key: TARGET_KEY,
+      },
+      mail_delivery_defer_target_anchored: { deferred: true },
+      ...input.answers,
+    },
+  });
+}
+
+async function targetRun(input: Parameters<typeof targetClient>[0] = {}) {
+  const client = targetClient(input);
+
+  delivered.mockClear();
+
+  return { client, result: await underAdmin(client) };
+}
+
+async function takeoverRun() {
+  return await targetRun({
+    rows: [sweepRow({ submission_key: TARGET_KEY })],
+    targets: [],
+    log: {
+      id: RECORD,
+      status: "pending",
+      idempotency_key: TARGET_KEY,
+      metadata: { ...PINS, receipt_attachment_version: 1 },
+    },
+    answers: {
+      mail_delivery_open_anchored: {
+        id: RECORD,
+        status: "pending",
+        created: false,
+        requested_at: CLOCK,
+      },
+    },
+  });
+}
+
+const callsOn = (client: Recording, table: string) =>
+  client.reads.filter((r) => r.table === table).flatMap((r) => r.calls);
+
+const deferArgs = (reason: string) => [
+  "mail_delivery_defer_target_anchored",
+  {
+    p_expected_tenant_id: TENANT,
+    p_source_id: GIFT,
+    p_facts_id: FACTS,
+    p_reason: reason,
+  },
+];
 
 describe("AL-2681 P3: the mail schedule takes up delivery records that ended part way", () => {
   it("runs every 30 minutes, once at a time, with no retries of its own", () => {
@@ -420,6 +739,9 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
 
   it("W8-R42: its registered handler takes no step", async () => {
     adminClient.rpc.mockClear();
+    const sdk = defined(getAdminClient().client);
+    const tables = vi.spyOn(sdk, "from");
+    const procedures = vi.spyOn(SupabaseClient.prototype, "rpc");
 
     const step = new Proxy(
       {},
@@ -430,11 +752,19 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       },
     );
 
-    const handler = Reflect.get(mailSchedule, "fn") as (context: {
-      step: unknown;
-    }) => Promise<unknown>;
+    const { fn: handler } = z
+      .object({
+        fn: z.function({
+          input: [z.object({ step: z.unknown() })],
+        }),
+      })
+      .parse(mailSchedule);
 
     await expect(handler({ step })).resolves.toMatchObject({ listed: 0 });
+    expect(tables).not.toHaveBeenCalled();
+    expect(procedures.mock.calls.map(([name]) => name)).toEqual([
+      "mail_delivery_sweep",
+    ]);
     expect(adminClient.rpc.mock.calls.map((call) => call[0])).toEqual([
       "mail_delivery_sweep",
     ]);
@@ -451,6 +781,9 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
 
   it("its default run asks the sweep for a bounded list with the workflow's admin client and calls nothing when the list is empty", async () => {
     adminClient.rpc.mockClear();
+    const sdk = defined(getAdminClient().client);
+    const tables = vi.spyOn(sdk, "from");
+    const procedures = vi.spyOn(SupabaseClient.prototype, "rpc");
     const result = await mailScheduleHandler();
     expect(adminClient.rpc.mock.calls).toEqual([
       [
@@ -459,7 +792,18 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       ],
     ]);
     expect(adminClient.from).not.toHaveBeenCalled();
+    expect(tables).not.toHaveBeenCalled();
+    expect(procedures.mock.calls).toEqual(adminClient.rpc.mock.calls);
     expect(result).toMatchObject({ expired: 0, listed: 0, failures: 0 });
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+    vi.resetModules();
+
+    const { mailScheduleHandler: unavailable } =
+      await import("../../../../../packages/api/src/workflows/functions/mail-schedule");
+
+    await expect(unavailable()).rejects.toThrow(
+      "mail_schedule_admin_client_unavailable: Admin endpoints are disabled because SUPABASE_SERVICE_ROLE_KEY is not configured.",
+    );
   });
 
   it("W8-R42a pin: with its default dependencies the run calls only the mail_delivery functions sweep, open, claim and settle, the sender reader public.mail_read_tenant_sender and the address key public.mail_suppression_key, writes nothing, and rebuilds an older attachment-free delivery under the swept record's organization; a notice, an updated receipt, a wrong purpose and a wrong source kind each reach nothing (D-18: AL-2677 WP4b Wave 3: the sender is read through the mail hub's service_role reader, not a tenant_email_settings select; D-18, AL-2678 WP5-Expand: the rebuild finds the donor's login through the account link on the donor's Party, never donors.profile_id, so it also reads account_links)", async () => {
@@ -571,9 +915,11 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       expect(reached).not.toContain(id);
     }
 
-    expect(sendEmailMock).toHaveBeenCalledOnce();
-    expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
-      idempotencyKey: KEY,
+    expect(delivered).toHaveBeenCalledOnce();
+    const firstCall = delivered.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toBe(KEY);
+    expect(firstCall[1]).toMatchObject({
       tags: [{ name: "asym_record", value: "1" }],
     });
     expect(result).toMatchObject({
@@ -590,7 +936,13 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
   it("uses the numeric value of the stored BIGINT byte length", async () => {
     const { result } = await allowedRun("bigint");
     expect(result).toMatchObject({ called: 1, sent: 1, failures: 0 });
-    expect(sendEmailMock.mock.calls[0]![1].attachments[0].content).toEqual(PDF);
+    const firstCall1 = delivered.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const attachments = firstCall1[1].attachments;
+    assert.isDefined(attachments);
+    const [attachment] = attachments;
+    assert.isDefined(attachment);
+    expect(attachment.content).toEqual(Buffer.from(PDF).toJSON());
   });
 
   it("returns a first claim to pending when its deferred PDF cannot be read before the provider call", async () => {
@@ -617,7 +969,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       },
     });
 
-    sendEmailMock.mockClear();
+    delivered.mockClear();
     await expect(underAdmin(client)).resolves.toMatchObject({
       called: 0,
       failures: 1,
@@ -630,7 +982,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         p_claimed_at: "2026-12-05T00:00:00Z",
       }),
     ]);
-    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(delivered).not.toHaveBeenCalled();
   });
 
   it("lets the anchored claim end a superseded active PDF before any provider call", async () => {
@@ -657,7 +1009,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       },
     });
 
-    sendEmailMock.mockClear();
+    delivered.mockClear();
     await expect(underAdmin(client)).resolves.toMatchObject({
       called: 0,
       withheld: 1,
@@ -667,18 +1019,22 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       client.rpcs.filter(([n]) => n === "mail_delivery_claim_anchored"),
     ).toHaveLength(1);
     expect(client.objectReads).toEqual([]);
-    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(delivered).not.toHaveBeenCalled();
   });
 
   it("W8-R42a: PDF recovery follows the stored gift, file and publication references inside the swept organization (D-18, AL-2678 WP5-Expand: and the account link on the donor's Party; D-18, AL-2681 RC1-9: the file read also takes the file's facts, template and frozen proof of an earlier delivery, which decides the replacement sentence)", async () => {
     const { client, result } = await allowedRun("ready");
     expect(result).toMatchObject({ sent: 1, failures: 0 });
-    expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
-      idempotencyKey: KEY,
-      attachments: [{ content: PDF, contentType: "application/pdf" }],
+    const firstCall2 = delivered.mock.calls[0];
+    assert.isDefined(firstCall2);
+    expect(firstCall2[0]).toBe(KEY);
+    expect(firstCall2[1]).toMatchObject({
+      attachments: [
+        { content: Buffer.from(PDF).toJSON(), content_type: "application/pdf" },
+      ],
     });
 
-    const projected: Record<string, [string, unknown[]][]> = {
+    const projected = {
       email_send_logs: [
         ["select", ["id,status,idempotency_key,resend_of,metadata"]],
         ["eq", ["purpose", "receipt"]],
@@ -733,7 +1089,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         ["select", ["id, do_not_publish"]],
         ["in", ["id", [PARTY]]],
       ],
-    };
+    } satisfies Record<string, [string, unknown[]][]>;
 
     expect(unique(client.reads.map((r) => r.table))).toEqual(
       unique([...READ_TABLES, ...Object.keys(projected)]),
@@ -743,7 +1099,9 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       const reads = client.reads.filter((r) => r.table === table);
       expect(reads).toHaveLength(1);
       const [select, ...filters] = predicates;
-      expect(reads[0]!.calls).toEqual([
+      const read1 = reads[0];
+      assert.isDefined(read1);
+      expect(read1.calls).toEqual([
         select,
         ["eq", ["tenant_id", TENANT]],
         ...filters,
@@ -787,13 +1145,13 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       const { client, result } = await allowedRun(problem);
 
       if (problem === "private") {
-        expect(client.reads.flatMap((read) => read.calls)).not.toContainEqual([
-          "select",
-          ["receipt_file_frozen_projection"],
-        ]);
+        assert.notDeepInclude(
+          client.reads.flatMap((read) => read.calls),
+          ["select", ["receipt_file_frozen_projection"]],
+        );
       }
 
-      expect(sendEmailMock).not.toHaveBeenCalled();
+      expect(delivered).not.toHaveBeenCalled();
       expect(result).toMatchObject({ called: 0, sent: 0 });
       expect(client.objectReads).toEqual(
         problem === "missing" || problem === "private"
@@ -815,28 +1173,32 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       "mail_delivery_claim_anchored",
       "record_mail_suppression_audit",
     ]);
-    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(delivered).not.toHaveBeenCalled();
     expect(writesOf(client)).toEqual([]);
 
     const audit = client.rpcs.find(
       ([fn]) => fn === "record_mail_suppression_audit",
     );
 
-    expect(audit?.[1]).toEqual({
+    assert.isDefined(audit);
+    const [, auditArgs] = audit;
+
+    expect(auditArgs).toMatchObject({
       p_email_send_log_id: RECORD,
-      p_details: expect.objectContaining({
+      p_details: {
         source: "receipt",
         channel: "email",
         reason: "do_not_contact",
-      }),
+      },
     });
+    assert.hasAllKeys(auditArgs, ["p_email_send_log_id", "p_details"]);
     expect(JSON.stringify(audit)).not.toMatch(/@/);
     const read = client.reads;
     expect(read.every((r) => READ_TABLES.includes(r.table))).toBe(true);
     expect(read.every((r) => r.calls[0]?.[0] === "select")).toBe(true);
 
-    for (const r of read.filter((r) => r.table !== "profiles")) {
-      expect(r.calls).toContainEqual(["eq", ["tenant_id", TENANT]]);
+    for (const entry of read.filter((r) => r.table !== "profiles")) {
+      expect(entry.calls).toContainEqual(["eq", ["tenant_id", TENANT]]);
     }
 
     expect(
@@ -870,15 +1232,21 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       ...runs.flatMap((c) => c.reads.map((read) => read.table)),
     ]);
 
-    const { entries } = JSON.parse(
-      readFileSync(
-        new URL(
-          "../../../../../docs/security/service-role-client-allowlist.json",
-          import.meta.url,
+    const { entries } = z
+      .object({
+        entries: z.array(z.object({ file: z.string(), reason: z.string() })),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            new URL(
+              "../../../../../docs/security/service-role-client-allowlist.json",
+              import.meta.url,
+            ),
+            "utf-8",
+          ),
         ),
-        "utf-8",
-      ),
-    ) as { entries: { file: string; reason: string }[] };
+      );
 
     const reason = entries.find(
       (entry) =>
@@ -941,7 +1309,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     const d = deps();
 
     const result = await runMailPart({
-      supabaseAdmin: client as never,
+      supabaseAdmin: client,
       deps: d,
       limit: 10,
     });
@@ -996,9 +1364,9 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         },
       });
 
-      sendEmailMock.mockReset();
+      delivered.mockReset();
       const result = await underAdmin(client);
-      expect(sendEmailMock).not.toHaveBeenCalled();
+      expect(delivered).not.toHaveBeenCalled();
       expect(client.rpcs.slice(1)).toEqual([
         [
           "mail_delivery_claim_anchored",
@@ -1041,7 +1409,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     const d = deps();
 
     const result = await runMailPart({
-      supabaseAdmin: client as never,
+      supabaseAdmin: client,
       deps: d,
     });
 
@@ -1070,24 +1438,27 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
             { tenant_id: TENANT, staged_gift_id: GIFT, facts_id: factsId },
           ],
         },
-        mail_receipt_clock: "2026-12-03T10:00:00.000Z" as never,
+        mail_receipt_clock: "2026-12-03T10:00:00.000Z",
       },
     });
 
-    const allowedResult = await runMailPart({
-      supabaseAdmin: allowedClient,
-      deps: {
-        sendEmail: vi.fn(),
-        readSender: vi.fn(async () => null),
-        evaluateConsent: vi.fn(async () => ({
-          allowed: true,
-          reason: "transactional_allowed",
-          ruleVersion: 1,
-          checkedAt: "2026-12-03T10:00:00.000Z",
-          messageType: "transactional",
-          suppressions: [],
-        })),
-      } as never,
+    const allowedResult = await underAdmin(allowedClient, {
+      sendEmail: vi.fn<MailDependencies["sendEmail"]>(),
+      readSender: vi.fn(async () => null),
+      evaluateConsent: async () => ({
+        allowed: true,
+        reason: null,
+        flags: {
+          donor_found: true,
+          do_not_contact: false,
+          do_not_email: false,
+        },
+        suppression_type: null,
+        rule_version: EMAIL_CONSENT_RULE_VERSION,
+        message_type: "transactional",
+        suppressions: [],
+      }),
+      audit: vi.fn(async () => {}),
     });
 
     expect(allowedResult).toMatchObject({
@@ -1115,7 +1486,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
             { tenant_id: TENANT, staged_gift_id: GIFT, facts_id: factsId },
           ],
         },
-        mail_receipt_clock: "2026-12-03T10:00:00.000Z" as never,
+        mail_receipt_clock: "2026-12-03T10:00:00.000Z",
         mail_delivery_open_anchored: {
           id: RECORD,
           status: "suppressed",
@@ -1125,21 +1496,19 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       },
     });
 
-    const deniedResult = await runMailPart({
-      supabaseAdmin: deniedClient,
-      deps: {
-        sendEmail: vi.fn(),
-        readSender: vi.fn(async () => null),
-        evaluateConsent: vi.fn(async () => ({
-          allowed: false,
-          reason: "do_not_contact",
-          ruleVersion: 1,
-          checkedAt: "2026-12-03T10:00:00.000Z",
-          messageType: "transactional",
-          suppressions: [],
-        })),
-        writeAudit: vi.fn(async () => undefined),
-      } as never,
+    const deniedResult = await underAdmin(deniedClient, {
+      sendEmail: vi.fn<MailDependencies["sendEmail"]>(),
+      readSender: vi.fn(async () => null),
+      evaluateConsent: async () => ({
+        allowed: false,
+        reason: "do_not_contact",
+        flags: { donor_found: true, do_not_contact: true, do_not_email: false },
+        suppression_type: null,
+        rule_version: EMAIL_CONSENT_RULE_VERSION,
+        message_type: "transactional",
+        suppressions: [],
+      }),
+      audit: vi.fn(async () => {}),
     });
 
     expect(deniedResult).toMatchObject({
@@ -1156,150 +1525,6 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
   });
 });
 
-const FACTS = "f1000000-0000-4000-8000-000000000001";
-const TARGET_KEY = `receipt-reissue/${FACTS}`;
-const REPLACES = "This receipt replaces any earlier receipt for this gift.";
-const CLOCK = "2026-12-03T10:00:00.000Z";
-
-const PINS = {
-  receipt_target: FACTS,
-  receipt_facts_id: FACTS,
-  receipt_facts_version: "2",
-  receipt_file_id: FILE_ID,
-  receipt_template_version: "2",
-  receipt_sha256: digest(PDF),
-};
-
-function dueTarget(overrides: Record<string, unknown> = {}) {
-  return {
-    tenant_id: TENANT,
-    staged_gift_id: GIFT,
-    posted_gift_id: "posted",
-    donor_id: DONOR,
-    mail_reason: "money",
-    facts_id: FACTS,
-    facts_version: 2,
-    file_id: FILE_ID,
-    template_version: 2,
-    sha256: digest(PDF),
-    ...overrides,
-  };
-}
-
-function targetClient(
-  input: {
-    rows?: unknown[];
-    targets?: unknown[];
-    sender?: boolean;
-    prior?: boolean;
-    fileSha?: string;
-    log?: Record<string, unknown> | null;
-    answers?: Record<string, Record<string, unknown>>;
-  } = {},
-) {
-  return recordingClient(input.rows ?? [], {
-    file: "ready",
-    tables: {
-      ...(input.sender === false ? { tenant_email_settings: null } : {}),
-      email_send_logs: input.log ?? null,
-      gift_receipt_facts: {
-        id: FACTS,
-        donor_id: DONOR,
-        receipt_number: 7,
-        facts_version: 2,
-        fact_reason: "refund",
-        donor_legal_name: "Giver",
-        currency: "usd",
-        gift_date: "2026-12-03",
-        total_amount_cents: 1500,
-        lines_snapshot: [{ line_number: 1, fund_id: FUND }],
-      },
-      gift_receipt_files: {
-        id: FILE_ID,
-        facts_id: FACTS,
-        template_version: 2,
-        status: "ready",
-        receipt_file_frozen_projection: null,
-        sha256: input.fileSha ?? digest(PDF),
-        byte_size: PDF.length,
-        storage_key: FILE_KEY,
-        prior_delivery_event_id: input.prior === false ? null : "evt-1",
-        prior_delivery_checked_at: "2026-12-03T09:00:00.000Z",
-      },
-    },
-    answers: {
-      mail_delivery_sweep: {
-        expired: 0,
-        rows: input.rows ?? [],
-        targets: input.targets ?? [dueTarget()],
-      },
-      mail_receipt_clock: CLOCK as never,
-      mail_delivery_open_anchored: {
-        id: RECORD,
-        status: "pending",
-        created: true,
-        requested_at: CLOCK,
-      },
-      mail_delivery_claim_anchored: {
-        id: RECORD,
-        claimed: true,
-        status: "submitting",
-        submission_key: TARGET_KEY,
-      },
-      mail_delivery_defer_target_anchored: { deferred: true },
-      ...input.answers,
-    },
-  });
-}
-
-async function targetRun(input: Parameters<typeof targetClient>[0] = {}) {
-  const client = targetClient(input);
-
-  sendEmailMock.mockReset();
-  sendEmailMock.mockResolvedValueOnce({
-    success: true,
-    messageId: "msg_1",
-    correlationId: "c",
-    recipientCount: 1,
-  });
-
-  return { client, result: await underAdmin(client) };
-}
-
-async function takeoverRun() {
-  return await targetRun({
-    rows: [sweepRow({ submission_key: TARGET_KEY })],
-    targets: [],
-    log: {
-      id: RECORD,
-      status: "pending",
-      idempotency_key: TARGET_KEY,
-      metadata: { ...PINS, receipt_attachment_version: 1 },
-    },
-    answers: {
-      mail_delivery_open_anchored: {
-        id: RECORD,
-        status: "pending",
-        created: false,
-        requested_at: CLOCK,
-      },
-    },
-  });
-}
-
-const callsOn = (client: Recording, table: string) =>
-  client.reads.filter((r) => r.table === table).flatMap((r) => r.calls);
-
-const deferArgs = (reason: string) => [
-  "mail_delivery_defer_target_anchored",
-  {
-    p_expected_tenant_id: TENANT,
-    p_source_id: GIFT,
-    p_facts_id: FACTS,
-    p_reason: reason,
-  },
-];
-
 describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under its own key and exact pins", () => {
   it("W8-R42a pin: mails a released target under receipt-reissue/<facts> with every pin and the pinned file read by id, adds the replacement sentence only with frozen proof of an earlier delivery, and calls only the sweep, clock, sender, address key, open, claim and settle", async () => {
     const { client, result } = await targetRun();
@@ -1315,9 +1540,11 @@ describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under
       "mail_delivery_settle_anchored",
     ]);
 
-    const request = client.rpcs[4]![1].p_request as Record<string, unknown>;
+    const request = jsonObjectSchema.parse(
+      defined(client.rpcs[4])[1].p_request,
+    );
 
-    expect(client.rpcs[4]![1]).toMatchObject({
+    expect(defined(client.rpcs[4])[1]).toMatchObject({
       p_expected_tenant_id: TENANT,
       p_source_id: GIFT,
     });
@@ -1356,10 +1583,12 @@ describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under
       ["download", "gift-files", FILE_KEY],
     ]);
 
-    const sent = sendEmailMock.mock.calls[0]![1];
+    const [sentKey, sent] = defined(delivered.mock.calls[0]);
 
-    expect(sent).toMatchObject({ idempotencyKey: TARGET_KEY });
-    expect(sent.attachments[0].content).toEqual(PDF);
+    expect(sentKey).toBe(TARGET_KEY);
+    expect(defined(sent.attachments?.[0]).content).toEqual(
+      Buffer.from(PDF).toJSON(),
+    );
     expect(sent.text).toContain(REPLACES);
     expect(sent.html).toContain(REPLACES);
     expect(result).toMatchObject({
@@ -1373,8 +1602,8 @@ describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under
     const plain = await targetRun({ prior: false });
 
     expect(plain.result).toMatchObject({ called: 1, sent: 1 });
-    expect(sendEmailMock.mock.calls[0]![1].text).not.toContain(REPLACES);
-    expect(sendEmailMock.mock.calls[0]![1].html).not.toContain(REPLACES);
+    expect(defined(delivered.mock.calls[0])[1].text).not.toContain(REPLACES);
+    expect(defined(delivered.mock.calls[0])[1].html).not.toContain(REPLACES);
   });
 
   it("records a target with no connected sender through the anchored defer command and opens nothing", async () => {
@@ -1388,7 +1617,7 @@ describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under
       "mail_delivery_defer_target_anchored",
     ]);
     expect(client.rpcs[4]).toEqual(deferArgs("sender_missing"));
-    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(delivered).not.toHaveBeenCalled();
     expect(result).toMatchObject({
       listed: 1,
       called: 0,
@@ -1405,7 +1634,7 @@ describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under
     );
     expect(client.rpcs.at(-1)).toEqual(deferArgs("receipt_file_not_ready"));
     expect(client.objectReads).toEqual([]);
-    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(delivered).not.toHaveBeenCalled();
     expect(result).toMatchObject({ called: 0, deferred: 1, failures: 0 });
   });
 
@@ -1438,7 +1667,7 @@ describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under
     expect(client.rpcs.map(([fn]) => fn)).not.toContain(
       "mail_delivery_defer_target_anchored",
     );
-    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(delivered).not.toHaveBeenCalled();
     expect(result).toMatchObject({
       listed: 1,
       called: 0,
@@ -1448,69 +1677,73 @@ describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under
     });
   });
 
-  it.each([
-    ["within the window", "2026-12-03T09:49:00.000Z", 1],
-    ["past 23 hours", "2026-12-02T11:00:00.000Z", 0],
-  ] as const)(
-    "takes up the exact child key %s",
-    async (_, requestedAt, calls) => {
-      const key = `${TARGET_KEY}/resend/${MOVED}`;
+  async function childDelivery(requestedAt: string) {
+    const key = `${TARGET_KEY}/resend/${MOVED}`;
 
-      const { client, result } = await targetRun({
-        rows: [
-          sweepRow({
-            submission_key: key,
-            resend_of: MOVED,
-            status: "submitting",
-            requested_at: requestedAt,
-          }),
-        ],
-        targets: [],
-        log: {
+    const { client, result } = await targetRun({
+      rows: [
+        sweepRow({
+          submission_key: key,
+          resend_of: MOVED,
+          status: "submitting",
+          requested_at: requestedAt,
+        }),
+      ],
+      targets: [],
+      log: {
+        id: RECORD,
+        status: "submitting",
+        resend_of: MOVED,
+        idempotency_key: key,
+        metadata: { ...PINS, receipt_attachment_version: 1 },
+      },
+      answers: {
+        mail_delivery_open_anchored: {
           id: RECORD,
           status: "submitting",
-          resend_of: MOVED,
-          idempotency_key: key,
-          metadata: { ...PINS, receipt_attachment_version: 1 },
+          created: false,
+          requested_at: requestedAt,
         },
-        answers: {
-          mail_delivery_open_anchored: {
-            id: RECORD,
-            status: "submitting",
-            created: false,
-            requested_at: requestedAt,
-          },
-          mail_delivery_claim_anchored: {
-            id: RECORD,
-            claimed: true,
-            repeat: true,
-            status: "submitting",
-            submission_key: key,
-            address_format: 2,
-          },
-        },
-      });
-
-      expect(result).toMatchObject({ failures: 0, called: calls });
-      expect(sendEmailMock).toHaveBeenCalledTimes(calls);
-
-      if (calls) {
-        expect(
-          client.rpcs.find(
-            ([name]) => name === "mail_delivery_open_anchored",
-          )?.[1].p_request,
-        ).toMatchObject({
+        mail_delivery_claim_anchored: {
+          id: RECORD,
+          claimed: true,
+          repeat: true,
+          status: "submitting",
           submission_key: key,
-          resend_of: null,
-          follow_up: false,
-        });
-        expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
-          idempotencyKey: key,
-          attachments: [{ content: PDF }],
-        });
-      }
-    },
-  );
+          address_format: 2,
+        },
+      },
+    });
+
+    return { client, result, key };
+  }
+
+  it("takes up the exact child key past 23 hours", async () => {
+    const { result } = await childDelivery("2026-12-02T11:00:00.000Z");
+    expect(result).toMatchObject({ failures: 0, called: 0 });
+    expect(delivered).not.toHaveBeenCalled();
+  });
+
+  it("takes up the exact child key within the window", async () => {
+    const { client, result, key } = await childDelivery(
+      "2026-12-03T09:49:00.000Z",
+    );
+
+    expect(result).toMatchObject({ failures: 0, called: 1 });
+    expect(delivered).toHaveBeenCalledOnce();
+    expect(
+      client.rpcs.find(([name]) => name === "mail_delivery_open_anchored")?.[1]
+        .p_request,
+    ).toMatchObject({
+      submission_key: key,
+      resend_of: null,
+      follow_up: false,
+    });
+    expect(defined(delivered.mock.calls[0])[0]).toBe(key);
+    expect(defined(delivered.mock.calls[0])[1]).toMatchObject({
+      attachments: [{ content: Buffer.from(PDF).toJSON() }],
+    });
+  });
 
   it("takes over a stalled target delivery from its stored key and pins, never from the gift's latest version", async () => {
     const { client, result } = await takeoverRun();
@@ -1525,12 +1758,12 @@ describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under
       "mail_receipt_clock",
       "mail_delivery_settle_anchored",
     ]);
-    expect(client.rpcs[4]![1].p_request).toMatchObject({
+    expect(defined(client.rpcs[4])[1].p_request).toMatchObject({
       submission_key: TARGET_KEY,
       follow_up: false,
       metadata: { ...PINS, receipt_facts_version: 2 },
     });
-    expect(client.rpcs[5]![1]).toMatchObject({ p_take_up: true });
+    expect(defined(client.rpcs[5])[1]).toMatchObject({ p_take_up: true });
     expect(callsOn(client, "email_send_logs")).toEqual(
       expect.arrayContaining([["eq", ["idempotency_key", TARGET_KEY]]]),
     );
@@ -1540,9 +1773,7 @@ describe("AL-2681 RC1-9: the mail schedule mails a released receipt target under
     expect(callsOn(client, "gift_receipt_facts").map(([m]) => m)).not.toContain(
       "order",
     );
-    expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
-      idempotencyKey: TARGET_KEY,
-    });
+    expect(defined(delivered.mock.calls[0])[0]).toBe(TARGET_KEY);
     expect(result).toMatchObject({
       listed: 1,
       called: 1,

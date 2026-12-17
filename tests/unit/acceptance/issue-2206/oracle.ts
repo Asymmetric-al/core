@@ -20,6 +20,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { z } from "zod";
 
 export const REPO_ROOT = path.resolve(
   import.meta.dirname,
@@ -128,6 +129,12 @@ export interface LocaleProbeReport {
   admissionDigest: string | null;
 }
 
+const reportValue = z.json();
+
+export type ObservedLocaleReport = Partial<
+  Record<keyof LocaleProbeReport, z.infer<typeof reportValue>>
+>;
+
 export interface ChildRun {
   status: number | null;
   output: string;
@@ -183,8 +190,12 @@ function runVitest(args: string[], env: NodeJS.ProcessEnv): Promise<ChildRun> {
     );
 
     let output = "";
-    child.stdout.on("data", (chunk) => (output += chunk));
-    child.stderr.on("data", (chunk) => (output += chunk));
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      output += chunk;
+    });
     child.on("error", reject);
     child.on("close", (status) => resolve({ status, output }));
   });
@@ -193,7 +204,7 @@ function runVitest(args: string[], env: NodeJS.ProcessEnv): Promise<ChildRun> {
 /** Runs the probe in a fresh Vitest process started under `lang`. */
 export async function probeLocale(
   lang: string,
-): Promise<{ run: ChildRun; report: LocaleProbeReport | null }> {
+): Promise<{ run: ChildRun; report: ObservedLocaleReport | null }> {
   const scratch = mkdtempSync(path.join(tmpdir(), "acc-2206-"));
   const outFile = path.join(scratch, "report.json");
 
@@ -203,10 +214,12 @@ export async function probeLocale(
       localeEnv(lang, { ACC_2206_PROBE_OUT: outFile }),
     );
 
-    let report: LocaleProbeReport | null = null;
+    let report: ObservedLocaleReport | null = null;
 
     try {
-      report = JSON.parse(readFileSync(outFile, "utf-8")) as LocaleProbeReport;
+      report = z
+        .record(z.string(), reportValue)
+        .parse(JSON.parse(readFileSync(outFile, "utf-8")));
     } catch {
       report = null;
     }

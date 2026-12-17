@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 
 import {
   loadCrmMemberLabels,
@@ -7,16 +8,15 @@ import {
 
 describe("admin/crm/member-labels", () => {
   it("maps valid tenant_member_directory rows and falls back to Former member for missing ids", async () => {
-    const rpc = vi.fn().mockResolvedValue({
-      data: [
+    const client = createFakeSupabaseClient(async () =>
+      Response.json([
         { profile_id: "p-1", display_name: "Ada", email: "ada@example.test" },
         { profile_id: "p-2", display_name: null, email: "bob@example.test" },
         { profile_id: "p-3", display_name: null, email: null },
-      ],
-      error: null,
-    });
+      ]),
+    );
 
-    const labels = await loadCrmMemberLabels({ rpc } as never, "tenant-1", [
+    const labels = await loadCrmMemberLabels(client, "tenant-1", [
       "p-1",
       "p-2",
       "p-3",
@@ -38,19 +38,20 @@ describe("admin/crm/member-labels", () => {
     ]) {
       await expect(
         loadCrmMemberLabels(
-          {
-            rpc: vi.fn().mockResolvedValue({ data: badData, error: null }),
-          } as never,
+          createFakeSupabaseClient(async () => Response.json(badData)),
           "tenant-1",
           ["p-1"],
         ),
-      ).rejects.toMatchObject({ status: 500 });
+      ).rejects.toMatchObject({
+        status: 500,
+        message: "Invalid tenant member directory row.",
+      });
     }
   });
 
   it("maps valid crm_missionary_labels rows and throws 500 on malformed rows", async () => {
-    const okRpc = vi.fn().mockResolvedValue({
-      data: [
+    const client = createFakeSupabaseClient(async () =>
+      Response.json([
         {
           id: "a-1",
           profile_id: "p-1",
@@ -72,15 +73,14 @@ describe("admin/crm/member-labels", () => {
           display_name: null,
           email: null,
         },
-      ],
-      error: null,
-    });
-
-    const labels = await loadCrmMissionaryLabels(
-      { rpc: okRpc } as never,
-      "tenant-1",
-      ["a-1", "a-2", "a-3"],
+      ]),
     );
+
+    const labels = await loadCrmMissionaryLabels(client, "tenant-1", [
+      "a-1",
+      "a-2",
+      "a-3",
+    ]);
 
     expect(labels.get("a-1")).toBe("Pat Worker");
     expect(labels.get("a-2")).toBe("Former member");
@@ -109,13 +109,14 @@ describe("admin/crm/member-labels", () => {
     ]) {
       await expect(
         loadCrmMissionaryLabels(
-          {
-            rpc: vi.fn().mockResolvedValue({ data: badData, error: null }),
-          } as never,
+          createFakeSupabaseClient(async () => Response.json(badData)),
           "tenant-1",
           ["a-1"],
         ),
-      ).rejects.toMatchObject({ status: 500 });
+      ).rejects.toMatchObject({
+        status: 500,
+        message: "Invalid CRM missionary label row.",
+      });
     }
   });
 });

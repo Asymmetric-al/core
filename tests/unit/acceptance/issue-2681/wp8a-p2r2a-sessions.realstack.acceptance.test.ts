@@ -1,5 +1,7 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { readOptionalColumn } from "../../../fixtures/pg-results";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -20,8 +22,14 @@ import {
   syncLease,
 } from "./wp8a-p2r2a-harness";
 import type { Fixture, Outcome } from "./wp8a-p2r2a-harness";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -29,8 +37,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: two applies on one payment (index 4.1, 4.8; real stack; C7 (b), the two C14 races and B2 commit and remove their own tenants)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sessions: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sessions: Client[] = [];
     beforeAll(() => db.connect());
 
     afterAll(async () => {
@@ -42,7 +50,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function openSession() {
-      const s = new pg.Client({ connectionString: ADMIN_URL });
+      const s = new Client({ connectionString: ADMIN_URL });
       s.on("error", () => {});
       await s.connect();
       sessions.push(s);
@@ -52,8 +60,31 @@ describe.skipIf(!ADMIN_URL)(
 
     type Settled = { value: Outcome } | { error: unknown };
 
+    function observe(work: Promise<Outcome>) {
+      let settled: Settled | undefined;
+
+      async function capture(): Promise<Settled> {
+        try {
+          settled = { value: await work };
+        } catch (error) {
+          settled = { error };
+        }
+
+        return settled;
+      }
+
+      return {
+        early: {
+          get settled() {
+            return settled;
+          },
+        },
+        pending: capture(),
+      };
+    }
+
     async function heldOnLock(
-      watcher: pg.Client,
+      watcher: Client,
       pid: number,
       early: { settled?: Settled },
       blocker: number,
@@ -69,40 +100,35 @@ describe.skipIf(!ADMIN_URL)(
           [pid, blocker],
         );
 
-        if (r.rows[0]?.held === true) {
+        if (readOptionalColumn(r.rows[0], "held") === true) {
           return true;
         }
 
-        await new Promise((done) => setTimeout(done, 25));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
       }
 
       return false;
     }
 
-    function directCore(s: pg.Client, tenant: string, eventId: string) {
-      const early: { settled?: Settled } = {};
+    function directCore(s: Client, tenant: string, eventId: string) {
+      return observe(
+        (async () => {
+          await s.query("BEGIN");
+          await s.query("SET LOCAL ROLE tenant_guard");
+          await s.query("SELECT tenant_guard.enter($1)", [tenant]);
 
-      const pending: Promise<Settled> = (async () => {
-        await s.query("BEGIN");
-        await s.query("SET LOCAL ROLE tenant_guard");
-        await s.query("SELECT tenant_guard.enter($1)", [tenant]);
-
-        return (
-          await s.query(
-            "SELECT tenant_guard.money_apply_payment_event($1) AS r",
-            [eventId],
-          )
-        ).rows[0].r as Outcome;
-      })().then(
-        (value) => ({ value }),
-        (error: unknown) => ({ error }),
+          return readCommand(
+            (
+              await s.query(
+                "SELECT tenant_guard.money_apply_payment_event($1) AS r",
+                [eventId],
+              )
+            ).rows[0],
+          );
+        })(),
       );
-
-      void pending.then((settled) => {
-        early.settled = settled;
-      });
-
-      return { early, pending };
     }
 
     async function nothingApplied(
@@ -112,18 +138,20 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT (SELECT count(*) FROM public.payment_observations WHERE event_id = $3)::int AS observations,
+      return readRow(
+        (
+          await db.query(
+            `SELECT (SELECT count(*) FROM public.payment_observations WHERE event_id = $3)::int AS observations,
                   (SELECT count(*) FROM public.staged_gifts WHERE donation_id = $2)::int AS gifts,
                   (SELECT count(*) FROM public.staged_gift_allocations WHERE tenant_id = $1)::int AS allocations,
                   (SELECT status FROM public.donations WHERE id = $2) AS status,
                   (SELECT count(*) FROM public.audit_logs WHERE tenant_id = $1 AND action = 'payment_applied')::int AS audit,
                   (SELECT count(*) FROM public.mission_control_task_links
                     WHERE record_id = $3::text AND relationship = 'payment_contradiction')::int AS links`,
-          [tenant, donationId, eventId],
-        )
-      ).rows[0] as Record<string, unknown>;
+            [tenant, donationId, eventId],
+          )
+        ).rows[0],
+      );
     }
 
     it("C7 (a): while event 1 holds the account's sync lease, event 2's claim answers account_busy; after event 1 completes, event 2 claims and applies as no_change", () =>
@@ -191,13 +219,17 @@ describe.skipIf(!ADMIN_URL)(
           await openSession(),
         ];
 
-        const pid1 = (await s1.query("SELECT pg_backend_pid() AS pid")).rows[0]
-          .pid as number;
+        const pid1 = readInteger(
+          readRow((await s1.query("SELECT pg_backend_pid() AS pid")).rows[0])
+            .pid,
+        );
 
-        const pid2 = (await s2.query("SELECT pg_backend_pid() AS pid")).rows[0]
-          .pid as number;
+        const pid2 = readInteger(
+          readRow((await s2.query("SELECT pg_backend_pid() AS pid")).rows[0])
+            .pid,
+        );
 
-        const coreIn = async (s: pg.Client, eventId: string) => {
+        const coreIn = async (s: Client, eventId: string) => {
           await s.query("BEGIN");
           await s.query("SET LOCAL ROLE tenant_guard");
           await s.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
@@ -208,17 +240,12 @@ describe.skipIf(!ADMIN_URL)(
           );
         };
 
-        const first = (await coreIn(s1, e1.id)).rows[0].r as Outcome;
-        const early: { settled?: { value: Outcome } | { error: unknown } } = {};
+        const first = readCommand((await coreIn(s1, e1.id)).rows[0]);
 
-        const pending = coreIn(s2, e2.id).then(
-          (r) => ({ value: r.rows[0].r as Outcome }),
-          (error: unknown) => ({ error }),
+        const { early, pending } = observe(
+          coreIn(s2, e2.id).then((result) => readCommand(result.rows[0])),
         );
 
-        void pending.then((settled) => {
-          early.settled = settled;
-        });
         await expect(heldOnLock(watcher, pid2, early, pid1)).resolves.toBe(
           true,
         );
@@ -273,7 +300,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await lineIntake(db, fx.A);
         const queued = await enqueue(db, fx.A, intake.donationId);
         expect(queued.ok).toBe(true);
-        const operationId = queued.rows[0]!.id as string;
+        const operationId = readRowId(queued.rows[0]);
         const pi = paymentIntent();
 
         const e = await storeEvent(db, fx.A, {
@@ -299,11 +326,17 @@ describe.skipIf(!ADMIN_URL)(
           await openSession(),
         ];
 
-        const pid = (await caller.query("SELECT pg_backend_pid() AS pid"))
-          .rows[0].pid as number;
+        const pid = readInteger(
+          readRow(
+            (await caller.query("SELECT pg_backend_pid() AS pid")).rows[0],
+          ).pid,
+        );
 
-        const holderPid = (await holder.query("SELECT pg_backend_pid() AS pid"))
-          .rows[0].pid as number;
+        const holderPid = readInteger(
+          readRow(
+            (await holder.query("SELECT pg_backend_pid() AS pid")).rows[0],
+          ).pid,
+        );
 
         await holder.query("BEGIN");
         await holder.query(
@@ -318,12 +351,14 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("SET LOCAL ROLE tenant_guard");
         await holder.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
 
-        const recorded = (
-          await holder.query(
-            "SELECT tenant_guard.money_apply_payment_event($1) AS r",
-            [e.id],
-          )
-        ).rows[0].r as Outcome;
+        const recorded = readCommand(
+          (
+            await holder.query(
+              "SELECT tenant_guard.money_apply_payment_event($1) AS r",
+              [e.id],
+            )
+          ).rows[0],
+        );
 
         await holder.query("RESET ROLE");
         await holder.query(
@@ -331,23 +366,27 @@ describe.skipIf(!ADMIN_URL)(
         );
         await holder.query("SET LOCAL ROLE service_role");
 
-        const claimed = (
-          await holder.query(
-            "SELECT public.claim_provider_operation($1, 300) AS r",
-            [operationId],
-          )
-        ).rows[0].r as Outcome;
+        const claimed = readCommand(
+          (
+            await holder.query(
+              "SELECT public.claim_provider_operation($1, 300) AS r",
+              [operationId],
+            )
+          ).rows[0],
+        );
 
-        const linked = (
-          await holder.query(
-            "SELECT public.record_provider_operation_result($1, $2, $3::jsonb) AS r",
-            [
-              operationId,
-              claimed.attempt,
-              JSON.stringify({ result: "succeeded", provider_object_id: pi }),
-            ],
-          )
-        ).rows[0].r as Outcome;
+        const linked = readCommand(
+          (
+            await holder.query(
+              "SELECT public.record_provider_operation_result($1, $2, $3::jsonb) AS r",
+              [
+                operationId,
+                claimed.attempt,
+                JSON.stringify({ result: "succeeded", provider_object_id: pi }),
+              ],
+            )
+          ).rows[0],
+        );
 
         await holder.query("COMMIT");
         const settled = await call.pending;
@@ -410,11 +449,17 @@ describe.skipIf(!ADMIN_URL)(
           await openSession(),
         ];
 
-        const pid = (await caller.query("SELECT pg_backend_pid() AS pid"))
-          .rows[0].pid as number;
+        const pid = readInteger(
+          readRow(
+            (await caller.query("SELECT pg_backend_pid() AS pid")).rows[0],
+          ).pid,
+        );
 
-        const holderPid = (await holder.query("SELECT pg_backend_pid() AS pid"))
-          .rows[0].pid as number;
+        const holderPid = readInteger(
+          readRow(
+            (await holder.query("SELECT pg_backend_pid() AS pid")).rows[0],
+          ).pid,
+        );
 
         await holder.query("BEGIN");
         await holder.query(
@@ -426,16 +471,18 @@ describe.skipIf(!ADMIN_URL)(
           heldOnLock(watcher, pid, call.early, holderPid),
         ).resolves.toBe(true);
 
-        const task = (
-          await holder.query(
-            `INSERT INTO public.mission_control_tasks
+        const task = readRowId(
+          (
+            await holder.query(
+              `INSERT INTO public.mission_control_tasks
                (tenant_id, title, description, status, urgency, source_module, issue_type, created_by_kind)
              VALUES ($1, 'Payment event contradicts its intake', 'Recorded by the R2a suite.', 'open', 'high',
                      'payments', 'payment_contradiction', 'system')
              RETURNING id`,
-            [fx.A.tenant],
-          )
-        ).rows[0].id as string;
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         await holder.query(
           `INSERT INTO public.mission_control_task_links
@@ -502,38 +549,41 @@ describe.skipIf(!ADMIN_URL)(
           await openSession(),
         ];
 
-        const pid = (await caller.query("SELECT pg_backend_pid() AS pid"))
-          .rows[0].pid as number;
+        const pid = readInteger(
+          readRow(
+            (await caller.query("SELECT pg_backend_pid() AS pid")).rows[0],
+          ).pid,
+        );
 
-        const holderPid = (await holder.query("SELECT pg_backend_pid() AS pid"))
-          .rows[0].pid as number;
+        const holderPid = readInteger(
+          readRow(
+            (await holder.query("SELECT pg_backend_pid() AS pid")).rows[0],
+          ).pid,
+        );
 
         await holder.query("BEGIN");
         await holder.query(
           "UPDATE public.payment_account_bindings SET status = 'restricted', restricted_at = now() WHERE id = $1",
           [fx.A.binding],
         );
-        const early: { settled?: Settled } = {};
 
-        const pending: Promise<Settled> = (async () => {
-          await caller.query("BEGIN");
-          await caller.query("SET LOCAL ROLE tenant_guard");
-          await caller.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
+        const { early, pending } = observe(
+          (async () => {
+            await caller.query("BEGIN");
+            await caller.query("SET LOCAL ROLE tenant_guard");
+            await caller.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
 
-          return (
-            await caller.query(
-              "SELECT tenant_guard.money_enqueue_payment_request($1) AS r",
-              [intake.donationId],
-            )
-          ).rows[0].r as Outcome;
-        })().then(
-          (value) => ({ value }),
-          (error: unknown) => ({ error }),
+            return readCommand(
+              (
+                await caller.query(
+                  "SELECT tenant_guard.money_enqueue_payment_request($1) AS r",
+                  [intake.donationId],
+                )
+              ).rows[0],
+            );
+          })(),
         );
 
-        void pending.then((settled) => {
-          early.settled = settled;
-        });
         await expect(heldOnLock(watcher, pid, early, holderPid)).resolves.toBe(
           true,
         );
@@ -542,18 +592,25 @@ describe.skipIf(!ADMIN_URL)(
         await caller.query("ROLLBACK");
         expect("error" in settled).toBe(true);
 
-        const e = (settled as { error: { code?: string; message?: string } })
-          .error;
+        if (!("error" in settled) || !isRecord(settled.error)) {
+          throw new TypeError("Expected a PostgreSQL refusal");
+        }
+
+        const e = settled.error;
 
         expect([e.code, e.message]).toEqual(["55000", "binding_inactive"]);
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.donation_saga_outbox WHERE donation_id = $1",
-              [intake.donationId],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.donation_saga_outbox WHERE donation_id = $1",
+                  [intake.donationId],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       } finally {
         const open = sessions.splice(0);

@@ -1,34 +1,28 @@
 import { NextRequest } from "next/server";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { openWithVerifier } from "../../../../packages/api/src/auth/link-seal";
+import { POST } from "../../../../packages/api/src/operator/core-handoff";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "handoff-lease-fixture");
+});
+
+const transportErrors: unknown[] = [];
 
 const h = vi.hoisted(() => ({
-  session: vi.fn(),
   generate: vi.fn(),
-  lease: vi.fn(),
-  rpc: vi.fn(),
+  rpc: vi.fn<
+    (
+      name: string,
+      args: unknown,
+    ) => Promise<{ data: unknown; error: { code: string } | null }>
+  >(),
 }));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: h.session,
-  }),
-);
 
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.generate,
 }));
-
-vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuanceLease: h.lease,
-  releaseLinkIssuanceLease: vi.fn(),
-}));
-
-import { POST } from "../../../../packages/api/src/operator/core-handoff";
 
 const tenantId = crypto.randomUUID();
 const targetId = crypto.randomUUID();
@@ -69,16 +63,83 @@ function call(kind: string, admitted = true, valid = true, newLogin = false) {
     };
   });
 
-  h.session.mockResolvedValue({
-    auth: { getUser: async () => ({ data: { user: { id: operatorId } } }) },
-    rpc,
-  });
+  const lease = crypto.randomUUID();
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        const token = request.headers.get("authorization");
+
+        if (url.origin !== "http://127.0.0.1:54321") {
+          throw new Error("Unexpected handoff origin");
+        }
+
+        if (
+          token === "Bearer fixture" &&
+          request.method === "GET" &&
+          url.pathname === "/auth/v1/user"
+        ) {
+          return Response.json({ id: operatorId });
+        }
+
+        if (
+          request.method !== "POST" ||
+          !url.pathname.startsWith("/rest/v1/rpc/")
+        ) {
+          throw new Error("Unexpected handoff operation");
+        }
+
+        const name = url.pathname.slice("/rest/v1/rpc/".length);
+        const args = z.record(z.string(), z.json()).parse(await request.json());
+
+        if (
+          token === "Bearer handoff-lease-fixture" &&
+          args.p_account === email
+        ) {
+          if (name === "take_link_issuance_lease") {
+            return Response.json(lease);
+          }
+
+          if (
+            name === "release_link_issuance_lease" &&
+            args.p_token === lease
+          ) {
+            return Response.json(null);
+          }
+        }
+
+        if (
+          token !== "Bearer fixture" ||
+          ![
+            "platform_operator_session",
+            "operator_handoff_target",
+            "issue_operator_handoff",
+          ].includes(name) ||
+          request.headers.has("x-asym-tenant") ||
+          request.headers.has("x-asym-assignment")
+        ) {
+          throw new Error(`Unexpected handoff RPC: ${name}`);
+        }
+
+        const result = await rpc(name, args);
+
+        return result.error
+          ? Response.json(result.error, { status: 403 })
+          : Response.json(result.data);
+      } catch (error) {
+        transportErrors.push(error);
+        throw error;
+      }
+    },
+  );
+
   h.generate.mockResolvedValue({
     userId: targetId,
     email,
     tokenHash: "provider-only",
   });
-  h.lease.mockResolvedValue("leased");
 
   return POST(
     new NextRequest("https://internal-proxy.local/api/operator/core-handoff", {
@@ -102,23 +163,34 @@ function call(kind: string, admitted = true, valid = true, newLogin = false) {
 afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected handoff transport",
+    );
+  }
 });
 
-it.each(["invitation", "recovery"])(
+test.each(["invitation", "recovery"])(
   "returns only a Core protected %s URL in an uncached response",
   async (kind) => {
     const response = await call(kind);
     expect(response.status).toBe(201);
     expect(response.headers.get("cache-control")).toContain("no-store");
+
+    const handoffUrl: unknown = expect.stringMatching(
+      /^https:\/\/admin\.core\.org\/auth\/link\/[\w-]{43}#v1\.[\w-]{43}$/,
+    );
+
     await expect(response.json()).resolves.toEqual({
-      url: expect.stringMatching(
-        /^https:\/\/admin\.core\.org\/auth\/link\/[\w-]{43}#v1\.[\w-]{43}$/,
-      ),
+      url: handoffUrl,
     });
   },
 );
 
-it.each([
+test.each([
   [false, true],
   [true, false],
 ])(
@@ -129,16 +201,19 @@ it.each([
   },
 );
 
-it("prepares a new first administrator's account without sending mail", async () => {
+test("prepares a new first administrator's account without sending mail", async () => {
   expect((await call("invitation", true, true, true)).status).toBe(201);
   expect(h.generate).toHaveBeenCalledExactlyOnceWith("signup", email, null);
 });
 
-it("opens a handoff issued with uppercase UUIDs using the database tenant ID", async () => {
+test("opens a handoff issued with uppercase UUIDs using the database tenant ID", async () => {
   const response = await call("recovery");
   expect(response.status).toBe(201);
-  const url = new URL((await response.json()).url);
-  const selector = url.pathname.split("/").at(-1)!;
+  const handoff = z.object({ url: z.string() }).parse(await response.json());
+  const url = new URL(handoff.url);
+  const selector = url.pathname.split("/").at(-1);
+  assert.isDefined(selector);
+
   const verifier = url.hash.slice("#v1.".length);
   const ids = { p_tenant_id: tenantId, p_target_id: targetId };
   expect(h.rpc).toHaveBeenCalledWith(
@@ -150,9 +225,13 @@ it("opens a handoff issued with uppercase UUIDs using the database tenant ID", a
     expect.objectContaining(ids),
   );
 
-  const [, args] = h.rpc.mock.calls.find(
+  const issued = h.rpc.mock.calls.find(
     ([name]) => name === "issue_operator_handoff",
-  )!;
+  );
+
+  assert.isDefined(issued);
+
+  const args = z.object({ p_sealed: z.string() }).parse(issued[1]);
 
   expect(
     openWithVerifier(Buffer.from(args.p_sealed.slice(2), "hex"), verifier, {

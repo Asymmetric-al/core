@@ -147,7 +147,7 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
       );
 
       expect(thrown).toBeInstanceOf(DomainWorkerCommandError);
-      expect((thrown as DomainWorkerCommandError).code).toBeNull();
+      expect(thrown).toHaveProperty("code", null);
     },
   );
 

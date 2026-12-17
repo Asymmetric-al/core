@@ -6,33 +6,38 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
+import type { SupportBusinessHours } from "../../../../../../../apps/admin/features/support-hub/types";
 import { BusinessHoursForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/business-hours/BusinessHoursForm";
 
-const mocks = vi.hoisted(() => ({
-  save: vi.fn().mockResolvedValue("schedule-1"),
-}));
+import { supportQueries, supportWriteBody } from "../support-fixture";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSaveSupportBusinessHours: () => ({
-      mutateAsync: mocks.save,
-      isPending: false,
+function renderHours(hours?: SupportBusinessHours) {
+  const { wrapper, fetchSupport } = supportQueries();
+  fetchSupport.mockImplementationOnce(async (_path, init) =>
+    Response.json({
+      businessHours: {
+        id: "schedule-1",
+        tenantId: "tenant-1",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        ...supportWriteBody(init),
+      },
     }),
-  }),
-);
+  );
+  render(<BusinessHoursForm hours={hours} />, { wrapper });
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+  return fetchSupport;
+}
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
 
-it("blocks reversed intervals and focuses the labelled closing time", async () => {
-  render(<BusinessHoursForm />);
+test("blocks reversed intervals and focuses the labelled closing time", async () => {
+  const fetchSupport = renderHours();
   fireEvent.change(screen.getByLabelText("Monday closing time"), {
     target: { value: "08:00" },
   });
@@ -45,11 +50,11 @@ it("blocks reversed intervals and focuses the labelled closing time", async () =
       screen.getByLabelText("Monday closing time"),
     ),
   );
-  expect(mocks.save).not.toHaveBeenCalled();
+  expect(fetchSupport).not.toHaveBeenCalled();
 });
 
-it("adds a local-calendar holiday with an empty focused name, handles clear, and trims on save", async () => {
-  render(<BusinessHoursForm />);
+test("adds a local-calendar holiday with an empty focused name, handles clear, and trims on save", async () => {
+  const fetchSupport = renderHours();
   fireEvent.click(screen.getByRole("button", { name: "Add" }));
   const name = await screen.findByLabelText<HTMLInputElement>("Holiday 1 name");
   await waitFor(() => expect(document.activeElement).toBe(name));
@@ -69,25 +74,29 @@ it("adds a local-calendar holiday with an empty focused name, handles clear, and
   await expect(
     screen.findByText("Choose a valid holiday date."),
   ).resolves.toBeTruthy();
-  expect(mocks.save).not.toHaveBeenCalled();
+  expect(fetchSupport).not.toHaveBeenCalled();
   fireEvent.change(date, { target: { value: "2026-12-25" } });
   fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
   await waitFor(() =>
-    expect(mocks.save).toHaveBeenCalledWith(
-      expect.objectContaining({
-        holidays: [
-          expect.objectContaining({
-            label: "Office closed",
-            date: "2026-12-25T00:00:00.000Z",
-          }),
-        ],
-      }),
+    expect(fetchSupport).toHaveBeenCalledExactlyOnceWith(
+      "/api/admin/support/business-hours",
+      expect.objectContaining({ method: "POST" }),
     ),
   );
+  const request = fetchSupport.mock.lastCall;
+  assert.isDefined(request);
+  expect(supportWriteBody(request[1])).toMatchObject({
+    holidays: [
+      expect.objectContaining({
+        label: "Office closed",
+        date: "2026-12-25T00:00:00.000Z",
+      }),
+    ],
+  });
 });
 
-it("labels holiday removal and blocks missing names and enabled opening times", async () => {
-  render(<BusinessHoursForm />);
+test("labels holiday removal and blocks missing names and enabled opening times", async () => {
+  const fetchSupport = renderHours();
   fireEvent.change(screen.getByLabelText("Monday opening time"), {
     target: { value: "" },
   });
@@ -103,33 +112,46 @@ it("labels holiday removal and blocks missing names and enabled opening times", 
   const opening = screen.getByLabelText("Monday opening time");
   expect(opening.getAttribute("aria-invalid")).toBe("true");
   await waitFor(() => expect(document.activeElement).toBe(opening));
-  expect(mocks.save).not.toHaveBeenCalled();
+  expect(fetchSupport).not.toHaveBeenCalled();
 });
 
-it("moves focus to the next holiday, the previous one, then Add as holidays are removed", () => {
+test("moves focus to the next holiday, the previous one, then Add as holidays are removed", () => {
   const holiday = (id: string, label: string, day: string) => ({
     id,
     label,
     date: `2026-12-${day}T00:00:00.000Z`,
   });
 
-  render(
-    <BusinessHoursForm
-      hours={
-        {
-          id: "schedule-1",
-          name: "Office",
-          timezone: "UTC",
-          isDefault: false,
-          holidays: [
-            holiday("holiday-a", "Christmas Eve", "24"),
-            holiday("holiday-b", "Christmas Day", "25"),
-            holiday("holiday-c", "Boxing Day", "26"),
-          ],
-        } as unknown as Parameters<typeof BusinessHoursForm>[0]["hours"]
-      }
-    />,
-  );
+  const days: SupportBusinessHours["weeklySchedule"][number]["day"][] = [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+  ];
+
+  renderHours({
+    tenantId: "tenant-1",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    weeklySchedule: days.map((day) => ({
+      day,
+      enabled: day !== "saturday" && day !== "sunday",
+      openTime: "09:00",
+      closeTime: "17:00",
+    })),
+    id: "schedule-1",
+    name: "Office",
+    timezone: "UTC",
+    isDefault: false,
+    holidays: [
+      holiday("holiday-a", "Christmas Eve", "24"),
+      holiday("holiday-b", "Christmas Day", "25"),
+      holiday("holiday-c", "Boxing Day", "26"),
+    ],
+  });
 
   const remove = (name: string) => {
     const button = screen.getByRole("button", { name });

@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { getEmailStudioConfig } from "@asym/config/email-studio";
 import {
@@ -51,6 +51,7 @@ const state = vi.hoisted(() => ({
 
 // The hosted embed is an external boundary. This checks Core's readiness,
 // refs, event ownership and stored-design adapter without contacting Unlayer.
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Loading the hosted Unlayer embed would start a remote script. Deliver its ready, save and export callbacks under test control to exercise Core's editor lifecycle offline.
 vi.mock("next/dynamic", async () => {
   const React = await import("react");
 
@@ -78,9 +79,9 @@ vi.mock("next/dynamic", async () => {
         }),
       );
     },
-    addEventListener: (type: string, callback: typeof state.listener) => {
+    addEventListener: (type: string, listener: typeof state.listener) => {
       state.addEventListener(type);
-      state.listener = callback;
+      state.listener = listener;
     },
     removeEventListener: (type: string) => {
       state.removeEventListener(type);
@@ -88,38 +89,42 @@ vi.mock("next/dynamic", async () => {
     },
   };
 
-  const Embed = React.forwardRef(function Embed(
-    props: {
-      editorId: string;
-      options: CapturedOptions;
-      onLoad: () => void;
-      onReady: (editor: typeof api) => void;
+  const Embed = React.forwardRef(
+    (
+      props: {
+        editorId: string;
+        options: CapturedOptions;
+        onLoad: () => void;
+        onReady: (editor: typeof api) => void;
+      },
+      ref,
+    ) => {
+      const onMount = React.useEffectEvent(() => {
+        props.onLoad();
+
+        if (!state.deferReady) {
+          props.onReady(api);
+        }
+      });
+
+      React.useImperativeHandle(ref, () => ({
+        editor: state.deferReady ? undefined : api,
+      }));
+
+      React.useLayoutEffect(() => {
+        state.editorId = props.editorId;
+        state.options(props.options);
+      }, [props.editorId, props.options]);
+
+      React.useEffect(() => {
+        onMount();
+      }, []);
+
+      return <div data-testid="unlayer-embed" />;
     },
-    ref,
-  ) {
-    const onMount = React.useEffectEvent(() => {
-      props.onLoad();
+  );
 
-      if (!state.deferReady) {
-        props.onReady(api);
-      }
-    });
-
-    React.useImperativeHandle(ref, () => ({
-      editor: state.deferReady ? undefined : api,
-    }));
-
-    React.useLayoutEffect(() => {
-      state.editorId = props.editorId;
-      state.options(props.options);
-    }, [props.editorId, props.options]);
-
-    React.useEffect(() => {
-      onMount();
-    }, []);
-
-    return <div data-testid="unlayer-embed" />;
-  });
+  Embed.displayName = "Embed";
 
   return { default: () => Embed };
 });
@@ -289,8 +294,8 @@ describe("legacy Unlayer adapter", () => {
   });
 
   it("loads a stored design on readiness and preserves the requested editor id", async () => {
-    const onReady = vi.fn();
-    const onLoad = vi.fn();
+    const onReady = vi.fn<() => void>();
+    const onLoad = vi.fn<() => void>();
     render(
       <LegacyUnlayerEmailEditor
         initialDesign={state.design}
@@ -346,9 +351,9 @@ describe("legacy Unlayer adapter", () => {
 
   it("exports and saves the same legacy design through the neutral handle", async () => {
     const ref = createRef<LegacyUnlayerEditorHandle>();
-    const onReady = vi.fn();
-    const onSave = vi.fn();
-    const onExport = vi.fn();
+    const onReady = vi.fn<() => void>();
+    const onSave = vi.fn<() => void>();
+    const onExport = vi.fn<() => void>();
     render(
       <LegacyUnlayerEmailEditor
         ref={ref}
@@ -387,8 +392,8 @@ describe("legacy Unlayer adapter", () => {
   });
 
   it("rebinds design listeners and removes the subscription on unmount", async () => {
-    const first = vi.fn();
-    const next = vi.fn();
+    const first = vi.fn<() => void>();
+    const next = vi.fn<() => void>();
 
     const { rerender, unmount } = render(
       <LegacyUnlayerEmailEditor onDesignUpdate={first} />,
@@ -417,13 +422,13 @@ describe("legacy Unlayer adapter", () => {
     );
   });
 
-  it("recovers a stalled editor in place and opens the design chosen while waiting", () => {
+  it("recovers a stalled editor in place and opens the design chosen while waiting", async () => {
     vi.useFakeTimers();
 
     try {
       state.deferReady = true;
       const ref = createRef<LegacyUnlayerEditorHandle>();
-      const onReady = vi.fn();
+      const onReady = vi.fn<() => void>();
       render(
         <LegacyUnlayerEmailEditor
           ref={ref}
@@ -432,7 +437,7 @@ describe("legacy Unlayer adapter", () => {
         />,
       );
       act(() => ref.current?.loadDesign(state.design));
-      act(() => vi.advanceTimersByTime(30_000));
+      await act(() => vi.advanceTimersByTime(30_000));
       expect(screen.getByRole("alert").textContent).toMatch(/document editor/i);
       expect(state.loadDesign).not.toHaveBeenCalled();
       state.deferReady = false;
@@ -440,7 +445,7 @@ describe("legacy Unlayer adapter", () => {
       expect(onReady).toHaveBeenCalledOnce();
       expect(state.loadDesign).toHaveBeenCalledWith(state.design);
       expect(screen.queryByRole("alert")).toBeNull();
-      act(() => vi.advanceTimersByTime(60_000));
+      await act(() => vi.advanceTimersByTime(60_000));
       expect(screen.queryByRole("button", { name: "Retry editor" })).toBeNull();
     } finally {
       vi.useRealTimers();

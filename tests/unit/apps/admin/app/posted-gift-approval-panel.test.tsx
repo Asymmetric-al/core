@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   act,
@@ -9,7 +9,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { PostedGiftApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/posted-gift-approval-panel";
 
 const giftId = "10000000-0000-4000-8000-000000000001";
@@ -57,6 +58,14 @@ function show(write: () => Promise<Response>, read: unknown = gift) {
   return fetcher;
 }
 
+function postedGiftBody(init: RequestInit | undefined) {
+  const body = init?.body;
+  const payload: unknown = JSON.parse(z.string().parse(body));
+  assert(payload instanceof Object && !Array.isArray(payload));
+
+  return payload;
+}
+
 function delayed() {
   let finish!: (value: Response) => void;
 
@@ -95,7 +104,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([
+test.each([
   {},
   { ...gift, currency: "invalid" },
   { ...gift, giftId: giftId.replaceAll("-", "") },
@@ -112,7 +121,7 @@ it.each([
   expect(screen.queryByText("Request recorded.")).toBeNull();
 });
 
-it("renders a hyphenless proposal fund ID as Selected fund alongside the other requests", async () => {
+test("renders a hyphenless proposal fund ID as Selected fund alongside the other requests", async () => {
   const fundId = "10000000-0000-4000-8000-000000000004";
   show(vi.fn(), {
     ...gift,
@@ -135,7 +144,7 @@ it("renders a hyphenless proposal fund ID as Selected fund alongside the other r
   expect(screen.getAllByRole("listitem")).toHaveLength(2);
 });
 
-it.each(["request", "decision"])(
+test.each(["request", "decision"])(
   "shows an error for a malformed successful %s answer",
   async (kind) => {
     show(async () => Response.json({}));
@@ -150,16 +159,18 @@ it.each(["request", "decision"])(
     expect((await screen.findByRole("alert")).textContent).toBeTruthy();
     expect(screen.queryByText("Request recorded.")).toBeNull();
 
-    if (kind === "request") {
-      expect(screen.getByLabelText("Request reason")).toHaveProperty(
-        "value",
-        "Check amount",
-      );
-    }
+    expect(
+      screen.getByLabelText(
+        kind === "request" ? "Request reason" : "Decision reason",
+      ),
+    ).toHaveProperty(
+      "value",
+      kind === "request" ? "Check amount" : "Checked the amount",
+    );
   },
 );
 
-it.each([
+test.each([
   [200, "Could not confirm whether the request was saved."],
   [502, "Could not save the request."],
 ] as const)(
@@ -168,7 +179,7 @@ it.each([
     const refresh = delayed();
 
     const read = vi
-      .fn()
+      .fn<() => Promise<Response>>()
       .mockResolvedValueOnce(Response.json({ ...gift, requests: [] }))
       .mockImplementation(refresh.write);
 
@@ -205,11 +216,12 @@ it.each([
   },
 );
 
-it("locks the draft and sends only once until the request settles", async () => {
+test("locks the draft and sends only once until the request settles", async () => {
   const gate = delayed();
   show(gate.write);
   const submit = await fillRequest();
-  const form = submit.closest("form")!;
+  const form = submit.closest("form");
+  assert.isNotNull(form);
   fireEvent.submit(form);
   await waitFor(() => expect(gate.write).toHaveBeenCalledOnce());
   const reason = screen.getByLabelText("Request reason");
@@ -236,7 +248,7 @@ it("locks the draft and sends only once until the request settles", async () => 
   await expect(screen.findByText("Request recorded.")).resolves.toBeTruthy();
 });
 
-it.each(["Approve request", "Refuse request"])(
+test.each(["Approve request", "Refuse request"])(
   "sends only the first synchronous press on %s and unlocks after refusal",
   async (label) => {
     const gate = delayed();
@@ -275,30 +287,26 @@ it.each(["Approve request", "Refuse request"])(
   },
 );
 
-it.each(["submit", "approve", "refuse"])(
+test.each(["submit", "approve", "refuse"])(
   "announces a pending %s and labels the pressed button",
   async (kind) => {
     const gate = delayed();
     show(gate.write);
     let button;
+    let pending: RegExp;
 
     if (kind === "submit") {
       button = await fillRequest();
+      pending = /submitting/i;
     } else {
       await fillDecision();
+      pending = kind === "approve" ? /approving/i : /refusing/i;
       button = screen.getByRole("button", {
         name: kind === "approve" ? "Approve request" : "Refuse request",
       });
     }
 
     fireEvent.click(button);
-
-    const pending =
-      kind === "submit"
-        ? /submitting/i
-        : kind === "approve"
-          ? /approving/i
-          : /refusing/i;
 
     await waitFor(() => expect(button.textContent).toMatch(pending));
     expect(
@@ -317,7 +325,7 @@ it.each(["submit", "approve", "refuse"])(
   },
 );
 
-it.each(["request", "decision"])(
+test.each(["request", "decision"])(
   "refetches the original gift's requests when a %s succeeds after switching gifts",
   async (kind) => {
     const gate = delayed();
@@ -332,7 +340,9 @@ it.each(["request", "decision"])(
         return gate.write();
       }
 
-      return String(url).includes(nextId) ? readNext() : readOriginal();
+      return (url instanceof Request ? url.url : String(url)).includes(nextId)
+        ? readNext()
+        : readOriginal();
     });
 
     const view = render(panel(giftId));
@@ -362,7 +372,7 @@ it.each(["request", "decision"])(
   },
 );
 
-it("preserves the newly opened gift's draft when a previous gift's send finishes", async () => {
+test("preserves the newly opened gift's draft when a previous gift's send finishes", async () => {
   const gate = delayed();
   vi.stubGlobal(
     "fetch",
@@ -371,7 +381,11 @@ it("preserves the newly opened gift's draft when a previous gift's send finishes
         ? await gate.write()
         : Response.json({
             ...gift,
-            giftId: String(url).includes(nextId) ? nextId : giftId,
+            giftId: (url instanceof Request ? url.url : String(url)).includes(
+              nextId,
+            )
+              ? nextId
+              : giftId,
           }),
     ),
   );
@@ -390,9 +404,9 @@ it("preserves the newly opened gift's draft when a previous gift's send finishes
   expect(screen.queryByText("Request recorded.")).toBeNull();
 });
 
-it("shows an actionable error when an upstream approval failure returns HTML", async () => {
+test("shows an actionable error when an upstream approval failure returns HTML", async () => {
   const fetchMock = vi
-    .fn()
+    .fn<typeof fetch>()
     .mockResolvedValueOnce(
       Response.json({
         giftId,
@@ -439,12 +453,12 @@ it("shows an actionable error when an upstream approval failure returns HTML", a
   );
 });
 
-it("keeps the submitted draft and server 503 error while the request is in flight", async () => {
-  const response = Promise.withResolvers<Response>();
+test("keeps the submitted draft and server 503 error while the request is in flight", async () => {
+  const response = delayed();
 
   const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
     init?.method === "POST"
-      ? response.promise
+      ? await response.write()
       : Response.json({
           giftId: "10000000-0000-4000-8000-000000000021",
           currency: "usd",
@@ -469,29 +483,35 @@ it("keeps the submitted draft and server 503 error while the request is in fligh
   fireEvent.click(view.getByRole("button", { name: "Submit for approval" }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   expect.soft(amount.matches(":disabled")).toBe(true);
-  response.resolve(
+  response.finish(
     Response.json({ error: "Please try again" }, { status: 503 }),
   );
   expect((await view.findByRole("alert")).textContent).toContain(
     "Please try again",
   );
-  expect((amount as HTMLInputElement).value).toBe("150");
+  assert.instanceOf(amount, HTMLInputElement);
+  expect(amount.value).toBe("150");
   expect(fetchMock.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual(
     ["GET", "POST", "GET"],
   );
 });
 
-it("retains the draft and key when a successful execution response is indeterminate", async () => {
+test("retains the draft and key when a successful execution response is indeterminate", async () => {
   const postReplies = [
     () => Response.json({ accepted: true }),
     () => Response.json({ id: giftId, status: "applied" }),
   ];
 
-  let postIndex = 0;
+  function nextReply() {
+    const reply = postReplies.shift();
+    assert.isDefined(reply);
+
+    return reply();
+  }
 
   const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
     init?.method === "POST"
-      ? postReplies[postIndex++]!()
+      ? nextReply()
       : Response.json({
           giftId,
           currency: "usd",
@@ -519,7 +539,8 @@ it("retains the draft and key when a successful execution response is indetermin
   expect((await view.findByRole("alert")).textContent).toMatch(
     /could not confirm/i,
   );
-  expect((input as HTMLInputElement).value).toBe("800");
+  assert.instanceOf(input, HTMLInputElement);
+  expect(input.value).toBe("800");
   fireEvent.click(view.getByRole("button", { name: "Apply correction" }));
   await waitFor(() =>
     expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(3),
@@ -527,7 +548,7 @@ it("retains the draft and key when a successful execution response is indetermin
 
   const posted = fetchMock.mock.calls
     .filter((call) => call[1]?.method === "POST")
-    .map((call) => JSON.parse(String(call[1]?.body)));
+    .map(([, init]) => postedGiftBody(init));
 
   expect(posted).toHaveLength(2);
   expect(posted[1]).toEqual(posted[0]);
@@ -548,7 +569,7 @@ const directView = {
   requests: [],
 };
 
-it.each([false, true])(
+test.each([false, true])(
   "binds a Named confirmation to the reviewed revision (retry=%s)",
   async (retry) => {
     const viewData = { ...directView, directActions: ["anonymity_correction"] };
@@ -582,10 +603,28 @@ it.each([false, true])(
 
     if (retry) {
       fireEvent.click(submit);
-      expect((await view.findByRole("alert")).textContent).toMatch(
-        /could not confirm/i,
-      );
     }
+
+    const alert = retry
+      ? await view.findByRole("alert")
+      : view.queryByRole("alert");
+
+    expect(alert?.textContent).toBe(
+      retry
+        ? "Could not confirm whether the request was saved. Retry this same decision."
+        : undefined,
+    );
+    expect(view.queryAllByRole("alert")).toHaveLength(retry ? 1 : 0);
+
+    const submissions = () =>
+      fetchMock.mock.calls
+        .filter(([, init]) => init?.method === "POST")
+        .map(([, init]) => postedGiftBody(init));
+
+    const first = submissions();
+    expect(first).toMatchObject(
+      retry ? [{ revision: 1, proposal: { anonymous: false } }] : [],
+    );
 
     await act(async () => {
       client.setQueriesData(
@@ -607,30 +646,23 @@ it.each([false, true])(
       );
     });
     await view.findByText("Intervening anonymity decision");
-
-    const submissions = () =>
-      fetchMock.mock.calls
-        .filter(([, init]) => init?.method === "POST")
-        .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    expect(submit).toHaveProperty("disabled", !retry);
+    const form = submit.closest("form");
+    assert.isNotNull(form);
 
     if (retry) {
       fireEvent.click(submit);
-      await waitFor(() => expect(submissions()).toHaveLength(2));
-      expect(submissions()[1]).toEqual(submissions()[0]);
-      expect(submissions()[1]).toMatchObject({
-        revision: 1,
-        proposal: { anonymous: false },
-      });
     } else {
-      expect(checkbox.getAttribute("aria-checked")).toBe("false");
-      expect(submit).toHaveProperty("disabled", true);
-      fireEvent.submit(submit.closest("form")!);
-      expect(submissions()).toEqual([]);
+      fireEvent.submit(form);
     }
+
+    await waitFor(() => expect(submissions()).toHaveLength(retry ? 2 : 0));
+    expect(submissions()).toEqual([...first, ...first]);
   },
 );
 
-it("refreshes the CRM contribution list after applying a posted correction", async () => {
+test("refreshes the CRM contribution list after applying a posted correction", async () => {
   const client = getQueryClient();
   const list = ["admin", "crm", "records", "donations"];
   client.setQueryData(list, []);
@@ -658,9 +690,9 @@ it("refreshes the CRM contribution list after applying a posted correction", asy
   expect(client.getQueryState(list)?.isInvalidated).toBe(true);
 });
 
-it("starts on the permitted refund and switches away when the refreshed choices remove it", async () => {
+test("starts on the permitted refund and switches away when the refreshed choices remove it", async () => {
   const fetchMock = vi
-    .fn()
+    .fn<typeof fetch>()
     .mockResolvedValueOnce(
       Response.json({ ...directView, directActions: ["refund"] }),
     )
@@ -689,17 +721,19 @@ it("starts on the permitted refund and switches away when the refreshed choices 
   await expect(
     view.findByRole("button", { name: "Apply correction" }),
   ).resolves.toBeTruthy();
-  expect(JSON.parse(String(fetchMock.mock.calls[1]![1]?.body))).toMatchObject({
+  const secondCall = fetchMock.mock.calls[1];
+  assert.isDefined(secondCall);
+  expect(postedGiftBody(secondCall[1])).toMatchObject({
     action: "refund",
     execute: true,
   });
 });
 
-it("keeps a posted conflict message, reloads the gift revision and requires a new confirmation", async () => {
+test("keeps a posted conflict message, reloads the gift revision and requires a new confirmation", async () => {
   const viewData = { ...directView, directActions: ["amount_correction"] };
 
   const fetchMock = vi
-    .fn()
+    .fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json(viewData))
     .mockResolvedValueOnce(
       Response.json(
@@ -736,6 +770,11 @@ it("keeps a posted conflict message, reloads the gift revision and requires a ne
   expect(
     fetchMock.mock.calls
       .filter((call) => call[1]?.method === "POST")
-      .map((call) => JSON.parse(String(call[1]?.body)).revision),
+      .map(([, init]) => {
+        const body = postedGiftBody(init);
+        assert("revision" in body);
+
+        return body.revision;
+      }),
   ).toEqual([1, 2]);
 });

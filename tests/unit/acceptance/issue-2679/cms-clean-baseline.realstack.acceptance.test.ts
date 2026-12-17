@@ -1,7 +1,8 @@
+import { readRequiredRow, readText } from "../../../fixtures/pg-results";
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -9,7 +10,7 @@ import {
   bootCmsStack,
   withRole,
 } from "./cms-harness";
-import type { CmsStack, Doc } from "./cms-harness";
+import type { CmsStack, Person } from "./cms-harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { runCatalogGates } from "../../../../scripts/release/catalog-gates.mjs";
 import {
@@ -149,7 +150,7 @@ function migratePayload(url: string, count?: number) {
   return {
     ok: result.status === 0 && output.includes("MIGRATED"),
     message: failure
-      ? (JSON.parse(failure[1]!) as string)
+      ? readText(JSON.parse(readText(failure[1])))
       : output.slice(-1500),
   };
 }
@@ -197,7 +198,7 @@ afterAll(() => {
   }
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -217,7 +218,8 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(async () => {
-      hand = await import(`../../../../apps/admin/src/migrations/${SIXTH}`);
+      hand =
+        await import("../../../../apps/admin/src/migrations/20261125_120829_clean_baseline");
       const base = createDatabase("five");
       applySupabaseChain(base.url);
       const migrated = migratePayload(base.url, 5);
@@ -385,7 +387,7 @@ describe.skipIf(!ADMIN_URL)(
           createdAt,
         })),
       );
-      expect(after[5]!.name).toBe(SIXTH);
+      expect(readRequiredRow(after[5]).name).toBe(SIXTH);
       const ids = after.map((row) => row.id);
       expect(new Set(ids).size).toBe(6);
 
@@ -416,8 +418,8 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       for (const [collection, id] of made.reverse()) {
         await s.service
-          .serviceDelete(s.payload as never, {
-            collection: collection as never,
+          .serviceDelete(s.payload, {
+            collection,
             id,
           })
           .catch(() => undefined);
@@ -427,12 +429,12 @@ describe.skipIf(!ADMIN_URL)(
     }, 120_000);
 
     it("a seed login is linked twice through the service port and reads its own row", async () => {
-      const first = await s.service.ensurePrincipalLink(s.payload as never, {
+      const first = await s.service.ensurePrincipalLink(s.payload, {
         userId: SEED_LOGIN,
         email: "demo-owner@givehope.test",
       });
 
-      const second = await s.service.ensurePrincipalLink(s.payload as never, {
+      const second = await s.service.ensurePrincipalLink(s.payload, {
         userId: SEED_LOGIN,
         email: "demo-owner@givehope.test",
       });
@@ -440,37 +442,36 @@ describe.skipIf(!ADMIN_URL)(
       expect(first.id).toBe(SEED_LOGIN);
       expect(second.id).toBe(SEED_LOGIN);
 
+      const user: Person = {
+        id: SEED_LOGIN,
+        collection: "principal-links",
+        tenantId: SEED_TENANT,
+        assignmentId: randomUUID(),
+        staffRole: "development",
+        isTenantAdmin: false,
+      };
+
       const own = await s.payload.findByID({
         collection: "principal-links",
         id: SEED_LOGIN,
         overrideAccess: false,
-        user: {
-          id: SEED_LOGIN,
-          collection: "principal-links",
-          tenantId: SEED_TENANT,
-          assignmentId: randomUUID(),
-          staffRole: "development",
-          isTenantAdmin: false,
-        },
+        user,
       });
 
       expect(own.id).toBe(SEED_LOGIN);
     });
 
     it("a presentation under a seed Site id carries a page and a navigation item linking it, and not_equals excludes it", async () => {
-      const presentation = await s.service.createSitePresentation(
-        s.payload as never,
-        {
-          siteId: SEED_SITE,
-          tenantId: SEED_TENANT,
-        },
-      );
+      const presentation = await s.service.createSitePresentation(s.payload, {
+        siteId: SEED_SITE,
+        tenantId: SEED_TENANT,
+      });
 
       expect(presentation.id).toBe(SEED_SITE);
       const editor = await s.person(SEED_TENANT);
       const req = await s.reqFor(editor);
 
-      const page = (await s.actor.actorCreate(req, {
+      const page = await s.actor.actorCreate(req, {
         collection: "pages",
         data: {
           site: SEED_SITE,
@@ -478,12 +479,12 @@ describe.skipIf(!ADMIN_URL)(
           slug: `seed-${randomUUID().slice(0, 8)}`,
         },
         draft: true,
-      })) as Doc;
+      });
 
       made.push(["pages", page.id]);
       const other = await s.site(SEED_TENANT);
 
-      const otherPage = (await s.actor.actorCreate(req, {
+      const otherPage = await s.actor.actorCreate(req, {
         collection: "pages",
         data: {
           site: other.id,
@@ -491,18 +492,18 @@ describe.skipIf(!ADMIN_URL)(
           slug: `other-${randomUUID().slice(0, 8)}`,
         },
         draft: true,
-      })) as Doc;
+      });
 
       made.push(["pages", otherPage.id]);
 
-      const nav = (await s.actor.actorCreate(req, {
+      const nav = await s.actor.actorCreate(req, {
         collection: "navigation",
         data: {
           site: SEED_SITE,
           label: "Seed menu",
           items: [{ label: "Seed page", page: page.id }],
         },
-      })) as Doc;
+      });
 
       made.push(["navigation", nav.id]);
 
@@ -531,7 +532,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("a bulk delete is refused on a locked media record whose id is not RFC 4122", async () => {
-      await s.service.registerMediaRecord(s.payload as never, {
+      await s.service.registerMediaRecord(s.payload, {
         id: FIXTURE_MEDIA,
         tenantId: SEED_TENANT,
         alt: "Local CMS Demo Image",
@@ -539,14 +540,14 @@ describe.skipIf(!ADMIN_URL)(
       const holder = await s.person(SEED_TENANT);
       const other = await s.person(SEED_TENANT);
 
-      const lock = (await s.payload.create({
+      const lock = await s.payload.create({
         collection: "payload-locked-documents",
         overrideAccess: true,
         data: {
           document: { relationTo: "media", value: FIXTURE_MEDIA },
           user: { relationTo: "principal-links", value: holder.id },
         },
-      })) as Doc;
+      });
 
       try {
         await s.payload.delete({

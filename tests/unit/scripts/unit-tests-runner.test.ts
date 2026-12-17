@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, assert, expect, it, vi } from "vitest";
 
 import {
   filesVitestRuns,
@@ -238,7 +238,7 @@ describe("acceptance tests run once", () => {
     const inAcceptance = (file: string) =>
       file.startsWith(`${ACCEPTANCE_DIR}/`);
 
-    let selected = new Map<string, { runner: string[]; vitest?: string[] }>();
+    const selected = new Map<string, { runner: string[]; vitest?: string[] }>();
 
     beforeAll(async () => {
       const lists = [
@@ -250,22 +250,28 @@ describe("acceptance tests run once", () => {
       ];
 
       const files = await filesVitestRuns(lists);
-      selected = new Map([
-        ...NAMES_ACCEPTANCE.map(([label], index) => [
-          label,
-          { runner: files[2 * index]!, vitest: files[2 * index + 1]! },
-        ]),
-        ...KEEPS_IT_OUT.map(([label], index) => [
-          label,
-          { runner: files[2 * NAMES_ACCEPTANCE.length + index]! },
-        ]),
-      ] as [string, { runner: string[]; vitest?: string[] }][]);
+
+      for (const [index, [label]] of NAMES_ACCEPTANCE.entries()) {
+        const runner = files[2 * index];
+        const vitest = files[2 * index + 1];
+        assert.isDefined(runner);
+        assert.isDefined(vitest);
+        selected.set(label, { runner, vitest });
+      }
+
+      for (const [index, [label]] of KEEPS_IT_OUT.entries()) {
+        const runner = files[2 * NAMES_ACCEPTANCE.length + index];
+        assert.isDefined(runner);
+        selected.set(label, { runner });
+      }
     }, 300_000);
 
     it.each(NAMES_ACCEPTANCE)(
       "runs the acceptance files plain Vitest runs for %s",
       (label) => {
-        const { runner, vitest } = selected.get(label)!;
+        const selection = selected.get(label);
+        assert.isDefined(selection);
+        const { runner, vitest } = selection;
         expect(runner.length).toBeGreaterThan(0);
         expect(runner.every(inAcceptance)).toBe(true);
         expect(runner).toEqual(vitest);
@@ -273,7 +279,9 @@ describe("acceptance tests run once", () => {
     );
 
     it.each(KEEPS_IT_OUT)("runs no acceptance file for %s", (label) => {
-      const { runner } = selected.get(label)!;
+      const selection = selected.get(label);
+      assert.isDefined(selection);
+      const { runner } = selection;
       expect(runner.length).toBeGreaterThan(0);
       expect(runner.filter(inAcceptance)).toEqual([]);
     });

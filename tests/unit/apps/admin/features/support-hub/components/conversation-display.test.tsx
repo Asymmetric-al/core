@@ -1,54 +1,36 @@
 // @vitest-environment jsdom
+import { SupportNowProvider } from "../../../../../../../apps/admin/features/support-hub/lib/now";
 
 import {
+  act,
   cleanup,
   fireEvent,
-  render,
+  render as renderBase,
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
+import { supportHubQueryKeys } from "@asym/database/query-keys";
+import {
+  supportQueries,
+  supportWriteBody,
+  pendingSupportResponse,
+} from "../support-fixture";
+import { supportConversation } from "../support-conversation";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
 
 import { ConversationSlaChip } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationSlaChip";
 import { ConversationSnoozeMenu } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationSnoozeMenu";
 import { InboxCell } from "../../../../../../../apps/admin/features/support-hub/components/table/cells";
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 
-const { inboxes, snooze, unsnooze, showError } = vi.hoisted(() => ({
-  inboxes: {
-    data: [{ id: "inbox-1", name: "Donor care" }],
-    isLoading: false,
-    isError: false,
-  },
-  snooze: vi.fn(),
-  unsnooze: vi.fn(),
-  showError: vi.fn(),
-}));
+const unexpected: string[] = [];
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
-  () => ({ useSupportInboxes: () => inboxes }),
-);
-
-vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
-  useSupportNow: () => "2026-04-15T12:00:00.000Z",
-}));
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSnoozeSupportConversation: () => ({
-      mutateAsync: snooze,
-      isPending: false,
-    }),
-    useUnsnoozeSupportConversation: () => ({
-      mutateAsync: unsnooze,
-      isPending: false,
-    }),
-  }),
-);
-
-vi.mock("sonner", () => ({ toast: { error: showError } }));
+function refuse(operation: string): never {
+  unexpected.push(operation);
+  throw new Error(operation);
+}
 
 const conversation: SupportConversation = {
   id: "conversation-1",
@@ -82,28 +64,101 @@ const conversation: SupportConversation = {
   updatedAt: "2026-04-15T12:00:00.000Z",
 };
 
-beforeEach(() => {
-  inboxes.isLoading = false;
-  inboxes.isError = false;
-  snooze.mockReset().mockResolvedValue({});
-  unsnooze.mockReset().mockResolvedValue({});
-  showError.mockReset();
+function render(
+  ui: React.ReactElement,
+  expected?: "PATCH" | "DELETE" | "refused" | "inbox",
+) {
+  vi.setSystemTime(new Date("2026-04-15T12:00:00.000Z"));
+  const { client, wrapper: Queries, fetchSupport } = supportQueries();
+  vi.stubGlobal("fetch", fetchSupport);
+
+  const loading = pendingSupportResponse();
+
+  if (expected === "inbox") {
+    client.setQueryData(supportHubQueryKeys.inboxes, [
+      { id: "inbox-1", name: "Donor care" },
+    ]);
+  }
+
+  fetchSupport.mockImplementation(async (path, init: RequestInit = {}) => {
+    const method = init.method ?? "GET";
+
+    if (
+      expected === "inbox" &&
+      path === "/api/admin/support/inboxes" &&
+      method === "GET"
+    ) {
+      if (fetchSupport.mock.calls.length === 1) {
+        return Response.json({ error: "Unavailable" }, { status: 503 });
+      }
+
+      if (fetchSupport.mock.calls.length === 2) {
+        return await loading.promise;
+      }
+    }
+
+    if (
+      path === "/api/admin/support/conversations/conversation-1/snooze" &&
+      fetchSupport.mock.calls.length === 1 &&
+      method === (expected === "refused" ? "PATCH" : expected)
+    ) {
+      if (expected === "refused") {
+        return Response.json(
+          { error: "Couldn’t save the snooze time." },
+          { status: 409, headers: { [ROUTE_REFUSAL_HEADER]: "1" } },
+        );
+      }
+
+      return Response.json({
+        conversation: { ...supportConversation, id: "conversation-1" },
+      });
+    }
+
+    return refuse(`${method} ${path}`);
+  });
+
+  const view = renderBase(ui, {
+    wrapper: ({ children }) => (
+      <Queries>
+        <SupportNowProvider>{children}</SupportNowProvider>
+      </Queries>
+    ),
+  });
+
+  return { view, client, fetchSupport };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  cleanup();
+
+  if (unexpected.length > 0) {
+    throw new Error(
+      `Unexpected support requests: ${unexpected.splice(0).join(", ")}`,
+    );
+  }
 });
 
-afterEach(cleanup);
-
 describe("conversation display", () => {
-  it("names inboxes without exposing their database identifiers", () => {
-    const view = render(<InboxCell inboxId="inbox-1" />);
+  it("names inboxes without exposing their database identifiers", async () => {
+    const { view, client } = render(<InboxCell inboxId="inbox-1" />, "inbox");
     expect(screen.getByText("Donor care")).toBeTruthy();
     expect(view.container.textContent).not.toContain("inbox-1");
-    inboxes.isError = true;
+    await act(async () => {
+      await client.refetchQueries({ queryKey: supportHubQueryKeys.inboxes });
+    });
     view.rerender(<InboxCell inboxId="inbox-1" />);
     expect(screen.getByText("Inbox unavailable")).toBeTruthy();
-    inboxes.isError = false;
-    inboxes.isLoading = true;
+
+    const reset = client.resetQueries({
+      queryKey: supportHubQueryKeys.inboxes,
+    });
+
     view.rerender(<InboxCell inboxId="inbox-1" />);
     expect(screen.getByText("Loading inbox…")).toBeTruthy();
+    await client.cancelQueries({ queryKey: supportHubQueryKeys.inboxes });
+    await reset;
   });
 
   it.each([
@@ -120,7 +175,11 @@ describe("conversation display", () => {
   });
 
   it("saves a real next-day morning wake time", async () => {
-    render(<ConversationSnoozeMenu conversation={conversation} />);
+    const { fetchSupport } = render(
+      <ConversationSnoozeMenu conversation={conversation} />,
+      "PATCH",
+    );
+
     fireEvent.click(
       screen.getByRole("button", { name: "Snooze conversation" }),
     );
@@ -128,7 +187,15 @@ describe("conversation display", () => {
       await screen.findByRole("menuitem", { name: /^Tomorrow morning/ }),
     );
     const now = new Date("2026-04-15T12:00:00.000Z");
-    expect(snooze).toHaveBeenCalledWith({
+    await waitFor(() =>
+      expect(fetchSupport).toHaveBeenCalledExactlyOnceWith(
+        "/api/admin/support/conversations/conversation-1/snooze",
+        expect.objectContaining({ method: "PATCH" }),
+      ),
+    );
+    const call = fetchSupport.mock.calls[0];
+    assert.isDefined(call);
+    expect(supportWriteBody(call[1])).toEqual({
       conversationId: "conversation-1",
       snoozedUntil: new Date(
         now.getFullYear(),
@@ -140,7 +207,7 @@ describe("conversation display", () => {
   });
 
   it("shows an existing wake time and offers wake up now", async () => {
-    render(
+    const { fetchSupport } = render(
       <ConversationSnoozeMenu
         conversation={{
           ...conversation,
@@ -148,7 +215,9 @@ describe("conversation display", () => {
           snoozedUntil: "2026-04-16T08:00:00.000Z",
         }}
       />,
+      "DELETE",
     );
+
     const trigger = screen.getByRole("button", { name: /^Snoozed until / });
     expect(trigger.textContent).toMatch(/^Snoozed until \S.*\d/);
     expect(trigger.getAttribute("aria-label")).toBeNull();
@@ -156,12 +225,17 @@ describe("conversation display", () => {
     fireEvent.click(
       await screen.findByRole("menuitem", { name: "Wake up now" }),
     );
-    expect(unsnooze).toHaveBeenCalledWith({ conversationId: "conversation-1" });
+    await waitFor(() =>
+      expect(fetchSupport).toHaveBeenCalledExactlyOnceWith(
+        "/api/admin/support/conversations/conversation-1/snooze",
+        expect.objectContaining({ method: "DELETE", body: undefined }),
+      ),
+    );
   });
 
   it("reports a failed snooze instead of an unhandled rejection", async () => {
-    snooze.mockRejectedValue(new Error("Couldn’t save the snooze time."));
-    render(<ConversationSnoozeMenu conversation={conversation} />);
+    const showError = vi.spyOn(toast, "error");
+    render(<ConversationSnoozeMenu conversation={conversation} />, "refused");
     fireEvent.click(
       screen.getByRole("button", { name: "Snooze conversation" }),
     );

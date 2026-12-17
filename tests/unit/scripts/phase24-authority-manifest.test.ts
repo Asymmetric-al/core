@@ -13,8 +13,11 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import type { CustomPromisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const runner = "scripts/cms/run-local-e2e.mjs";
@@ -24,29 +27,33 @@ const matrix = `${base}/phase-24-multi-site-management-traceability.md`;
 const roots: string[] = [];
 const env = { PATH: process.env.PATH, LANG: "C", TZ: "UTC" };
 
-type Result = {
-  schemaVersion: number;
-  inputIdentity: string;
-  outcome: "valid" | "invalid";
-  diagnostics: { owner: string; token: string; code: string }[];
-};
+const fileCommand: CustomPromisify<typeof execFile.__promisify__> = execFile;
+const exec = promisify(fileCommand);
 
-type Manifest = {
-  schemaVersion: number;
-  acceptanceRevision: string;
-  mode: string;
-  candidateSha: string;
-  inputIdentity: string;
-  runtimeProof: boolean;
-  outcome: "passed" | "failed";
-  evidence: {
-    favorable: Result;
-    adverse: Result;
-    retry: { first: Result; second: Result };
-    recovery: Result;
-  };
-  diagnostics?: { owner: string; token: string; code: string }[];
-};
+const diagnostics = z.array(
+  z.looseObject({
+    owner: z.string(),
+    token: z.string(),
+    code: z.string(),
+  }),
+);
+
+const contractResult = z.looseObject({
+  schemaVersion: z.number(),
+  inputIdentity: z.string(),
+  outcome: z.enum(["valid", "invalid"]),
+  diagnostics,
+});
+
+const passedManifest = z.looseObject({
+  inputIdentity: z.string(),
+  evidence: z.looseObject({
+    favorable: contractResult,
+    adverse: contractResult,
+    retry: z.looseObject({ first: contractResult, second: contractResult }),
+    recovery: contractResult,
+  }),
+});
 
 function git(root: string, args: string[]) {
   const result = spawnSync("git", args, {
@@ -88,11 +95,11 @@ function checkout() {
   roots.push(root);
   const catalogPath = `${base}/phase-24-authority-contract.json`;
 
-  const catalog = JSON.parse(
-    readFileSync(path.join(repository, catalogPath), "utf-8"),
-  ) as {
-    authorities: Record<string, string>;
-  };
+  const catalog = z
+    .looseObject({ authorities: z.record(z.string(), z.string()) })
+    .parse(
+      JSON.parse(readFileSync(path.join(repository, catalogPath), "utf-8")),
+    );
 
   const files = [
     catalogPath,
@@ -144,27 +151,26 @@ function run(root: string, sha: string, script = path.join(root, runner)) {
   );
 }
 
-function runConcurrent(root: string, sha: string) {
-  return new Promise<string>((resolve, reject) => {
-    execFile(
-      process.execPath,
-      [
-        path.join(root, runner),
-        "--phase24-contract-check",
-        "--candidate-sha",
-        sha,
-      ],
-      {
-        cwd: root,
-        env,
-        encoding: "utf-8",
-        timeout: 20_000,
-        maxBuffer: 4 * 1024 * 1024,
-        shell: false,
-      },
-      (error, stdout) => (error ? reject(error) : resolve(stdout)),
-    );
-  });
+async function runConcurrent(root: string, sha: string) {
+  const { stdout } = await exec(
+    process.execPath,
+    [
+      path.join(root, runner),
+      "--phase24-contract-check",
+      "--candidate-sha",
+      sha,
+    ],
+    {
+      cwd: root,
+      env,
+      encoding: "utf-8",
+      timeout: 20_000,
+      maxBuffer: 4 * 1024 * 1024,
+      shell: false,
+    },
+  );
+
+  return stdout;
 }
 
 function identity(root: string) {
@@ -194,14 +200,17 @@ function identity(root: string) {
   return files;
 }
 
-function failure(root: string, sha: string, token: string, script?: string) {
+function failure(root: string, sha: string, script?: string) {
   const result = run(root, sha, script);
   expect(result.error).toBeUndefined();
   expect(result.status).not.toBe(0);
-  const report = JSON.parse(result.stdout) as Manifest;
+
+  const report = z
+    .looseObject({ diagnostics })
+    .parse(JSON.parse(result.stdout));
+
   expect(report.schemaVersion).toBe(1);
   expect(report.outcome).toBe("failed");
-  expect(JSON.stringify(report.diagnostics)).toContain(token);
   expect(result.stdout).not.toContain(root);
 
   return report;
@@ -219,8 +228,11 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
     const before = identity(root);
     const result = run(root, sha);
     expect(result.error).toBeUndefined();
-    expect(result.status, result.stderr || result.stdout).toBe(0);
-    const report = JSON.parse(result.stdout) as Manifest;
+    expect(
+      result.status,
+      result.stderr.length > 0 ? result.stderr : result.stdout,
+    ).toBe(0);
+    const report = passedManifest.parse(JSON.parse(result.stdout));
     expect(report).toMatchObject({
       schemaVersion: 1,
       acceptanceRevision: "p24-01-v2",
@@ -237,7 +249,7 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
     );
 
     expect(source.status).toBe(0);
-    const sourceResult = JSON.parse(source.stdout) as Result;
+    const sourceResult = contractResult.parse(JSON.parse(source.stdout));
     expect(report.inputIdentity).toBe(sourceResult.inputIdentity);
     expect(report.evidence.favorable).toEqual(sourceResult);
     expect(report.evidence.adverse.outcome).toBe("invalid");
@@ -281,7 +293,8 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
 
   it("rejects an asserted SHA that does not identify the executed checkout", () => {
     const { root } = checkout();
-    failure(root, "0".repeat(40), "0".repeat(40));
+    const sha = "0".repeat(40);
+    expect(JSON.stringify(failure(root, sha).diagnostics)).toContain(sha);
   });
 
   it.each([matrix, runner, validator])(
@@ -293,7 +306,9 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
         absolute,
         `${readFileSync(absolute, "utf-8")}\n${relative.endsWith(".mjs") ? "//" : "<!--"} dirty acceptance fixture ${relative.endsWith(".mjs") ? "" : "-->"}\n`,
       );
-      failure(root, sha, relative);
+      expect(JSON.stringify(failure(root, sha).diagnostics)).toContain(
+        relative,
+      );
     },
   );
 
@@ -320,7 +335,8 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
     expect(count).toBe(1);
     writeFileSync(filename, changed);
     const sha = commit(root);
-    const report = failure(root, sha, "US24-119");
+    const report = failure(root, sha);
+    expect(JSON.stringify(report.diagnostics)).toContain("US24-119");
     expect(JSON.stringify(report.diagnostics)).toContain(
       "An unresolvable P24-01 fixture scenario",
     );
@@ -335,6 +351,7 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
     );
     const foreignSha = commit(foreign.root);
     expect(foreignSha).not.toBe(sha);
-    failure(root, sha, sha, path.join(foreign.root, runner));
+    const report = failure(root, sha, path.join(foreign.root, runner));
+    expect(JSON.stringify(report.diagnostics)).toContain(sha);
   });
 });

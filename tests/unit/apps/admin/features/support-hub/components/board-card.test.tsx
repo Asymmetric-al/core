@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { BoardCard } from "../../../../../../../apps/admin/features/support-hub/components/board/BoardCard";
 
@@ -53,7 +53,7 @@ const DRAG_PROPS = {
 
 describe("BoardCard a11y", () => {
   it("renders donor name + subject as the accessible label", () => {
-    const onSelect = vi.fn();
+    const onSelect = vi.fn<() => void>();
     render(
       <BoardCard
         conversation={BASE_CONVERSATION}
@@ -108,8 +108,8 @@ describe("BoardCard a11y", () => {
   });
 
   it("offers move actions without nesting the menu inside the conversation button", async () => {
-    const onMove = vi.fn();
-    const onSelect = vi.fn();
+    const onMove = vi.fn<() => void>();
+    const onSelect = vi.fn<() => void>();
     render(
       <BoardCard
         conversation={BASE_CONVERSATION}
@@ -164,10 +164,31 @@ describe("BoardCard a11y", () => {
       unreadCount: 2,
       priority: "urgent",
       labels: [
-        { id: "l-1", name: "Receipts", tone: "info" },
-        { id: "l-2", name: "Gift aid", tone: "neutral" },
-        { id: "l-3", name: "Employer match", tone: "success" },
-      ] as SupportConversation["labels"],
+        {
+          id: "l-1",
+          tenantId: "tenant-1",
+          slug: "receipts",
+          description: null,
+          name: "Receipts",
+          tone: "blue",
+        },
+        {
+          id: "l-2",
+          tenantId: "tenant-1",
+          slug: "gift-aid",
+          description: null,
+          name: "Gift aid",
+          tone: "zinc",
+        },
+        {
+          id: "l-3",
+          tenantId: "tenant-1",
+          slug: "employer-match",
+          description: null,
+          name: "Employer match",
+          tone: "emerald",
+        },
+      ],
     };
 
     render(
@@ -208,9 +229,23 @@ describe("BoardCard a11y", () => {
       ...BASE_CONVERSATION,
       priority: "high",
       labels: [
-        { id: "l-1", name: "High", tone: "warning" },
-        { id: "l-2", name: "Receipts", tone: "info" },
-      ] as SupportConversation["labels"],
+        {
+          id: "l-1",
+          tenantId: "tenant-1",
+          slug: "high",
+          description: null,
+          name: "High",
+          tone: "amber",
+        },
+        {
+          id: "l-2",
+          tenantId: "tenant-1",
+          slug: "receipts",
+          description: null,
+          name: "Receipts",
+          tone: "blue",
+        },
+      ],
     };
 
     render(
@@ -259,7 +294,8 @@ describe("BoardCard badges", () => {
     );
 
     const priority = screen.getByText("Urgent");
-    const row = priority.parentElement!;
+    const row = priority.parentElement;
+    assert.isNotNull(row);
     expect(row.className).not.toMatch(/\bflex-wrap\b/);
     expect(row.className).toMatch(/\bflex-nowrap\b/);
     expect(row.className).toMatch(/\boverflow-hidden\b/);

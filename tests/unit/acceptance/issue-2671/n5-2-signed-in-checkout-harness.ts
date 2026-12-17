@@ -1,6 +1,15 @@
+import { z } from "zod";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 
 import {
   attempt,
@@ -64,20 +73,22 @@ const PROOFS =
   "control_proved_at, attached_at, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at";
 
 export async function website(
-  db: pg.Client,
+  db: Client,
   side: Side,
   isDefault: boolean,
 ): Promise<Website> {
   await role(db, null);
   const host = `site-${randomUUID().slice(0, 8)}.give.example.test`;
 
-  const siteId = (
-    await db.query(
-      `INSERT INTO public.sites (tenant_id, name, is_default, primary_domain)
+  const siteId = readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.sites (tenant_id, name, is_default, primary_domain)
        VALUES ($1, 'Signed-in checkout Site', $2, $3) RETURNING id`,
-      [side.tenant, isDefault, host],
-    )
-  ).rows[0].id as string;
+        [side.tenant, isDefault, host],
+      )
+    ).rows[0],
+  );
 
   await db.query(
     `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project, ${PROOFS})
@@ -89,7 +100,7 @@ export async function website(
 }
 
 export async function siteName(
-  db: pg.Client,
+  db: Client,
   side: Side,
   siteId: string,
   active: boolean,
@@ -112,7 +123,7 @@ export async function siteName(
   return host;
 }
 
-export async function world(db: pg.Client): Promise<World> {
+export async function world(db: Client): Promise<World> {
   const fx = await seedTwoTenants(db);
   const siteA = await website(db, fx.A, true);
   const siteB = await website(db, fx.B, true);
@@ -125,23 +136,25 @@ export async function world(db: pg.Client): Promise<World> {
 }
 
 export async function donorAssignment(
-  db: pg.Client,
+  db: Client,
   tenant: string,
   user: string,
 ) {
   await role(db, null);
 
-  return (
-    await db.query(
-      `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+  return readRowId(
+    (
+      await db.query(
+        `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
        VALUES ($1, $2, 'donor', true) RETURNING id`,
-      [user, tenant],
-    )
-  ).rows[0].id as string;
+        [user, tenant],
+      )
+    ).rows[0],
+  );
 }
 
 export async function giver(
-  db: pg.Client,
+  db: Client,
   donorOf: Side[],
   staffOf: Side[] = [],
   options: { confirmed?: boolean; email?: string } = {},
@@ -178,83 +191,92 @@ export const actorOf = (g: Pick<Giver, "user" | "email" | "confirmed">) => ({
 });
 
 export async function settledDonor(
-  db: pg.Client,
+  db: Client,
   side: Side,
-  gift: Record<string, unknown>,
+  gift: ReturnType<typeof readCommand>,
 ) {
-  const operation = gift.operation_id as string;
+  const operation = readText(gift.operation_id);
   const pi = paymentIntent();
   const claimed = await claim(db, operation);
-  await report(db, operation, claimed.attempt as number, {
+  await report(db, operation, readInteger(claimed.attempt), {
     result: "succeeded",
     provider_object_id: pi,
   });
 
   const event = await storeEvent(db, side, {
     pi,
-    amount: gift.amount as number,
+    amount: readInteger(gift.amount),
     metadata: { asym_operation: operation, asym_intake: gift.donation_id },
   });
 
   const outcome = (await work(db, event.id)).outcome;
   await role(db, null);
 
-  const row = (
-    await db.query(
-      `SELECT d.donor_id, r.party_id
+  const row = readRow(
+    (
+      await db.query(
+        `SELECT d.donor_id, r.party_id
          FROM public.donations AS d
          LEFT JOIN public.donors AS r ON r.id = d.donor_id
         WHERE d.id = $1`,
-      [gift.donation_id],
-    )
-  ).rows[0] as { donor_id: string | null; party_id: string | null };
+        [gift.donation_id],
+      )
+    ).rows[0],
+  );
 
-  return { outcome, donor: row.donor_id, party: row.party_id };
+  return {
+    outcome,
+    donor: row.donor_id === null ? null : readText(row.donor_id),
+    party: row.party_id === null ? null : readText(row.party_id),
+  };
+}
+
+function targetJson(target: Pick<Line, "fund" | "missionary">) {
+  const fund = target.fund === undefined ? {} : { fund_id: target.fund };
+
+  return target.missionary === undefined
+    ? fund
+    : { ...fund, missionary_id: target.missionary };
 }
 
 const lineJson = (l: Line) => ({
-  ...(l.fund === undefined ? {} : { fund_id: l.fund }),
-  ...(l.missionary === undefined ? {} : { missionary_id: l.missionary }),
+  ...targetJson(l),
   amount: l.amount,
 });
 
 export type StepRequest = {
   giver?: Giver | null;
-  actor?: Record<string, unknown> | null;
+  actor?: ReturnType<typeof actorOf> | null;
   key?: string;
   lines?: Line[];
   targets?: { fund?: string; missionary?: string }[];
   fee?: number;
   sourceSite?: string | null;
   repeatCheck?: string;
-  provider?: Record<string, unknown>;
+  provider?: Record<string, { fault: boolean }>;
   address?: string;
   contactEmail?: string;
   returnHost?: string | null;
 };
 
 export function stepRequest(r: StepRequest) {
-  const actor =
-    r.actor === undefined ? (r.giver ? actorOf(r.giver) : null) : r.actor;
+  let { actor } = r;
 
-  return {
+  if (actor === undefined) {
+    actor = r.giver ? actorOf(r.giver) : null;
+  }
+
+  const request = {
     host: CORE_DONOR_NAME,
     key: r.key ?? randomUUID(),
     lines: (r.lines ?? []).map(lineJson),
-    targets: (r.targets ?? []).map((t) => ({
-      ...(t.fund === undefined ? {} : { fund_id: t.fund }),
-      ...(t.missionary === undefined ? {} : { missionary_id: t.missionary }),
-    })),
+    targets: (r.targets ?? []).map(targetJson),
     fee_cover: r.fee ?? 0,
     payment_method: "card",
     is_anonymous: false,
     source_code: null,
     contact: {
-      email:
-        r.contactEmail ??
-        r.giver?.email ??
-        (actor?.email as string | undefined) ??
-        "x@y.test",
+      email: r.contactEmail ?? r.giver?.email ?? actor?.email ?? "x@y.test",
       first_name: "Signed",
       last_name: "Giver",
     },
@@ -263,8 +285,11 @@ export function stepRequest(r: StepRequest) {
     provider: r.provider ?? {},
     repeat_check: r.repeatCheck ?? "clear",
     address: r.address ?? "203.0.113.7",
-    ...(r.returnHost === undefined ? {} : { return_host: r.returnHost }),
   };
+
+  return r.returnHost === undefined
+    ? request
+    : { ...request, return_host: r.returnHost };
 }
 
 export const STEP_SQL = {
@@ -273,20 +298,20 @@ export const STEP_SQL = {
     "SELECT public.signed_in_gift_for_worker($1::uuid, $2, $3::jsonb) AS r",
 } as const;
 
-export function stepArgs(anchor: Anchor, step: string, r: StepRequest) {
+export function stepArgs(anchor: Anchor, name: string, r: StepRequest) {
   return "fund" in anchor
     ? {
         sql: STEP_SQL.fund,
-        params: [anchor.fund, step, JSON.stringify(stepRequest(r))],
+        params: [anchor.fund, name, JSON.stringify(stepRequest(r))],
       }
     : {
         sql: STEP_SQL.missionary,
-        params: [anchor.missionary, step, JSON.stringify(stepRequest(r))],
+        params: [anchor.missionary, name, JSON.stringify(stepRequest(r))],
       };
 }
 
 export async function step(
-  db: pg.Client,
+  db: Client,
   anchor: Anchor,
   name: string,
   r: StepRequest,
@@ -312,15 +337,32 @@ export function answer(a: Attempt) {
     throw new Error(`refused: ${a.code} ${a.message}`);
   }
 
-  return a.rows[0]!.r as Record<string, unknown>;
+  return readCommand(a.rows[0]);
 }
 
-export async function writes(db: pg.Client, tenants: string[]) {
+const writeCounts = z.record(
+  z.enum([
+    "donations",
+    "keys",
+    "lines",
+    "contacts",
+    "donors",
+    "memberships",
+    "outbox",
+    "pauses",
+    "attempts",
+    "audits",
+  ]),
+  z.int(),
+);
+
+export async function writes(db: Client, tenants: string[]) {
   await role(db, null);
 
-  return (
-    await db.query(
-      `SELECT (SELECT count(*)::int FROM public.donations WHERE tenant_id = ANY($1::uuid[])) AS donations,
+  return writeCounts.parse(
+    (
+      await db.query(
+        `SELECT (SELECT count(*)::int FROM public.donations WHERE tenant_id = ANY($1::uuid[])) AS donations,
               (SELECT count(*)::int FROM public.donation_intake_requests WHERE tenant_id = ANY($1::uuid[])) AS keys,
               (SELECT count(*)::int FROM public.donation_intake_lines WHERE tenant_id = ANY($1::uuid[])) AS lines,
               (SELECT count(*)::int FROM public.donation_intake_contacts WHERE tenant_id = ANY($1::uuid[])) AS contacts,
@@ -330,42 +372,45 @@ export async function writes(db: pg.Client, tenants: string[]) {
               (SELECT count(*)::int FROM public.signed_in_repeat_checks WHERE tenant_id = ANY($1::uuid[])) AS pauses,
               (SELECT count(*)::int FROM private.intake_rate_attempts WHERE tenant_id = ANY($1::uuid[])) AS attempts,
               (SELECT count(*)::int FROM public.audit_logs WHERE tenant_id = ANY($1::uuid[])) AS audits`,
-      [tenants],
-    )
-  ).rows[0] as Record<string, number>;
+        [tenants],
+      )
+    ).rows[0],
+  );
 }
 
-export async function giftRow(db: pg.Client, donationId: string) {
+export async function giftRow(db: Client, donationId: string) {
   await role(db, null);
 
-  return (
-    await db.query(
-      `SELECT d.tenant_id, d.site_id, d.entry_surface, d.amount::int,
+  return readRow(
+    (
+      await db.query(
+        `SELECT d.tenant_id, d.site_id, d.entry_surface, d.amount::int,
               c.actor_user_id, c.actor_email
          FROM public.donations AS d
          JOIN public.donation_intake_contacts AS c
            ON c.tenant_id = d.tenant_id AND c.donation_id = d.id
         WHERE d.id = $1`,
-      [donationId],
-    )
-  ).rows[0] as Record<string, unknown>;
-}
-
-export async function revoke(db: pg.Client, assignment: string) {
-  await db.query(
-    "UPDATE authz.memberships SET revoked_at = now() WHERE id = $1",
-    [assignment],
+        [donationId],
+      )
+    ).rows[0],
   );
 }
 
-export async function suspend(db: pg.Client, tenant: string) {
+export async function revoke(db: Client, assignment: string | undefined) {
+  await db.query(
+    "UPDATE authz.memberships SET revoked_at = now() WHERE id = $1",
+    [readText(assignment)],
+  );
+}
+
+export async function suspend(db: Client, tenant: string) {
   await db.query(
     "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
     [tenant],
   );
 }
 
-export async function committedWorld(db: pg.Client) {
+export async function committedWorld(db: Client) {
   await db.query("BEGIN");
 
   try {
@@ -380,7 +425,7 @@ export async function committedWorld(db: pg.Client) {
 }
 
 export async function committedGiver(
-  db: pg.Client,
+  db: Client,
   donorOf: Side[],
   staffOf: Side[] = [],
 ) {
@@ -398,13 +443,13 @@ export async function committedGiver(
 }
 
 export async function twoSessions<T>(
-  db: pg.Client,
+  db: Client,
   url: string,
-  fn: (s1: pg.Client, s2: pg.Client, w: World) => Promise<T>,
+  fn: (s1: Client, s2: Client, w: World) => Promise<T>,
 ): Promise<T> {
-  const s1 = new pg.Client({ connectionString: url });
-  const s2 = new pg.Client({ connectionString: url });
-  const opened: pg.Client[] = [];
+  const s1 = new Client({ connectionString: url });
+  const s2 = new Client({ connectionString: url });
+  const opened: Client[] = [];
   let w: World | undefined;
 
   try {
@@ -422,12 +467,14 @@ export async function twoSessions<T>(
     await db.query("ROLLBACK").catch(() => undefined);
 
     if (w) {
-      const users = (
-        await db.query(
-          "SELECT DISTINCT user_id FROM authz.memberships WHERE tenant_id = ANY($1::uuid[])",
-          [[w.A.tenant, w.B.tenant]],
-        )
-      ).rows.map((r) => r.user_id as string);
+      const users = readRows(
+        (
+          await db.query(
+            "SELECT DISTINCT user_id FROM authz.memberships WHERE tenant_id = ANY($1::uuid[])",
+            [[w.A.tenant, w.B.tenant]],
+          )
+        ).rows,
+      ).map((r) => readText(r.user_id));
 
       await removeRest2aTenants(db, { A: w.A, B: w.B });
       await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
@@ -438,7 +485,7 @@ export async function twoSessions<T>(
 }
 
 export async function stepIn(
-  client: pg.Client,
+  client: Client,
   anchor: Anchor,
   name: string,
   r: StepRequest,
@@ -447,17 +494,22 @@ export async function stepIn(
   await client.query("SET ROLE service_role");
 
   try {
-    return await client.query(sql, params).then(
-      (res) => ({
-        ok: true as const,
-        r: res.rows[0].r as Record<string, unknown>,
-      }),
-      (error: { code?: string; message?: string }) => ({
-        ok: false as const,
-        code: error.code,
-        message: error.message,
-      }),
-    );
+    let result;
+
+    try {
+      result = await client.query(sql, params);
+    } catch (error) {
+      const { code, message } = z
+        .object({
+          code: z.string().optional(),
+          message: z.string().optional(),
+        })
+        .parse(error);
+
+      return { ok: false as const, code, message };
+    }
+
+    return { ok: true as const, r: readCommand(result.rows[0]) };
   } finally {
     await client.query("RESET ROLE");
   }

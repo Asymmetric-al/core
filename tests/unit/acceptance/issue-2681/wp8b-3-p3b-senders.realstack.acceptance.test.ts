@@ -1,7 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { laneChannel } from "./notification-lane-harness";
 import {
@@ -35,8 +44,9 @@ import {
 import { prepareEveNotificationEnvelope } from "../../../../packages/api/src/eve/notifications/envelope";
 import { finding } from "../../packages/api/eve-notification-test-fixture";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
+import { readInteger, readRow } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -44,7 +54,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b 3 P3b: a test send and an operator notification each have one delivery record (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const sides: MailSide[] = [];
     const users: string[] = [];
 
@@ -57,14 +67,14 @@ describe.skipIf(!ADMIN_URL)(
 
     const mailPart = (deps: ReturnType<typeof mailDeps>) =>
       runMailPart({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: serviceClient(ADMIN_URL),
         deps,
         limit: 200,
       });
 
     const callsFor = (p: ReturnType<typeof provider>, s: MailSide) =>
       p.calls.filter((c) =>
-        String(c.options.idempotencyKey ?? "").includes(s.tenant),
+        (c.options.idempotencyKey ?? "").includes(s.tenant),
       );
 
     const testSend = async (
@@ -83,7 +93,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(
         serviceClient(ADMIN_URL).rpc("mail_prepare_test_request", {
           p_expected_tenant_id: s.tenant,
-          p_membership_id: membership.rows[0].id,
+          p_membership_id: readRow(membership.rows[0]).id,
           p_settings_id: null,
           p_request_id: request,
         }),
@@ -149,7 +159,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         if (sides.length > 0) {
-          const tenants = sides.map((side) => side.tenant);
+          const tenants = sides.map((entry) => entry.tenant);
           await db.query(
             "DELETE FROM public.eve_notification_records WHERE tenant_id=ANY($1::uuid[])",
             [tenants],
@@ -210,7 +220,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(JSON.stringify(record)).not.toContain(s.email);
       await db.query(
         "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
-        [record!.id],
+        [readRow(record).id],
       );
       const part = provider();
       await mailPart(mailDeps(ADMIN_URL, part.send));
@@ -220,7 +230,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       await db.query(
         "UPDATE public.email_send_logs SET requested_at = pg_catalog.clock_timestamp() - INTERVAL '24 hours' WHERE id = $1",
-        [record!.id],
+        [readRow(record).id],
       );
       const later = provider();
       await mailPart(mailDeps(ADMIN_URL, later.send));
@@ -340,9 +350,12 @@ describe.skipIf(!ADMIN_URL)(
       [
         "full-width letters",
         (email: string) =>
-          email.replaceAll(/[!-~]/g, (c) =>
-            String.fromCharCode(c.charCodeAt(0) + 0xfe_e0),
-          ),
+          email.replaceAll(/[!-~]/g, (c) => {
+            const point = c.codePointAt(0);
+            assert.isDefined(point);
+
+            return String.fromCodePoint(point + 0xfe_e0);
+          }),
       ],
     ])(
       "a test send to an address whose donor holds it with %s and asked for no contact makes no call",
@@ -442,7 +455,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       const records = await recordsOf(db, s.tenant);
       expect(records).toHaveLength(2);
-      expect(records[0]!.consent).toEqual(records[1]!.consent);
+      expect(readRow(records[0]).consent).toEqual(readRow(records[1]).consent);
     });
 
     it.each([
@@ -528,12 +541,14 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           const row = async () =>
-            (
-              await db.query(
-                "SELECT status, attempt_count, next_attempt_at, lease_token, lease_expires_at, provider_response_class FROM public.eve_notification_records WHERE id = $1",
-                [id],
-              )
-            ).rows[0];
+            readRow(
+              (
+                await db.query(
+                  "SELECT status, attempt_count, next_attempt_at, lease_token, lease_expires_at, provider_response_class FROM public.eve_notification_records WHERE id = $1",
+                  [id],
+                )
+              ).rows[0],
+            );
 
           const defer = (token: string) =>
             serviceClient(ADMIN_URL).rpc("defer_eve_notification_attempt", {
@@ -543,10 +558,15 @@ describe.skipIf(!ADMIN_URL)(
               p_provider_response_class: "rate_limited",
             });
 
-          const dbNow = async () =>
-            new Date(
-              (await db.query("SELECT clock_timestamp() AS t")).rows[0].t,
-            ).getTime();
+          const dbNow = async () => {
+            const { t } = readRow(
+              (await db.query("SELECT clock_timestamp() AS t")).rows[0],
+            );
+
+            assert.instanceOf(t, Date);
+
+            return t.getTime();
+          };
 
           const leased = await row();
 
@@ -567,16 +587,21 @@ describe.skipIf(!ADMIN_URL)(
             lease_expires_at: null,
             provider_response_class: "rate_limited",
           });
-          const dueAt = new Date(deferred.next_attempt_at).getTime();
+          assert.instanceOf(deferred.next_attempt_at, Date);
+          const dueAt = deferred.next_attempt_at.getTime();
           expect(dueAt).toBeGreaterThanOrEqual(before + delay * 1000);
           expect(dueAt).toBeLessThanOrEqual(after + delay * 1000);
           expect(
-            (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.eve_notification_attempts WHERE notification_id = $1",
-                [id],
-              )
-            ).rows[0].n,
+            readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.eve_notification_attempts WHERE notification_id = $1",
+                    [id],
+                  )
+                ).rows[0],
+              ).n,
+            ),
           ).toBe(0);
         } finally {
           await db.query(
@@ -647,10 +672,13 @@ describe.skipIf(!ADMIN_URL)(
       });
       const p = provider([accepted()]);
 
+      assert.isNotNull(record);
+      assert.isDefined(recipient);
+
       const send = (tenantId: string, id: string) =>
         sendEveNotificationEmail({
-          record: { ...record!, tenantId, id },
-          recipient: recipient!,
+          record: { ...record, tenantId, id },
+          recipient,
           sender: SENDER,
           send: p.send,
           supabaseAdmin: client,
@@ -673,8 +701,14 @@ describe.skipIf(!ADMIN_URL)(
         success: true,
       });
       expect(p.calls).toHaveLength(1);
-      expect(p.calls[0]!.options.to).toMatchObject({ email: s.email });
-      expect(p.calls[0]!.options.idempotencyKey).toBe(
+      const [call] = p.calls;
+
+      if (!call) {
+        throw new TypeError("Expected a provider call");
+      }
+
+      expect(call.options.to).toMatchObject({ email: s.email });
+      expect(call.options.idempotencyKey).toBe(
         `eve-notification/${s.tenant}/${notification}`,
       );
       await expect(recordsOf(db, s.tenant)).resolves.toEqual([

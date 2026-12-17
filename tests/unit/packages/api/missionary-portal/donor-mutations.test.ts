@@ -1,7 +1,7 @@
-import { createRequire } from "node:module";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
+import { z } from "zod";
 
 import {
   recordMissionaryDonorActivity,
@@ -15,39 +15,36 @@ const TARGET = {
   donorId: "donor-1",
 };
 
-function entryClient(answer: unknown) {
-  const activity = {
-    select: vi.fn(() => activity),
-    single: vi.fn(() => Promise.resolve({ data: answer, error: null })),
+function entryClient(answer: string | { id: string }) {
+  const rpc: [string, unknown][] = [];
+  const from: string[] = [];
+
+  const client = createFakeSupabaseClient(async () => Response.json(answer));
+  const schema = client.schema("public");
+
+  client.rpc = (...params) => {
+    const [name, args] = params;
+
+    rpc.push([name, args]);
+
+    return schema.rpc(...params);
   };
 
-  return {
-    rpc: vi.fn((name: string) =>
-      name === "record_missionary_partner_activity"
-        ? activity
-        : Promise.resolve({ data: answer, error: null }),
-    ),
-    from: vi.fn(),
+  client.from = (table: string) => {
+    from.push(table);
+    throw new Error("unexpected table read");
   };
+
+  return { client, rpc, from };
 }
 
 describe("missionary donor mutations", () => {
   it("maps zod union validation errors to nested field messages", () => {
-    const requireFromApi = createRequire(
-      path.join(
-        fileURLToPath(
-          new URL("../../../../../packages/api/package.json", import.meta.url),
-        ),
-      ),
-    );
-
-    const { z } = requireFromApi("zod") as typeof import("zod");
-
     const schema = z.union([
       z.object({ tags: z.array(z.string()) }).strict(),
       z
         .object({
-          email: z.string().email(),
+          email: z.email(),
         })
         .strict(),
     ]);
@@ -65,14 +62,14 @@ describe("missionary donor mutations", () => {
     const supabase = entryClient({ id: "activity-1" });
 
     await recordMissionaryDonorActivity({
-      sessionClient: supabase as never,
+      sessionClient: supabase.client,
       ...TARGET,
       activityType: "call",
       note: "Left voicemail",
       now: new Date("2026-05-21T12:00:00.000Z"),
     });
 
-    expect(supabase.rpc).toHaveBeenCalledWith(
+    expect(supabase.rpc).toContainEqual([
       "record_missionary_partner_activity",
       {
         p_tenant_id: "tenant-1",
@@ -82,32 +79,35 @@ describe("missionary donor mutations", () => {
         p_note: "Left voicemail",
         p_date: "2026-05-21T12:00:00.000Z",
       },
-    );
-    expect(supabase.from).not.toHaveBeenCalled();
+    ]);
+    expect(supabase.from).toEqual([]);
   });
 
   it("sends a tags body through update_missionary_partner with no tags in its patch, the caller session naming the worker (D-18, fix round C2: no donor read or update by the route; audit C1 F1: tags are not a missionary's to write)", async () => {
     const supabase = entryClient("donor-1");
 
     await updateMissionaryDonor({
-      sessionClient: supabase as never,
+      sessionClient: supabase.client,
       ...TARGET,
       patch: { tags: ["monthly-partner", "newsletter"] },
     });
 
-    expect(supabase.rpc).toHaveBeenCalledWith("update_missionary_partner", {
-      p_tenant_id: "tenant-1",
-      p_donor_id: "donor-1",
-      p_patch: {},
-    });
-    expect(supabase.from).not.toHaveBeenCalled();
+    expect(supabase.rpc).toContainEqual([
+      "update_missionary_partner",
+      {
+        p_tenant_id: "tenant-1",
+        p_donor_id: "donor-1",
+        p_patch: {},
+      },
+    ]);
+    expect(supabase.from).toEqual([]);
   });
 
   it("builds donor profile updates server-side, with no e-mail and no timestamp from the client (fix round F17 case 1; fix round C2: the entry stamps updated_at)", async () => {
     const supabase = entryClient("donor-1");
 
     await updateMissionaryDonor({
-      sessionClient: supabase as never,
+      sessionClient: supabase.client,
       ...TARGET,
       patch: {
         name: " Ada Lovelace ",
@@ -134,10 +134,9 @@ describe("missionary donor mutations", () => {
       },
     });
 
-    const [, args] = supabase.rpc.mock.calls[0] as [
-      string,
-      { p_patch: Record<string, unknown> },
-    ];
+    const [name, body] = defined(supabase.rpc[0]);
+    expect(name).toBe("update_missionary_partner");
+    const args = z.object({ p_patch: z.looseObject({}) }).parse(body);
 
     expect(args.p_patch).toEqual({
       name: "Ada Lovelace",

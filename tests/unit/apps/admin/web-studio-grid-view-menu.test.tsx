@@ -9,13 +9,21 @@ import {
   within,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { GridViewMenu } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
 import type { GridViewColumn } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
 
-beforeAll(() => {
-  window.matchMedia = ((query: string) => ({
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false,
     media: query,
     onchange: null,
@@ -24,11 +32,12 @@ beforeAll(() => {
     addListener: () => {},
     removeListener: () => {},
     dispatchEvent: () => false,
-  })) as typeof window.matchMedia;
+  }));
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -84,7 +93,12 @@ function StatefulMenu({
         onReorder(order);
         setColumns([
           ...columns.filter((column) => !column.movable),
-          ...order.map((id) => columns.find((column) => column.id === id)!),
+          ...order.map((id) => {
+            const column = columns.find((candidate) => candidate.id === id);
+            assert.isDefined(column);
+
+            return column;
+          }),
         ]);
       }}
     />
@@ -111,7 +125,7 @@ const movableOrder = (panel: HTMLElement) =>
 
 describe("Web Studio View panel columns", () => {
   it("lists the movable columns as a named sortable list and keeps the fixed ones outside it", async () => {
-    const onToggle = vi.fn();
+    const onToggle = vi.fn<() => void>();
     const { panel } = await openMenu({ onToggle });
 
     const list = within(panel).getByRole("list", { name: "Column order" });

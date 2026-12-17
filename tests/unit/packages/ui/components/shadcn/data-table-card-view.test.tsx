@@ -1,7 +1,17 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  renderHook,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import {
+  dataTableFeatures,
+  useTable,
+} from "../../../../../../packages/ui/components/shadcn/data-table/tanstack";
 
 import {
   DataTableCardView,
@@ -10,21 +20,21 @@ import {
 
 type Person = { id: string; name: string };
 
-const rows = [
-  {
-    id: "row-1",
-    original: { id: "person-1", name: "Ada Lovelace" },
-    getIsSelected: () => false,
-    toggleSelected: vi.fn(),
-  },
-] as never;
-
+const ada = { id: "person-1", name: "Ada Lovelace" };
 const rowActions = [{ label: "Edit", onClick: vi.fn() }];
-const getRowModel = vi.fn(() => ({ rows }));
 
-const table = {
-  getRowModel,
-} as never;
+function peopleTable<T extends Person>(data: T[]) {
+  const { result } = renderHook(() =>
+    useTable({
+      features: dataTableFeatures,
+      data,
+      columns: [{ id: "name", accessorFn: (person) => person.name }],
+      getRowId: (_, index) => `row-${index + 1}`,
+    }),
+  );
+
+  return result.current;
+}
 
 afterEach(() => {
   cleanup();
@@ -33,15 +43,10 @@ afterEach(() => {
 
 describe("DataTableCardView row action trigger", () => {
   it("names card row action triggers from the primary field by default", () => {
-    const multiRows = [
-      rows[0],
-      {
-        id: "row-2",
-        original: { id: "person-2", name: "Grace Hopper" },
-        getIsSelected: () => false,
-        toggleSelected: vi.fn(),
-      },
-    ] as never;
+    const multiRows = peopleTable([
+      ada,
+      { id: "person-2", name: "Grace Hopper" },
+    ]).getRowModel().rows;
 
     render(
       <DataTableCardView
@@ -66,13 +71,11 @@ describe("DataTableCardView row action trigger", () => {
   it("uses getRowActionAriaLabel when provided", () => {
     render(
       <DataTableCardView<Person>
-        rows={rows}
+        rows={peopleTable([ada]).getRowModel().rows}
         primaryField="name"
         enableRowSelection={false}
         rowActions={rowActions}
-        getRowActionAriaLabel={(row) =>
-          `Row actions for ${(row.original as Person).name}`
-        }
+        getRowActionAriaLabel={(row) => `Row actions for ${row.original.name}`}
       />,
     );
 
@@ -84,7 +87,7 @@ describe("DataTableCardView row action trigger", () => {
   it("falls back to the shared default row action label without a primary field", () => {
     render(
       <DataTableCardView
-        rows={rows}
+        rows={peopleTable([ada]).getRowModel().rows}
         enableRowSelection={false}
         rowActions={rowActions}
       />,
@@ -96,12 +99,12 @@ describe("DataTableCardView row action trigger", () => {
   });
 
   it("runs card row actions without invoking the row click handler", () => {
-    const onRowClick = vi.fn();
-    const onActionClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
+    const onActionClick = vi.fn<() => void>();
 
     render(
       <DataTableCardView
-        rows={rows}
+        rows={peopleTable([ada]).getRowModel().rows}
         primaryField="name"
         enableRowSelection={false}
         onRowClick={onRowClick}
@@ -122,12 +125,12 @@ describe("DataTableCardView row action trigger", () => {
   });
 
   it("keeps trigger keyboard activation separate from the card keyboard handler", () => {
-    const onRowClick = vi.fn();
-    const onActionClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
+    const onActionClick = vi.fn<() => void>();
 
     render(
       <DataTableCardView
-        rows={rows}
+        rows={peopleTable([ada]).getRowModel().rows}
         primaryField="name"
         enableRowSelection={false}
         onRowClick={onRowClick}
@@ -156,14 +159,15 @@ describe("DataTableCardView row action trigger", () => {
   });
 
   it("renders mobile rows from the table model with forced selection and row actions", () => {
+    const table = peopleTable([ada]);
+    const getRowModel = vi.fn(table.getRowModel);
+    table.getRowModel = getRowModel;
     render(
       <DataTableMobileView<Person>
         table={table}
         primaryField="name"
         rowActions={rowActions}
-        getRowActionAriaLabel={(row) =>
-          `Row actions for ${(row.original as Person).name}`
-        }
+        getRowActionAriaLabel={(row) => `Row actions for ${row.original.name}`}
       />,
     );
 
@@ -178,22 +182,15 @@ describe("DataTableCardView row action trigger", () => {
 });
 
 describe("DataTableCardView clickable card", () => {
-  const detailRows = [
-    {
-      id: "row-1",
-      original: { id: "person-1", name: "Ada Lovelace", email: "ada@x.org" },
-      getIsSelected: () => false,
-      toggleSelected: vi.fn(),
-    },
-  ] as never;
+  const detail = { ...ada, email: "ada@x.org" };
 
   it("keeps the row checkbox and actions out of a button", () => {
     const { container } = render(
       <DataTableCardView
-        rows={detailRows}
+        rows={peopleTable([detail]).getRowModel().rows}
         primaryField="name"
         secondaryField="email"
-        onRowClick={vi.fn()}
+        onRowClick={vi.fn<() => void>()}
         rowActions={rowActions}
       />,
     );
@@ -211,19 +208,19 @@ describe("DataTableCardView clickable card", () => {
     });
 
     for (const control of [checkbox, trigger]) {
-      expect(control.parentElement?.closest('[role="button"], button')).toBe(
-        null,
-      );
+      expect(
+        control.parentElement?.closest('[role="button"], button'),
+      ).toBeNull();
     }
 
     expect(screen.getAllByRole("button")).toHaveLength(2);
   });
 
   it("opens the row from its primary text exactly once", () => {
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     render(
       <DataTableCardView
-        rows={detailRows}
+        rows={peopleTable([detail]).getRowModel().rows}
         primaryField="name"
         secondaryField="email"
         onRowClick={onRowClick}
@@ -240,10 +237,10 @@ describe("DataTableCardView clickable card", () => {
   });
 
   it("still opens the row from a pointer click elsewhere on the card", () => {
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     render(
       <DataTableCardView
-        rows={detailRows}
+        rows={peopleTable([detail]).getRowModel().rows}
         primaryField="name"
         secondaryField="email"
         onRowClick={onRowClick}
@@ -262,7 +259,7 @@ describe("DataTableCardView clickable card", () => {
   it("shows the primary text as plain text when the card does not open", () => {
     render(
       <DataTableCardView
-        rows={detailRows}
+        rows={peopleTable([detail]).getRowModel().rows}
         primaryField="name"
         enableRowSelection={false}
       />,
@@ -273,10 +270,10 @@ describe("DataTableCardView clickable card", () => {
   });
 
   it("opens the row from the secondary text when there is no primary text", () => {
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     render(
       <DataTableCardView
-        rows={detailRows}
+        rows={peopleTable([detail]).getRowModel().rows}
         secondaryField="email"
         enableRowSelection={false}
         onRowClick={onRowClick}
@@ -288,30 +285,39 @@ describe("DataTableCardView clickable card", () => {
   });
 
   it('falls back to "Select row" without a primary field', () => {
-    render(<DataTableCardView rows={detailRows} />);
+    render(
+      <DataTableCardView rows={peopleTable([detail]).getRowModel().rows} />,
+    );
 
     expect(screen.getByRole("checkbox", { name: "Select row" })).toBeTruthy();
   });
 
   it("gives a card without primary or secondary text one open button", () => {
-    const onRowClick = vi.fn();
-    render(<DataTableCardView rows={detailRows} onRowClick={onRowClick} />);
+    const onRowClick = vi.fn<() => void>();
+    render(
+      <DataTableCardView
+        rows={peopleTable([detail]).getRowModel().rows}
+        onRowClick={onRowClick}
+      />,
+    );
 
     const buttons = screen.getAllByRole("button");
     expect(buttons).toHaveLength(1);
     expect(buttons[0]?.tagName).toBe("BUTTON");
     expect(buttons[0]?.getAttribute("aria-label")).toBe("Open row");
-    fireEvent.click(buttons[0]!);
+    const button = buttons[0];
+    assert.isDefined(button);
+    fireEvent.click(button);
     expect(onRowClick).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ id: "row-1" }),
     );
   });
 
   it("keeps the open button beside the row actions without card text", () => {
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     render(
       <DataTableCardView
-        rows={detailRows}
+        rows={peopleTable([detail]).getRowModel().rows}
         onRowClick={onRowClick}
         rowActions={rowActions}
       />,
@@ -323,16 +329,11 @@ describe("DataTableCardView clickable card", () => {
   });
 
   it("treats whitespace-only card text as missing", () => {
-    const blankRows = [
-      {
-        id: "row-1",
-        original: { id: "person-1", name: "  ", email: " " },
-        getIsSelected: () => false,
-        toggleSelected: vi.fn(),
-      },
-    ] as never;
+    const blankRows = peopleTable([
+      { id: "person-1", name: "  ", email: " " },
+    ]).getRowModel().rows;
 
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     render(
       <DataTableCardView
         rows={blankRows}
@@ -346,21 +347,18 @@ describe("DataTableCardView clickable card", () => {
     const buttons = screen.getAllByRole("button");
     expect(buttons).toHaveLength(1);
     expect(buttons[0]?.getAttribute("aria-label")).toBe("Open row");
-    fireEvent.click(buttons[0]!);
+    const button1 = buttons[0];
+    assert.isDefined(button1);
+    fireEvent.click(button1);
     expect(onRowClick).toHaveBeenCalledOnce();
   });
 
   it("opens from the secondary text when the primary text is blank", () => {
-    const blankPrimaryRows = [
-      {
-        id: "row-1",
-        original: { id: "person-1", name: "  ", email: "ada@x.org" },
-        getIsSelected: () => false,
-        toggleSelected: vi.fn(),
-      },
-    ] as never;
+    const blankPrimaryRows = peopleTable([
+      { id: "person-1", name: "  ", email: "ada@x.org" },
+    ]).getRowModel().rows;
 
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     render(
       <DataTableCardView
         rows={blankPrimaryRows}
@@ -374,7 +372,9 @@ describe("DataTableCardView clickable card", () => {
     const buttons = screen.getAllByRole("button");
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).toBe(screen.getByRole("button", { name: "ada@x.org" }));
-    fireEvent.click(buttons[0]!);
+    const button2 = buttons[0];
+    assert.isDefined(button2);
+    fireEvent.click(button2);
     expect(onRowClick).toHaveBeenCalledOnce();
   });
 });

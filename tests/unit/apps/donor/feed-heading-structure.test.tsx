@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -9,10 +9,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import type * as RealFeedPostsModule from "../../../../packages/database/hooks/donor-feed-posts";
-import type * as EngagementModule from "@asym/ui/components/ministry-update";
 
 const feed = vi.hoisted(() => ({
   /** The loaded updates; undefined while nothing is cached. */
@@ -45,10 +44,12 @@ vi.mock("@asym/database/hooks", async () => ({
       "../../../../packages/database/hooks/donor-feed-posts",
     );
 
-    return (post: { author_name?: string }) =>
-      feed.realNames
-        ? real.postAuthorName(post as never)
-        : (post.author_name ?? "Anna");
+    return (
+      post: Parameters<typeof real.postAuthorName>[0] & {
+        author_name?: string;
+      },
+    ) =>
+      feed.realNames ? real.postAuthorName(post) : (post.author_name ?? "Anna");
   })(),
   formatPostRelativeTime: () => "Today",
   postTitle: (post: { title: string }) => post.title,
@@ -57,35 +58,24 @@ vi.mock("@asym/database/hooks", async () => ({
   postImages: (post: { images?: string[] }) => post.images ?? [],
 }));
 
-const engagement = vi.hoisted(() => ({
-  transport: null as ReturnType<
-    typeof EngagementModule.createMemoryEngagementTransport
-  > | null,
-}));
+const reactions =
+  vi.fn<(path: string, init?: RequestInit) => Promise<Response>>();
 
-// Keep the actual shared reaction UI/engine; inject only its public transport
-// seam so these page tests never contact a service.
-vi.mock("@asym/ui/components/ministry-update", async (importOriginal) => {
-  const actual = await importOriginal<typeof EngagementModule>();
-  engagement.transport = actual.createMemoryEngagementTransport();
-
-  return {
-    ...actual,
-    ReactionBar: (props: EngagementModule.ReactionBarProps) => (
-      <actual.ReactionBar {...props} transport={engagement.transport!} />
-    ),
-  };
-});
-
-// Use the real read-only renderer without loading the unrelated editor barrel.
-vi.mock("@asym/ui/components/shadcn/rich-text-editor", async () => ({
-  PostContent: (
-    await import("../../../../packages/ui/components/shadcn/rich-text-editor/post-content")
-  ).PostContent,
-}));
+const unexpected: string[] = [];
 
 const { default: DonorFeedPage } =
   await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/feed/page-client");
+
+function Observer() {
+  return {
+    observe() {},
+    unobserve() {},
+    disconnect() {},
+    takeRecords() {
+      return [];
+    },
+  };
+}
 
 beforeEach(() => {
   // Nothing cached until a test loads something, as when the page opens.
@@ -100,22 +90,39 @@ beforeEach(() => {
   feed.accessDenied = false;
   feed.isNextPageError = false;
   feed.realNames = false;
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
+  vi.stubGlobal("IntersectionObserver", Observer);
+  reactions.mockReset().mockImplementation(async (path, init) => {
+    if (
+      path === "/api/posts/reaction-capability-anna/like" &&
+      init?.method === "POST"
+    ) {
+      return Response.json({ applied: true });
+    }
+
+    unexpected.push(`${init?.method ?? "GET"} ${path}`);
+    throw new Error("Unexpected engagement request");
+  });
+  vi.stubGlobal("fetch", reactions);
 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
-it.each(["error", "empty", "post"])(
+/** What the page's polite live regions currently say. */
+function announced() {
+  return screen
+    .queryAllByRole("status")
+    .map((status) => status.textContent?.trim() ?? "")
+    .filter(Boolean);
+}
+
+test.each(["error", "empty", "post"])(
   "keeps a coherent rendered heading outline in the %s state",
   (state) => {
     if (state === "error") {
@@ -150,16 +157,14 @@ it.each(["error", "empty", "post"])(
     );
     expect(headings[0].textContent).toBe("Updates");
     expect(headings[1].textContent).toBe(
-      state === "error"
-        ? "Couldn’t load updates"
-        : state === "empty"
-          ? "No updates yet"
-          : "Field update",
+      new Map([
+        ["error", "Couldn’t load updates"],
+        ["empty", "No updates yet"],
+        ["post", "Field update"],
+      ]).get(state),
     );
 
-    if (state === "post") {
-      expect(screen.getByText("Anna")).toBeTruthy();
-    }
+    expect(screen.queryByText("Anna") !== null).toBe(state === "post");
   },
 );
 
@@ -190,7 +195,7 @@ function twoPosts() {
   ];
 }
 
-it("shows supported feed capabilities without unfinished actions or mock sharing", () => {
+test("shows supported feed capabilities without unfinished actions or mock sharing", () => {
   feed.data = twoPosts();
   render(<DonorFeedPage />);
   expect(screen.queryAllByRole("button", { name: "Follow" })).toHaveLength(0);
@@ -226,7 +231,7 @@ function mixedPosts() {
   ];
 }
 
-it("filters by the update types that exist, in sentence case", async () => {
+test("filters by the update types that exist, in sentence case", async () => {
   feed.data = mixedPosts();
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
@@ -256,7 +261,7 @@ it("filters by the update types that exist, in sentence case", async () => {
   await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(3));
 });
 
-it("keeps the type chips on one row that scrolls sideways, so none sits alone", () => {
+test("keeps the type chips on one row that scrolls sideways, so none sits alone", () => {
   feed.data = mixedPosts();
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
@@ -265,21 +270,20 @@ it("keeps the type chips on one row that scrolls sideways, so none sits alone", 
   expect(group.className).not.toMatch(/\bflex-wrap\b/);
   expect(group.className).toMatch(/\bw-max\b/);
   const scrollArea = group.closest<HTMLElement>('[data-slot="scroll-area"]');
-  expect(scrollArea).not.toBeNull();
+  assert.isNotNull(scrollArea);
   // Room inside the scroller for the focus ring, offset outside it so the
   // chips stay aligned with the page column.
   expect(group.className).toMatch(/\bp-1\b/);
-  expect(scrollArea!.className).toMatch(/(^|\s)-m-1(\s|$)/);
+  expect(scrollArea.className).toMatch(/(^|\s)-m-1(\s|$)/);
 });
 
-it("scrolls a focused chip clear of the faded edge so its focus ring shows", () => {
+test("scrolls a focused chip clear of the faded edge so its focus ring shows", () => {
   feed.data = mixedPosts();
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
 
-  const rail = group.closest<HTMLElement>(
-    '[data-slot="scroll-area-viewport"]',
-  )!;
+  const rail = group.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+  assert.isNotNull(rail);
 
   let scrollLeft = 0;
   Object.defineProperty(rail, "scrollLeft", {
@@ -291,7 +295,7 @@ it("scrolls a focused chip clear of the faded edge so its focus ring shows", () 
   });
 
   const bounds = (left: number, right: number) =>
-    ({ left, right, top: 0, bottom: 32, width: right - left }) as DOMRect;
+    new DOMRect(left, 0, right - left, 32);
 
   rail.getBoundingClientRect = () => bounds(0, 300);
 
@@ -328,7 +332,7 @@ it("scrolls a focused chip clear of the faded edge so its focus ring shows", () 
   expect(scrollLeft).toBe(100);
 });
 
-it("offers a missionary filter only when updates come from more than one", () => {
+test("offers a missionary filter only when updates come from more than one", () => {
   feed.data = twoPosts();
   render(<DonorFeedPage />);
   expect(screen.queryByRole("combobox", { name: "Missionary" })).toBeNull();
@@ -338,7 +342,7 @@ it("offers a missionary filter only when updates come from more than one", () =>
   expect(screen.getByRole("combobox", { name: "Missionary" })).toBeTruthy();
 });
 
-it("shows every photo in an update, not only the first", () => {
+test("shows every photo in an update, not only the first", () => {
   const [anna] = twoPosts();
   feed.data = [
     {
@@ -350,14 +354,7 @@ it("shows every photo in an update, not only the first", () => {
     },
   ];
   // Embla (the carousel) reads media queries and observes its size.
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
+  vi.stubGlobal("ResizeObserver", Observer);
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addListener() {},
@@ -373,7 +370,7 @@ it("shows every photo in an update, not only the first", () => {
   expect(screen.getByAltText("Field update (2 of 2)")).toBeTruthy();
 });
 
-it("puts an update’s photo between its title and its text", () => {
+test("puts an update’s photo between its title and its text", () => {
   const [anna] = twoPosts();
   feed.data = [{ ...anna, images: ["https://images.unsplash.com/photo-a"] }];
   render(<DonorFeedPage />);
@@ -386,23 +383,25 @@ it("puts an update’s photo between its title and its text", () => {
   expect(photo.compareDocumentPosition(text) & following).toBeTruthy();
 });
 
-it("WP7 2a: loads an update's custody photo from its own address, unoptimized, so the reader's own session reads it", () => {
+test("WP7 2a: loads an update's custody photo from its own address, unoptimized, so the reader's own session reads it", () => {
   const [anna] = twoPosts();
   const address = "/api/media/0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
   feed.data = [{ ...anna, images: [address] }];
   render(<DonorFeedPage />);
-  expect((screen.getByAltText("Field update") as HTMLImageElement).src).toBe(
+  expect(screen.getByAltText<HTMLImageElement>("Field update").src).toBe(
     new URL(address, document.baseURI).href,
   );
 });
 
-it("retains the real reaction bar and targets the selected post relationship", async () => {
+test("retains the real reaction bar and targets the selected post relationship", async () => {
   feed.data = twoPosts().map((post) => ({
     ...post,
     id: `reaction-${post.id}`,
   }));
   render(<DonorFeedPage />);
   const cards = screen.getAllByRole("article");
+  assert.isDefined(cards[0]);
+  assert.isDefined(cards[1]);
   fireEvent.click(within(cards[0]).getByRole("button", { name: "Love 2" }));
   await within(cards[0]).findByRole("button", { name: "Love 3" });
   expect(within(cards[1]).getByRole("button", { name: "Love 9" })).toBeTruthy();
@@ -411,26 +410,21 @@ it("retains the real reaction bar and targets the selected post relationship", a
     within(cards[0]).getByRole("button", { name: "Comments 4" }),
   ).toBeTruthy();
   await waitFor(() =>
-    expect(
-      engagement.transport!.calls.some(
-        (call) =>
-          call.method === "setReaction" &&
-          call.args[0] === "reaction-capability-anna" &&
-          call.args[1] === "love" &&
-          call.args[2] === true,
-      ),
-    ).toBe(true),
+    expect(reactions).toHaveBeenCalledExactlyOnceWith(
+      "/api/posts/reaction-capability-anna/like",
+      expect.objectContaining({ method: "POST" }),
+    ),
   );
 });
 
-it("opens on the update a link points to", async () => {
+test("opens on the update a link points to", async () => {
   feed.data = mixedPosts();
   window.history.replaceState(null, "", "#update-capability-ben");
-  const scrolled = vi.fn();
+  const scrolled = vi.fn<() => void>();
   Element.prototype.scrollIntoView = scrolled;
   render(<DonorFeedPage />);
 
-  const target = document.getElementById("update-capability-ben");
+  const target = document.querySelector("#update-capability-ben");
   await waitFor(() => expect(document.activeElement).toBe(target));
   expect(scrolled).toHaveBeenCalledWith(
     expect.objectContaining({ block: "start" }),
@@ -440,7 +434,7 @@ it("opens on the update a link points to", async () => {
 
 // The feed loads a page at a time, so the end of what's loaded is not the
 // end of the feed while the server says there is more.
-it("offers more updates instead of claiming the end while more remain", () => {
+test("offers more updates instead of claiming the end while more remain", () => {
   feed.data = twoPosts();
   feed.hasMore = true;
   render(<DonorFeedPage />);
@@ -449,7 +443,7 @@ it("offers more updates instead of claiming the end while more remain", () => {
   expect(feed.loadMore).toHaveBeenCalledOnce();
 });
 
-it("hides loaded articles after access is denied", () => {
+test("hides loaded articles after access is denied", () => {
   feed.data = twoPosts();
   feed.error = Object.assign(new Error("Denied"), { status: 403 });
   feed.accessDenied = true;
@@ -462,7 +456,7 @@ it("hides loaded articles after access is denied", () => {
   expect(feed.retry).toHaveBeenCalledOnce();
 });
 
-it("says the donor is caught up only at the real end of the feed", () => {
+test("says the donor is caught up only at the real end of the feed", () => {
   feed.data = twoPosts();
   render(<DonorFeedPage />);
   expect(screen.getByText("You’re all caught up.")).toBeTruthy();
@@ -471,7 +465,7 @@ it("says the donor is caught up only at the real end of the feed", () => {
   ).toBeNull();
 });
 
-it("keeps loaded updates and offers a retry when a later page fails", () => {
+test("keeps loaded updates and offers a retry when a later page fails", () => {
   feed.data = twoPosts();
   feed.error = new Error("Offline fixture");
   feed.hasMore = true;
@@ -489,22 +483,28 @@ it("keeps loaded updates and offers a retry when a later page fails", () => {
   expect(feed.retry).toHaveBeenCalledOnce();
 });
 
-it("offers the update types as one group with a single tab stop and arrow keys", async () => {
+test("offers the update types as one group with a single tab stop and arrow keys", async () => {
   feed.data = mixedPosts();
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
   const chips = within(group).getAllByRole("button");
   expect(group.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
-  expect(chips[0]!.tabIndex).toBe(0);
+  const chip1 = chips[0];
+  assert.isDefined(chip1);
+  expect(chip1.tabIndex).toBe(0);
 
-  chips[0]!.focus();
-  fireEvent.keyDown(chips[0]!, { key: "ArrowRight" });
+  const chip2 = chips[0];
+  assert.isDefined(chip2);
+  chip2.focus();
+  const chip3 = chips[0];
+  assert.isDefined(chip3);
+  fireEvent.keyDown(chip3, { key: "ArrowRight" });
   await waitFor(() => expect(document.activeElement).toBe(chips[1]));
   // Moving focus does not filter; pressing a chip does.
   expect(screen.getAllByRole("article")).toHaveLength(3);
 });
 
-it("never leaves the update type filter without a choice", async () => {
+test("never leaves the update type filter without a choice", async () => {
   feed.data = mixedPosts();
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
@@ -527,21 +527,23 @@ it("never leaves the update type filter without a choice", async () => {
   expect(screen.getAllByRole("article")).toHaveLength(2);
 });
 
-it("keeps the filled and outline button look on the update type chips", () => {
+test("keeps the filled and outline button look on the update type chips", () => {
   feed.data = mixedPosts();
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
   const [all, other] = within(group).getAllByRole("button");
-  expect(all!.className).toMatch(/\bbg-primary\b/);
-  expect(other!.className).toMatch(/\bbg-background\b/);
+  assert.isDefined(all);
+  assert.isDefined(other);
+  expect(all.className).toMatch(/\bbg-primary\b/);
+  expect(other.className).toMatch(/\bbg-background\b/);
 
-  for (const chip of [all!, other!]) {
+  for (const chip of [all, other]) {
     expect(chip.className).not.toMatch(/data-pressed:|hover:bg-muted/);
     expect(chip.className).toMatch(/\bh-8\b/);
   }
 });
 
-it("names each update after its title, or its author when it has none", () => {
+test("names each update after its title, or its author when it has none", () => {
   const [anna] = twoPosts();
   feed.data = [
     anna,
@@ -558,7 +560,7 @@ it("names each update after its title, or its author when it has none", () => {
   expect(screen.getByRole("article", { name: "Ben" })).toBeTruthy();
 });
 
-it("ties each update's reaction buttons to that update", () => {
+test("ties each update's reaction buttons to that update", () => {
   const [anna, other] = twoPosts();
   feed.data = [
     anna,
@@ -573,21 +575,24 @@ it("ties each update's reaction buttons to that update", () => {
   ];
   render(<DonorFeedPage />);
   const [first, second, untitled] = screen.getAllByRole("article");
+  assert.isDefined(first);
+  assert.isDefined(second);
+  assert.isDefined(untitled);
 
   for (const name of ["Love 2", "Pray 3", "Comments 4"]) {
     expect(
-      within(first!).getByRole("button", { name, description: "Field update" }),
+      within(first).getByRole("button", { name, description: "Field update" }),
     ).toBeTruthy();
   }
 
   expect(
-    within(second!).getByRole("button", {
+    within(second).getByRole("button", {
       name: "Love 9",
       description: "Second update",
     }),
   ).toBeTruthy();
   expect(
-    within(untitled!).getByRole("button", {
+    within(untitled).getByRole("button", {
       name: "Love 2",
       description: "Ben 1 min read · Today",
     }),
@@ -601,7 +606,7 @@ const nextPost = {
   content: "Next page news",
 };
 
-it("keeps focus on Load more while it loads, then moves it to the first new update", () => {
+test("keeps focus on Load more while it loads, then moves it to the first new update", () => {
   feed.data = twoPosts();
   feed.hasMore = true;
   const view = render(<DonorFeedPage />);
@@ -628,7 +633,7 @@ it("keeps focus on Load more while it loads, then moves it to the first new upda
   );
 });
 
-it("moves focus to Try again when a page fails, and on to the new update once it loads", () => {
+test("moves focus to Try again when a page fails, and on to the new update once it loads", () => {
   feed.data = twoPosts();
   feed.hasMore = true;
   const view = render(<DonorFeedPage />);
@@ -662,7 +667,7 @@ it("moves focus to Try again when a page fails, and on to the new update once it
   );
 });
 
-it("keeps the keyboard place when Show all updates clears the filters", async () => {
+test("keeps the keyboard place when Show all updates clears the filters", async () => {
   feed.data = mixedPosts();
   const view = render(<DonorFeedPage />);
   fireEvent.click(
@@ -679,7 +684,7 @@ it("keeps the keyboard place when Show all updates clears the filters", async ()
   expect(document.activeElement).toBe(screen.getAllByRole("article")[0]);
 });
 
-it("moves focus to the first update when a retry loads the feed", () => {
+test("moves focus to the first update when a retry loads the feed", () => {
   feed.error = new Error("Offline fixture");
   const view = render(<DonorFeedPage />);
   const retry = screen.getByRole("button", { name: "Try again" });
@@ -704,7 +709,7 @@ function failToLoadFeed() {
   return { view, retry };
 }
 
-it("shows Try again as busy while a loaded empty feed reloads, and reloads once", () => {
+test("shows Try again as busy while a loaded empty feed reloads, and reloads once", () => {
   // The feed loaded with no updates, then a refresh failed.
   feed.data = [];
   const { view, retry } = failToLoadFeed();
@@ -732,7 +737,7 @@ it("shows Try again as busy while a loaded empty feed reloads, and reloads once"
   );
 });
 
-it("moves focus to the first update when a reload works after access was denied over cached pages", () => {
+test("moves focus to the first update when a reload works after access was denied over cached pages", () => {
   // Pages are cached, yet the hook hides them once access is denied.
   feed.data = twoPosts();
   feed.error = Object.assign(new Error("Denied"), { status: 403 });
@@ -761,7 +766,7 @@ it("moves focus to the first update when a reload works after access was denied 
   );
 });
 
-it("keeps Try again in place while the feed loads afresh", () => {
+test("keeps Try again in place while the feed loads afresh", () => {
   const { view, retry } = failToLoadFeed();
   fireEvent.click(retry);
 
@@ -783,7 +788,7 @@ it("keeps Try again in place while the feed loads afresh", () => {
   );
 });
 
-it("keeps Try again busy while an offline reload waits for the connection", () => {
+test("keeps Try again busy while an offline reload waits for the connection", () => {
   const { view, retry } = failToLoadFeed();
   const alert = screen.getByRole("alert");
   fireEvent.click(retry);
@@ -818,7 +823,7 @@ it("keeps Try again busy while an offline reload waits for the connection", () =
   );
 });
 
-it("says so again when an offline reload fails once the connection returns", () => {
+test("says so again when an offline reload fails once the connection returns", () => {
   const { view, retry } = failToLoadFeed();
   const firstAlert = screen.getByRole("alert");
   fireEvent.click(retry);
@@ -836,7 +841,7 @@ it("says so again when an offline reload fails once the connection returns", () 
   expect(screen.getByRole("alert")).not.toBe(firstAlert);
 });
 
-it("shows the feed loading while a first load waits offline for the connection", () => {
+test("shows the feed loading while a first load waits offline for the connection", () => {
   // Offline with nothing cached, TanStack Query pauses the first load: nothing
   // has loaded or failed and nothing is fetching, yet the feed has not
   // answered.
@@ -860,7 +865,7 @@ it("shows the feed loading while a first load waits offline for the connection",
   expect(screen.getAllByRole("article")).toHaveLength(2);
 });
 
-it("still says there are no updates while a refresh of an empty feed waits offline", () => {
+test("still says there are no updates while a refresh of an empty feed waits offline", () => {
   // Loaded and empty, so a refresh waiting for the connection has nothing
   // new to show yet.
   feed.data = [];
@@ -870,7 +875,7 @@ it("still says there are no updates while a refresh of an empty feed waits offli
   expect(screen.queryByRole("status", { name: "Loading updates" })).toBeNull();
 });
 
-it("keeps saying why the feed couldn’t load while it tries again", () => {
+test("keeps saying why the feed couldn’t load while it tries again", () => {
   feed.error = Object.assign(new Error("Denied"), { status: 403 });
   feed.accessDenied = true;
   const view = render(<DonorFeedPage />);
@@ -891,7 +896,7 @@ it("keeps saying why the feed couldn’t load while it tries again", () => {
   expect(alert.textContent).toBe(reason);
 });
 
-it("returns to Try again and says so again each time the reload fails", () => {
+test("returns to Try again and says so again each time the reload fails", () => {
   const { view, retry } = failToLoadFeed();
   const firstAlert = screen.getByRole("alert");
   fireEvent.click(retry);
@@ -927,7 +932,7 @@ it("returns to Try again and says so again each time the reload fails", () => {
   expect(document.activeElement).toBe(retry);
 });
 
-it("says so again when a loaded empty feed’s reload fails again", () => {
+test("says so again when a loaded empty feed’s reload fails again", () => {
   feed.data = [];
   const { view, retry } = failToLoadFeed();
   const firstAlert = screen.getByRole("alert");
@@ -949,7 +954,7 @@ it("says so again when a loaded empty feed’s reload fails again", () => {
   );
 });
 
-it.each([
+test.each([
   ["after a loaded empty feed’s refresh failed", false],
   ["through a fresh load", true],
 ])(
@@ -969,21 +974,20 @@ it.each([
     // Later the connection returns and the feed refetches by itself, removing
     // the button the keyboard is on. With nothing cached it loads afresh
     // first; with a result cached the error stays while it refetches.
-    if (freshLoad) {
-      feed.error = null;
-      feed.isLoading = true;
-      view.rerender(<DonorFeedPage />);
-      expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
-      feed.isLoading = false;
-    } else {
-      feed.isFetching = true;
-      view.rerender(<DonorFeedPage />);
-      expect(screen.getByRole("button", { name: "Try again" })).toBe(retry);
-      expect(document.activeElement).toBe(retry);
-      feed.isFetching = false;
-      feed.error = null;
-    }
+    feed.error = freshLoad ? null : feed.error;
+    feed.isLoading = freshLoad;
+    feed.isFetching = !freshLoad;
+    view.rerender(<DonorFeedPage />);
 
+    const retrying = freshLoad
+      ? screen.queryByRole("button", { name: /Try/ })
+      : screen.getByRole("button", { name: "Try again" });
+
+    expect(retrying).toBe(freshLoad ? null : retry);
+    expect(document.activeElement).toBe(freshLoad ? document.body : retry);
+    feed.isLoading = false;
+    feed.isFetching = false;
+    feed.error = null;
     feed.data = twoPosts();
     view.rerender(<DonorFeedPage />);
     expect(screen.getAllByRole("article")).toHaveLength(2);
@@ -993,7 +997,7 @@ it.each([
   },
 );
 
-it.each([
+test.each([
   ["it recovers on its own after a failed Try again", true],
   ["Try again works", false],
 ])(
@@ -1005,8 +1009,9 @@ it.each([
     if (pressFails) {
       feed.error = new Error("Still offline");
       view.rerender(<DonorFeedPage />);
-      expect(document.activeElement).toBe(retry);
     }
+
+    expect(document.activeElement).toBe(retry);
 
     feed.error = null;
     feed.data = twoPosts();
@@ -1041,7 +1046,7 @@ function failToRefreshFeed() {
   return { view, retry };
 }
 
-it("moves focus to the first update when a refresh recovers on its own while Try again under the updates has focus", () => {
+test("moves focus to the first update when a refresh recovers on its own while Try again under the updates has focus", () => {
   const { view } = failToRefreshFeed();
 
   // Later the connection returns and the feed refreshes by itself; the
@@ -1057,7 +1062,7 @@ it("moves focus to the first update when a refresh recovers on its own while Try
   );
 });
 
-it("keeps focus on the button when a refresh that recovers on its own leaves more to load", () => {
+test("keeps focus on the button when a refresh that recovers on its own leaves more to load", () => {
   const { view, retry } = failToRefreshFeed();
 
   feed.isFetching = true;
@@ -1070,7 +1075,7 @@ it("keeps focus on the button when a refresh that recovers on its own leaves mor
   expect(document.activeElement).toBe(retry);
 });
 
-it("leaves focus alone when the feed recovers on its own while nothing has focus", () => {
+test("leaves focus alone when the feed recovers on its own while nothing has focus", () => {
   feed.error = new Error("Offline fixture");
   const view = render(<DonorFeedPage />);
   expect(document.activeElement).toBe(document.body);
@@ -1086,7 +1091,7 @@ it("leaves focus alone when the feed recovers on its own while nothing has focus
   ).toBe(false);
 });
 
-it("takes the reader to the first new update even while more pages remain", () => {
+test("takes the reader to the first new update even while more pages remain", () => {
   feed.data = twoPosts();
   feed.hasMore = true;
   const view = render(<DonorFeedPage />);
@@ -1109,7 +1114,7 @@ it("takes the reader to the first new update even while more pages remain", () =
 // Offline, TanStack Query pauses the fetch a press starts: the page re-renders
 // with nothing loading (a paused fetch is not fetching), and the fetch runs
 // once the connection returns.
-it.each([
+test.each([
   ["the last page", false],
   ["a page with more after it", true],
 ])(
@@ -1145,7 +1150,7 @@ it.each([
   },
 );
 
-it("takes the reader to the new update when a page’s Try again waits offline", () => {
+test("takes the reader to the new update when a page’s Try again waits offline", () => {
   feed.data = twoPosts();
   feed.hasMore = true;
   feed.error = new Error("Offline fixture");
@@ -1180,7 +1185,7 @@ it("takes the reader to the new update when a page’s Try again waits offline",
   );
 });
 
-it("takes the reader to the first update when a refresh’s Try again waits offline", () => {
+test("takes the reader to the first update when a refresh’s Try again waits offline", () => {
   feed.data = twoPosts();
   feed.error = new Error("Offline fixture");
   const view = render(<DonorFeedPage />);
@@ -1218,7 +1223,7 @@ it("takes the reader to the first update when a refresh’s Try again waits offl
   );
 });
 
-it("says so again, with focus kept on Try again, when a page fails again", () => {
+test("says so again, with focus kept on Try again, when a page fails again", () => {
   feed.data = twoPosts();
   feed.hasMore = true;
   feed.error = new Error("Offline fixture");
@@ -1250,7 +1255,7 @@ it("says so again, with focus kept on Try again, when a page fails again", () =>
   expect(screen.getAllByRole("article")).toHaveLength(2);
 });
 
-it("shows a refresh’s Try again as busy until it answers, and says so again when it fails again", () => {
+test("shows a refresh’s Try again as busy until it answers, and says so again when it fails again", () => {
   feed.data = twoPosts();
   feed.error = new Error("Offline fixture");
   const view = render(<DonorFeedPage />);
@@ -1288,7 +1293,7 @@ async function chooseMissionary(name: string) {
   fireEvent.click(option);
 }
 
-it("still names the chosen missionary once a refresh takes their updates away", async () => {
+test("still names the chosen missionary once a refresh takes their updates away", async () => {
   feed.data = mixedPosts();
   const view = render(<DonorFeedPage />);
   await chooseMissionary("Ben");
@@ -1310,7 +1315,7 @@ it("still names the chosen missionary once a refresh takes their updates away", 
   ).toContain("Ben");
 });
 
-it("keeps the chosen type's chip pressed once a refresh takes its updates away", async () => {
+test("keeps the chosen type's chip pressed once a refresh takes its updates away", async () => {
   feed.data = mixedPosts();
   const view = render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
@@ -1336,15 +1341,7 @@ it("keeps the chosen type's chip pressed once a refresh takes its updates away",
   expect(chip.getAttribute("aria-pressed")).toBe("true");
 });
 
-/** What the page's polite live regions currently say. */
-function announced() {
-  return screen
-    .queryAllByRole("status")
-    .map((status) => status.textContent?.trim() ?? "")
-    .filter(Boolean);
-}
-
-it("says how many updates match while a filter narrows the feed, from one region present from the start", async () => {
+test("says how many updates match while a filter narrows the feed, from one region present from the start", async () => {
   feed.data = mixedPosts();
   const view = render(<DonorFeedPage />);
   const atFirstPaint = screen.getAllByRole("status");
@@ -1367,6 +1364,7 @@ it("says how many updates match while a filter narrows the feed, from one region
         "1 update matches: Prayer request, out of 3 loaded",
     );
 
+  assert.isDefined(region);
   expect(atFirstPaint).toContain(region);
 
   fireEvent.click(
@@ -1382,13 +1380,13 @@ it("says how many updates match while a filter narrows the feed, from one region
     screen.getByRole("heading", { name: "No updates match" }),
   ).toBeTruthy();
   expect(announced()).toEqual(["No updates match: Story, out of 1 loaded"]);
-  expect(region!.textContent).toBe("No updates match: Story, out of 1 loaded");
+  expect(region.textContent).toBe("No updates match: Story, out of 1 loaded");
 
   fireEvent.click(screen.getByRole("button", { name: "Show all updates" }));
   expect(announced()).toEqual([]);
 });
 
-it("names the filter, so two types with the same number of updates each get a count said", async () => {
+test("names the filter, so two types with the same number of updates each get a count said", async () => {
   const [anna, other] = twoPosts();
   feed.data = [
     { ...anna, post_type: "Story" },
@@ -1414,7 +1412,7 @@ it("names the filter, so two types with the same number of updates each get a co
   expect(announced()).toEqual(["1 update matches: Story, out of 2 loaded"]);
 });
 
-it("says a page loaded even when it brings no new match for the filter", async () => {
+test("says a page loaded even when it brings no new match for the filter", async () => {
   feed.data = mixedPosts();
   feed.hasMore = true;
   const view = render(<DonorFeedPage />);
@@ -1463,7 +1461,7 @@ const organizationPost = {
   comment_count: 0,
 };
 
-it("renders an organization's update, which has no author, under the real author fallback (AL-2678 r1, F8; B6: the real name helper, not the mock)", () => {
+test("renders an organization's update, which has no author, under the real author fallback (AL-2678 r1, F8; B6: the real name helper, not the mock)", () => {
   feed.realNames = true;
   feed.data = [organizationPost];
   render(<DonorFeedPage />);
@@ -1471,7 +1469,7 @@ it("renders an organization's update, which has no author, under the real author
   expect(screen.getByText("Missionary")).toBeTruthy();
 });
 
-it("groups updates by worker across logins and keeps unassigned updates together under the organization (AL-2678 r1, C4)", async () => {
+test("groups updates by worker across logins and keeps unassigned updates together under the organization (AL-2678 r1, C4)", async () => {
   feed.realNames = true;
 
   const cedar = {
@@ -1514,7 +1512,7 @@ it("groups updates by worker across logins and keeps unassigned updates together
   expect(screen.getAllByRole("article")).toHaveLength(2);
 });
 
-it("WP7 2b: renders a worker custody author photo and withholds legacy author avatar addresses", async () => {
+test("WP7 2b: renders a worker custody author photo and withholds legacy author avatar addresses", async () => {
   const loadedSources: string[] = [];
   vi.stubGlobal(
     "Image",

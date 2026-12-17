@@ -2,34 +2,37 @@ import { QueryProvider } from "../../../../../../packages/database/providers/que
 import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
+import { z } from "zod";
 import Moderation from "../../../../../../apps/admin/app/(app)/feed/content-moderation-page-client";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { normalizesToNothing } from "../../../../../../packages/api/src/admin/workers/safety-text";
 
-const fixtureIdentity = vi.hoisted(() => ({
-  tenant: { id: "tenant-a" },
-  user: { id: "user-a" },
-  role: "admin",
-  capabilities: [] as string[],
-  hasCapability(capability: string) {
-    return this.capabilities.includes(capability);
-  },
-}));
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 
-export const identity = fixtureIdentity;
+export const identity = {
+  capabilities: ["updates.review"],
+};
 
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => fixtureIdentity,
-}));
-
-vi.mock("@asym/lib/hooks/use-locale-format", () => ({
-  useLocaleFormat: () => ({ formatDateTime: () => "Formatted post date" }),
-}));
+const user = { id: "user-a", email: null };
 
 export const WORKER = "6f7a1c2e-0000-4000-8000-000000000001";
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const review = z.object({
+  decision: z.enum(["approve", "reject", "withdraw"]),
+  reason: z.string().max(500).optional(),
+  version: z.number().min(1).refine(Number.isInteger).optional(),
+});
+
+const publicationPolicy = z.object({
+  ministryAssignmentId: z.string().regex(UUID),
+  path: z.enum(["update", "profile"]),
+  mode: z.enum(["review", "automatic"]),
+  reason: z.string().max(500),
+});
 
 const WAITING = {
   id: "waiting",
@@ -72,7 +75,10 @@ type Fault =
   | "lost"
   | "dropped"
   | "forbidden"
-  | { wait: Promise<void>; then?: "fail" | "lost" | "dropped" | "forbidden" };
+  | {
+      wait: Promise<void>;
+      outcome?: "fail" | "lost" | "dropped" | "forbidden";
+    };
 
 export const NOTHING_CHANGED = "Something went wrong. Nothing was changed.";
 
@@ -102,13 +108,13 @@ export function stubServer(
   const nextFault = async () => {
     const fault = faults.shift();
 
-    if (typeof fault !== "object") {
+    if (!(fault instanceof Object)) {
       return fault;
     }
 
     await fault.wait;
 
-    return fault.then;
+    return fault.outcome;
   };
 
   const policies = new Map([
@@ -129,23 +135,13 @@ export function stubServer(
     Response.json({ error }, { status });
 
   const decide = (url: string, body: unknown): Response | "commit" => {
-    const { decision, version, reason } = (body ?? {}) as {
-      decision?: string;
-      version?: unknown;
-      reason?: unknown;
-    };
+    const result = review.safeParse(body);
 
-    if (
-      !["approve", "reject", "withdraw"].includes(decision ?? "") ||
-      (reason !== undefined &&
-        (typeof reason !== "string" || reason.length > 500)) ||
-      (version !== undefined &&
-        (typeof version !== "number" ||
-          !Number.isInteger(version) ||
-          version < 1))
-    ) {
+    if (!result.success) {
       return refuse(400, "Invalid review");
     }
+
+    const { decision, version, reason } = result.data;
 
     if (
       decision !== "approve" &&
@@ -180,13 +176,14 @@ export function stubServer(
       return refuse(409, "The update changed since it was read");
     }
 
+    const states = {
+      approve: "approved",
+      reject: "rejected",
+      withdraw: "withdrawn",
+    };
+
     Object.assign(post, {
-      review_state:
-        decision === "approve"
-          ? "approved"
-          : decision === "reject"
-            ? "rejected"
-            : "withdrawn",
+      review_state: states[decision],
       review_reason: decision === "approve" ? null : reason,
     });
 
@@ -194,10 +191,15 @@ export function stubServer(
   };
 
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/auth/session") {
+      return Response.json({ user });
+    }
+
     const method = init?.method ?? "GET";
 
     if (method !== "GET") {
-      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      const raw = z.string().nullish().parse(init?.body);
+      const body: unknown = raw ? JSON.parse(raw) : null;
       sent.push({ url, method, body });
 
       if (url.includes("/profile-revisions")) {
@@ -244,23 +246,13 @@ export function stubServer(
         return refuse(403, "Forbidden: requires safety.restrict_publication");
       }
 
-      const { ministryAssignmentId, path, mode, reason } = (body ?? {}) as {
-        ministryAssignmentId?: unknown;
-        path?: unknown;
-        mode?: unknown;
-        reason?: unknown;
-      };
+      const result = publicationPolicy.safeParse(body);
 
-      if (
-        typeof ministryAssignmentId !== "string" ||
-        !UUID.test(ministryAssignmentId) ||
-        (path !== "update" && path !== "profile") ||
-        (mode !== "review" && mode !== "automatic") ||
-        typeof reason !== "string" ||
-        reason.length > 500
-      ) {
+      if (!result.success) {
         return refuse(400, "Invalid policy");
       }
+
+      const { ministryAssignmentId, path, mode, reason } = result.data;
 
       if (normalizesToNothing(reason)) {
         return refuse(400, "Give a reason.");
@@ -351,7 +343,16 @@ export function stubServer(
 export function mount() {
   return render(
     <QueryProvider>
-      <Moderation />
+      <MCProvider
+        initialState={createMCBootstrapState({
+          role: "admin",
+          tenantId: "tenant-a",
+          userId: user.id,
+          capabilities: identity.capabilities,
+        })}
+      >
+        <Moderation />
+      </MCProvider>
     </QueryProvider>,
   );
 }

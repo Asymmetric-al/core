@@ -3,11 +3,13 @@
  * in 6392694469). Owned by Acceptance.
  */
 import { existsSync, readFileSync } from "node:fs";
-
+import { isString } from "../../helpers/workflow-values";
+import { z } from "zod";
 /**
  * Spec §5 In 1: the one migration this issue adds, by exact name. The version
  * is a reservation (§10); if Samson renumbers it, change only this line.
  */
+
 export const MIGRATION =
   "supabase/migrations/20261025070000_force_rls_tenant_tables.sql";
 
@@ -25,7 +27,7 @@ export const RULING = "Samson Q5 + clash 2, Oct 24, 2026";
  * pinned to one reviewer or day, so later reviewed entries comply.
  */
 export function reviewedByProblem(value: unknown): string | null {
-  if (typeof value !== "string") {
+  if (!isString(value)) {
     return "not a string";
   }
 
@@ -35,7 +37,7 @@ export function reviewedByProblem(value: unknown): string | null {
     return `"${value}" is not "<reviewer>, YYYY-MM-DD"`;
   }
 
-  if (!/\p{L}/u.test(m[1]!)) {
+  if (m[1] === undefined || !/\p{L}/u.test(m[1])) {
     return `"${value}" has no reviewer name`;
   }
 
@@ -91,15 +93,27 @@ export type Entry = {
   reviewed_by: string;
 };
 
+const exceptionList = z.looseObject({
+  entries: z.array(
+    z.looseObject({
+      table: z.string(),
+      outcome: z.string(),
+      reason: z.string(),
+      code_paths: z.array(z.string()),
+      reviewed_by: z.string(),
+    }),
+  ),
+});
+
 export function exceptions(): Entry[] {
   const raw = read(EXCEPTIONS);
 
-  return raw ? (JSON.parse(raw) as { entries: Entry[] }).entries : [];
+  return raw ? exceptionList.parse(JSON.parse(raw)).entries : [];
 }
 
 /** A code_paths item to a repo file: strips ":line" and " (+...)" notes, maps `api/`. */
 export function codePathFile(p: string) {
-  const f = p.split(/[\s:(]/)[0]!;
+  const f = p.replace(/[\s:(][\s\S]*/, "");
 
   return f.startsWith("api/") ? `packages/api/src/${f.slice(4)}` : f;
 }
@@ -112,12 +126,12 @@ const words = (s: string) => s.split(/\s+/).filter(Boolean);
  * (56 + workflow_work_claims, F† after #2250, + donor_feed_preferences after
  * #2260, which gives it own-row policies: S 68 -> 67, F 57 -> 58).
  */
-const S_PATHS: Record<string, string> = {
+const S_PATHS = {
   email_suppressions: "email/consent.ts",
   gift_receipt_records: "giving/receipt-record.ts",
   mission_control_queues: "admin/mission-control-tasks/store.ts",
   mission_control_task_events: "admin/mission-control-tasks/store.ts",
-};
+} satisfies Record<string, string>;
 
 export const S = Object.fromEntries(
   Object.entries(S_PATHS).map(([t, f]) => [t, words(f)]),

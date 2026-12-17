@@ -1,5 +1,15 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
+
+import type {
+  DocumentData,
+  DocumentRule,
+} from "../../../apps/admin/src/cms/tenancy/tenant-scoped";
+
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TENANT = "00000000-0000-4000-8000-000000000101";
 const OTHER = "00000000-0000-4000-8000-000000000102";
@@ -83,6 +93,7 @@ const funds = [
 
 const state = { session: true, headers: {} as Record<string, string> };
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Page-family checks must inspect both scope headers at client construction and vary session and reference ownership without reading live missionary or fund rows.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(
     (
@@ -108,42 +119,44 @@ vi.mock("@supabase/ssr", () => ({
         ) => {
           if (fn === "web_studio_missionary_subject") {
             return {
-              data: missionaries
-                .filter(
-                  (row) =>
-                    row.tenant_id === args.p_tenant_id &&
-                    row.id === args.p_missionary_id &&
-                    !row.do_not_publish,
-                )
-                .map((row) => ({
-                  id: row.id,
-                  public_name: row.public_name,
-                  security_level: row.security_level,
-                  security_level_source: row.security_level_source,
-                })),
+              data: missionaries.flatMap((row) =>
+                row.tenant_id === args.p_tenant_id &&
+                row.id === args.p_missionary_id &&
+                !row.do_not_publish
+                  ? [
+                      {
+                        id: row.id,
+                        public_name: row.public_name,
+                        security_level: row.security_level,
+                        security_level_source: row.security_level_source,
+                      },
+                    ]
+                  : [],
+              ),
               error: null,
             };
           }
 
           if (fn === "web_studio_fund_subject") {
             return {
-              data: funds
-                .filter(
-                  (row) =>
-                    row.tenant_id === args.p_tenant_id &&
-                    row.id === args.p_fund_id &&
-                    row.system_purpose === null &&
-                    !row.do_not_publish,
-                )
-                .map((row) => ({
-                  id: row.id,
-                  public_name: row.public_name,
-                  public_description: row.public_description,
-                  is_active: row.is_active,
-                  missionary_id: row.missionary_id,
-                  worker_security_level: null,
-                  worker_security_level_source: null,
-                })),
+              data: funds.flatMap((row) =>
+                row.tenant_id === args.p_tenant_id &&
+                row.id === args.p_fund_id &&
+                row.system_purpose === null &&
+                !row.do_not_publish
+                  ? [
+                      {
+                        id: row.id,
+                        public_name: row.public_name,
+                        public_description: row.public_description,
+                        is_active: row.is_active,
+                        missionary_id: row.missionary_id,
+                        worker_security_level: null,
+                        worker_security_level_source: null,
+                      },
+                    ]
+                  : [],
+              ),
               error: null,
             };
           }
@@ -155,19 +168,13 @@ vi.mock("@supabase/ssr", () => ({
   ),
 }));
 
-type Rule = (
-  args: Record<string, unknown>,
-) => Promise<{ path: string; message: string }[]>;
-
-let pageFamilyRule: Rule;
+let pageFamilyRule: DocumentRule;
 
 beforeAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
   ({ pageFamilyRule } =
-    (await import("../../../apps/admin/src/cms/tenancy/page-rules")) as unknown as {
-      pageFamilyRule: Rule;
-    });
+    await import("../../../apps/admin/src/cms/tenancy/page-rules"));
 });
 
 const actor = {
@@ -179,15 +186,28 @@ const actor = {
   isTenantAdmin: false,
 };
 
-function judge(
-  merged: Record<string, unknown>,
+async function judge(
+  merged: DocumentData,
   {
-    user = actor as Record<string, unknown> | null,
+    user = actor,
     cookie = "sb-token=1",
-  } = {},
+  }: { user?: typeof actor | null; cookie?: string } = {},
 ) {
-  return pageFamilyRule({
-    req: { user, headers: new Headers(cookie ? { cookie } : {}), context: {} },
+  const payload = new BasePayload();
+  payload.config = await (
+    await import("../../../apps/admin/payload.config")
+  ).default;
+
+  const req = await createPayloadRequest({
+    payload,
+    user,
+    req: { headers: new Headers(cookie ? { cookie } : {}) },
+  });
+
+  const { url: _url, ...request } = req;
+
+  return await pageFamilyRule({
+    req: request,
     operation: "create",
     data: merged,
     merged,

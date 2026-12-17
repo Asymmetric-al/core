@@ -4,8 +4,13 @@ import { isValidElement, Suspense } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 import type * as AuthContextModule from "../../../../packages/auth/context";
 import type { AuthContext } from "../../../../packages/auth/context";
+import { PortalDocument } from "@asym/auth/portal-document";
+import DonorDashboardLayout from "../../../../apps/donor/app/(dashboard)/donor-dashboard/layout";
+import { DonorPortalFrameSkeleton } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/donor-portal-frame-skeleton";
+import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 /**
  * The donor portal renders inside a document scope taken from the person's
@@ -24,9 +29,6 @@ const h = vi.hoisted(() => ({
   auth: vi.fn(),
   linkRedirect: vi.fn(),
   unassignedRedirect: vi.fn(),
-  redirect: vi.fn((path: string) => {
-    throw new Error(`redirect:${path}`);
-  }),
 }));
 
 vi.mock("@asym/api/auth/donor-portal-admission", () => ({
@@ -38,23 +40,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContextModule>()),
   getAuthContext: h.auth,
 }));
-
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  redirect: h.redirect,
-}));
-
-// The header's own behaviour has its own suites; here it is a marker.
-vi.mock(
-  "../../../../apps/donor/features/donor/components/donor-portal-header",
-  () => ({ DonorPortalHeader: () => null }),
-);
-
-import { PortalDocument } from "@asym/auth/portal-document";
-
-import DonorDashboardLayout from "../../../../apps/donor/app/(dashboard)/donor-dashboard/layout";
-import { DonorPortalFrameSkeleton } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/donor-portal-frame-skeleton";
-import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
 const USER = "00000000-0000-4000-9000-0000000000d1";
 const TENANT = "00000000-0000-0000-0000-000000000001";
@@ -88,7 +73,7 @@ function donorAuth(overrides: Partial<AuthContext> = {}): AuthContext {
     },
     assignmentDenial: null,
     ...overrides,
-  } as AuthContext;
+  };
 }
 
 /** Every element in `node`'s subtree, through `children` only. */
@@ -97,11 +82,11 @@ function elementsIn(node: ReactNode): ReactElement[] {
     return node.flatMap(elementsIn);
   }
 
-  if (!isValidElement(node)) {
+  if (!isValidElement<{ children?: ReactNode }>(node)) {
     return [];
   }
 
-  const children = (node.props as { children?: ReactNode }).children;
+  const { children } = node.props;
 
   return [node, ...elementsIn(children)];
 }
@@ -112,25 +97,34 @@ function layoutTree() {
   const tree = DonorDashboardLayout({ children: page });
   const boundary = elementsIn(tree).find((el) => el.type === Suspense);
   expect(boundary, "the layout's Suspense boundary").toBeDefined();
-  const props = boundary!.props as { fallback: ReactNode; children: ReactNode };
-  const gate = props.children as ReactElement<{ children: ReactNode }>;
 
-  return { tree, boundary: boundary!, fallback: props.fallback, gate };
+  if (!isValidElement<React.SuspenseProps>(boundary)) {
+    throw new Error("Expected the layout Suspense boundary");
+  }
+
+  const { fallback, children: gate } = boundary.props;
+
+  if (!isValidElement<{ children: ReactNode }>(gate)) {
+    throw new Error("Expected the donor gate inside Suspense");
+  }
+
+  return { tree, boundary, fallback, gate };
 }
 
 async function openGate(gate: ReactElement<{ children: ReactNode }>) {
-  const render = gate.type as (props: {
-    children: ReactNode;
-  }) => Promise<ReactElement>;
+  const result = await resolveAsyncElement(gate);
 
-  return await render(gate.props);
+  if (!isValidElement<React.ComponentProps<typeof PortalDocument>>(result)) {
+    throw new Error("Expected the donor gate to render the portal document");
+  }
+
+  return result;
 }
 
 beforeEach(() => {
   h.auth.mockReset();
   h.linkRedirect.mockReset().mockResolvedValue(null);
   h.unassignedRedirect.mockReset().mockResolvedValue("/auth/claim");
-  h.redirect.mockClear();
 });
 
 afterEach(() => cleanup());
@@ -164,10 +158,7 @@ describe("the donor portal layout", () => {
     expect(h.auth).toHaveBeenCalledWith(undefined, { roleClass: "donor" });
     expect(document.type).toBe(PortalDocument);
 
-    const { scope, children } = document.props as {
-      scope: unknown;
-      children: ReactNode;
-    };
+    const { scope, children } = document.props;
 
     expect(scope).toEqual({
       userId: USER,
@@ -185,9 +176,9 @@ describe("the donor portal layout", () => {
   it("sends unlinked donors and verified unassigned givers to claim behind the shell", async () => {
     h.auth.mockResolvedValue(donorAuth());
     h.linkRedirect.mockResolvedValue("/auth/claim");
-    await expect(openGate(layoutTree().gate)).rejects.toThrow(
-      "redirect:/auth/claim",
-    );
+    await expect(openGate(layoutTree().gate)).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/auth/claim;307;",
+    });
     h.auth.mockResolvedValue(
       donorAuth({
         isAuthenticated: false,
@@ -196,16 +187,16 @@ describe("the donor portal layout", () => {
         memberships: [],
       }),
     );
-    await expect(openGate(layoutTree().gate)).rejects.toThrow(
-      "redirect:/auth/claim",
-    );
+    await expect(openGate(layoutTree().gate)).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/auth/claim;307;",
+    });
     expect(h.unassignedRedirect).toHaveBeenCalledOnce();
   });
 
   it.each([
     [
       "a signed-out visitor goes to sign in",
-      donorAuth({ isAuthenticated: false, userId: null } as never),
+      donorAuth({ isAuthenticated: false, userId: null }),
       "/login?next=/donor-dashboard",
     ],
     [
@@ -222,19 +213,21 @@ describe("the donor portal layout", () => {
           },
         ],
         assignment: null,
-      } as never),
+      }),
       "/no-access",
     ],
     [
       "a donor with live memberships in two tenants is refused until WP3",
-      donorAuth({ assignment: null } as never),
+      donorAuth({ assignment: null }),
       "/no-access",
     ],
   ])("%s", async (_case, auth, destination) => {
     h.auth.mockResolvedValue(auth);
     const { gate } = layoutTree();
 
-    await expect(openGate(gate)).rejects.toThrow(`redirect:${destination}`);
+    await expect(openGate(gate)).rejects.toMatchObject({
+      digest: `NEXT_REDIRECT;replace;${destination};307;`,
+    });
   });
 
   it("holds the header's place with a frame that keeps the skip target and reads no portal data", () => {

@@ -1,4 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
+import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+
 import { MotionProvider } from "@asym/lib/motion-provider";
 import {
   cleanup,
@@ -6,6 +9,7 @@ import {
   render,
   screen,
   within,
+  waitFor,
 } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -13,31 +17,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { DashboardHome } from "../../../../packages/missionary/components/dashboard-home";
 import { SupportCard } from "../../../../packages/missionary/components/home/home-cards";
 
-const mocks = vi.hoisted(() => ({
-  query: vi.fn(),
-  metrics: vi.fn(),
-  refetch: vi.fn(),
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryPortalSnapshot: mocks.query,
-  usePendingFollowRequestCount: () => ({ data: 0 }),
-}));
-
-vi.mock("@asym/lib/hooks", async () => {
-  const { useLocaleFormat } =
-    await import("../../../../packages/lib/hooks/use-locale-format");
-
-  return {
-    useAuth: () => ({ profile: { id: "auth-fixture" }, loading: false }),
-    useDonationMetrics: mocks.metrics,
-    useLocaleFormat,
-  };
-});
-
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
+const mocks = { refetch: vi.fn<() => void>() };
+const unexpected: string[] = [];
 
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", {
@@ -65,7 +46,13 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  getQueryClient().clear();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
 const snapshot = {
@@ -77,29 +64,43 @@ const snapshot = {
   ministryUpdates: [],
 };
 
-const metric = { total: 0, change: null, trend: "neutral", data: [] };
+async function failedHome() {
+  const client = getQueryClient();
+  client.setQueryDefaults(["missionary", "portal"], { retry: false });
+  const pending = Promise.withResolvers<Response>();
+  const retry = vi.fn(() => pending.promise);
+  let initial = true;
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    const request = `${init?.method ?? "GET"} ${path}`;
 
-function portal(state: Record<string, unknown>) {
-  mocks.query.mockReturnValue({
-    data: undefined,
-    isLoading: false,
-    error: null,
-    refetch: mocks.refetch,
-    ...state,
+    if (
+      request === "GET /api/missionaries/explicit-fixture/metrics?months=25"
+    ) {
+      return Response.json({ currency: "USD", donations: [] });
+    }
+
+    if (request === "GET /api/follower-requests?status=pending") {
+      return Response.json({ requests: [] });
+    }
+
+    if (request === "GET /api/missionary/portal") {
+      if (initial) {
+        initial = false;
+        throw new Error("Local fixture failure");
+      }
+
+      return await retry();
+    }
+
+    unexpected.push(request);
+    throw new Error(request);
   });
-  mocks.metrics.mockReturnValue({
-    currency: "USD",
-    thisMonth: metric,
-    lastMonth: metric,
-    yearToDate: metric,
-    monthlyBreakdown: [],
-    isLoading: false,
-    error: null,
-    retry: vi.fn(),
-  });
+  render(<QueryClientProvider client={client}>{home()}</QueryClientProvider>);
+  await screen.findByRole("button", { name: "Try again" });
+
+  return { retry, pending };
 }
 
-// A new element each time, so a rerender reads the hook mocks again.
 const home = () => (
   <MotionProvider>
     <DashboardHome missionaryId="explicit-fixture" />
@@ -116,37 +117,32 @@ function pressTryAgain() {
 }
 
 describe("home page Try again", () => {
-  it("keeps focus on the button while retrying, then lands on the page heading", () => {
-    portal({ error: new Error("Local fixture failure") });
-    const view = render(home());
+  it("keeps focus on the button while retrying, then lands on the page heading", async () => {
+    const { retry, pending } = await failedHome();
     const button = pressTryAgain();
-    expect(mocks.refetch).toHaveBeenCalledOnce();
 
-    portal({ isLoading: true });
-    view.rerender(home());
+    await waitFor(() => expect(retry).toHaveBeenCalledOnce());
     expect(button.isConnected).toBe(true);
     expect(document.activeElement).toBe(button);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(button.textContent).toBe("Trying again…");
     expect(screen.queryByLabelText("Loading your home page")).toBeNull();
 
-    portal({ data: snapshot });
-    view.rerender(home());
+    pending.resolve(Response.json({ portal: snapshot }));
+    await waitFor(() => expect(button.isConnected).toBe(false));
     expect(button.isConnected).toBe(false);
     expect(document.activeElement).toBe(
       screen.getByRole("heading", { level: 1, name: "Welcome back, Jordan" }),
     );
   });
 
-  it("leaves focus on the button and announces again when the retry fails again", () => {
-    portal({ error: new Error("Local fixture failure") });
-    const view = render(home());
+  it("leaves focus on the button and announces again when the retry fails again", async () => {
+    const { retry, pending } = await failedHome();
     const firstAlert = screen.getByRole("alert");
     const button = pressTryAgain();
-    portal({ isLoading: true });
-    view.rerender(home());
-    portal({ error: new Error("Still failing") });
-    view.rerender(home());
+    await waitFor(() => expect(retry).toHaveBeenCalledOnce());
+    pending.reject(new Error("Still failing"));
+    await waitFor(() => expect(button.textContent).toBe("Try again"));
     expect(document.activeElement).toBe(button);
     expect(button.getAttribute("aria-disabled")).not.toBe("true");
     expect(button.textContent).toBe("Try again");

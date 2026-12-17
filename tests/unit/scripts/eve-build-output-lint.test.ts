@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { ESLint } from "eslint";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   invoke,
@@ -60,7 +61,11 @@ describe("Eve generated build output", () => {
       );
 
       expect(result.status).toBe(0);
-      const report = JSON.parse(result.stdout) as { number_of_files: number };
+
+      const report = z
+        .object({ number_of_files: z.number() })
+        .parse(JSON.parse(result.stdout));
+
       expect(report.number_of_files).toBe(0);
     },
     timeout,
@@ -87,7 +92,11 @@ describe("Eve generated build output", () => {
       );
 
       expect([0, 1]).toContain(result.status);
-      const report = JSON.parse(result.stdout) as { number_of_files: number };
+
+      const report = z
+        .object({ number_of_files: z.number() })
+        .parse(JSON.parse(result.stdout));
+
       expect(report.number_of_files).toBe(1);
     },
     timeout,

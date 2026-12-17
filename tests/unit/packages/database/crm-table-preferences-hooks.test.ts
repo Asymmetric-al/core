@@ -1,10 +1,11 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
+import { isString } from "../../helpers/workflow-values";
 import { isCrmNamedViewsQueryEnabled } from "../../../../packages/database/hooks/admin-crm-named-views";
 import {
   ADMIN_CRM_TABLE_PREFERENCES_QUERY_KEY,
@@ -50,17 +51,19 @@ describe("useSaveCrmTenantDefault", () => {
   }
 
   it("PUTs the tenant-default patch and refreshes the table-preferences query", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        tenantDefault: {
-          actionId: "resend_receipt",
-          schemaVersion: 1,
-          settings: {},
-        },
-        requestId: "req-1",
+    const fetchMock = vi.fn(
+      async (_path: RequestInfo | URL, _init?: RequestInit) => ({
+        ok: true,
+        json: async () => ({
+          tenantDefault: {
+            actionId: "resend_receipt",
+            schemaVersion: 1,
+            settings: {},
+          },
+          requestId: "req-1",
+        }),
       }),
-    });
+    );
 
     vi.stubGlobal("fetch", fetchMock);
 
@@ -88,8 +91,16 @@ describe("useSaveCrmTenantDefault", () => {
       "/api/admin/crm/table-preferences/tenant-default",
       expect.objectContaining({ method: "PUT" }),
     );
-    const requestInit = fetchMock.mock.calls[0]![1] as RequestInit;
-    expect(JSON.parse(requestInit.body as string)).toEqual({
+    const firstCall = fetchMock.mock.calls[0];
+    assert.isDefined(firstCall);
+    const requestInit = firstCall[1];
+    assert.isDefined(requestInit);
+
+    if (!isString(requestInit.body)) {
+      throw new TypeError("Expected a JSON request body");
+    }
+
+    expect(JSON.parse(requestInit.body)).toEqual({
       tableId: "crm.giftHistory",
       columns: { designation: false, statusLine: true },
       filtersSort: {

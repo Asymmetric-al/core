@@ -1,12 +1,37 @@
+import { serverEnv } from "@asym/env";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { InngestTestEngine } from "@inngest/test";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { sweepAgedPendingContributionRefunds } from "../../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep";
+import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
+
+const unexpected = vi.fn<typeof fetch>(async () => {
+  throw new Error("The refund sweep uses only the fixture stores");
+});
+
+const workflowClient = Object.assign(createFakeSupabaseClient(unexpected), {
+  name: "workflow-client",
+});
+
+type RefundRow = { id: string; state?: string; providerOutcome?: null };
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "trim-fixture");
+});
 
 const state = vi.hoisted(() => ({
-  client: { name: "workflow-client" } as Record<string, unknown>,
   clients: 0,
   scan: vi.fn(),
-  page: vi.fn(),
-  adopt: vi.fn(),
+  page: vi.fn<(input: { afterId: string | null }) => Promise<RefundRow[]>>(),
+  adopt: vi.fn<(input: { attempt: RefundRow }) => Promise<boolean>>(),
   reconcile: vi.fn(),
   reconcileClaimed: vi.fn(),
 }));
@@ -15,7 +40,7 @@ vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
   requireWorkflowAdminClient: () => {
     state.clients += 1;
 
-    return state.client;
+    return workflowClient;
   },
 }));
 
@@ -23,9 +48,24 @@ vi.mock("../../../../../packages/api/src/workflows/recovery", () => ({
   runDispatchRecoveryScan: state.scan,
 }));
 
-vi.mock("../../../../../packages/api/src/identity/sign-in-limits", () => ({
-  trimSignInWindows: async () => 0,
-}));
+const trimRequest = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+
+  if (new URL(request.url).origin !== serverEnv.NEXT_PUBLIC_SUPABASE_URL) {
+    throw new Error("Unexpected database destination");
+  }
+
+  if (
+    request.method !== "POST" ||
+    new URL(request.url).pathname !== "/rest/v1/rpc/trim_sign_in_windows" ||
+    request.headers.get("authorization") !== "Bearer trim-fixture" ||
+    (await request.text()) !== "{}"
+  ) {
+    throw new Error("Unexpected sign-in maintenance request");
+  }
+
+  return Response.json(0);
+});
 
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/store",
@@ -41,9 +81,6 @@ vi.mock("../../../../../packages/api/src/stripe/refunds", () => ({
   reconcileAgedClaimedContributionRefundAttempt: state.reconcileClaimed,
 }));
 
-import { sweepAgedPendingContributionRefunds } from "../../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep";
-import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
-
 async function oneTick() {
   return await new InngestTestEngine({ function: dispatchRecoveryScan })
     .execute()
@@ -51,6 +88,7 @@ async function oneTick() {
 }
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", trimRequest);
   state.clients = 0;
   state.scan.mockReset().mockResolvedValue({ retried: 0 });
   state.page.mockReset().mockResolvedValue([]);
@@ -58,6 +96,23 @@ beforeEach(() => {
   state.reconcile.mockReset();
   state.reconcileClaimed.mockReset();
   vi.spyOn(console, "error").mockReturnValue(undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+
+  if (unexpected.mock.calls.length > 0) {
+    throw new Error("The refund sweep attempted a non-fixture request");
+  }
+
+  for (const result of trimRequest.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected maintenance request", {
+        cause: result.value,
+      });
+    }
+  }
 });
 
 describe("dispatch recovery and retirement of legacy refunds", () => {
@@ -93,7 +148,7 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
       null,
     ]);
     expect(state.adopt).toHaveBeenCalledWith({
-      supabaseAdmin: state.client,
+      supabaseAdmin: workflowClient,
       attempt: unknown,
     });
     expect(result).toMatchObject({
@@ -110,8 +165,9 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
     state.page.mockResolvedValueOnce([{ id: "last" }]);
     const { error } = await oneTick();
     expect(state.adopt).toHaveBeenCalledOnce();
-    expect(String((error as Error)?.message ?? error)).toContain(
-      "ledger read failed",
+    expect(error).toHaveProperty(
+      "message",
+      expect.stringContaining("ledger read failed"),
     );
   });
 
@@ -160,7 +216,7 @@ describe("a bounded legacy refund sweep per tick", () => {
     const open = backlog(60);
 
     const first = await sweepAgedPendingContributionRefunds({
-      supabaseAdmin: state.client as never,
+      supabaseAdmin: workflowClient,
       maxPages: 1,
       startAfter: null,
     });
@@ -174,7 +230,7 @@ describe("a bounded legacy refund sweep per tick", () => {
     expect(open.size).toBe(35);
 
     const second = await sweepAgedPendingContributionRefunds({
-      supabaseAdmin: state.client as never,
+      supabaseAdmin: workflowClient,
       maxPages: 1,
       startAfter: null,
     });
@@ -182,7 +238,7 @@ describe("a bounded legacy refund sweep per tick", () => {
     expect(second).toMatchObject({ adopted: 25, capped: true });
 
     const third = await sweepAgedPendingContributionRefunds({
-      supabaseAdmin: state.client as never,
+      supabaseAdmin: workflowClient,
       maxPages: 1,
       startAfter: null,
     });
@@ -195,7 +251,7 @@ describe("a bounded legacy refund sweep per tick", () => {
     backlog(1000);
 
     const result = await sweepAgedPendingContributionRefunds({
-      supabaseAdmin: state.client as never,
+      supabaseAdmin: workflowClient,
       startAfter: null,
     });
 
@@ -214,7 +270,7 @@ describe("a bounded legacy refund sweep per tick", () => {
     });
 
     const result = await sweepAgedPendingContributionRefunds({
-      supabaseAdmin: state.client as never,
+      supabaseAdmin: workflowClient,
       budgetMs: 40_000,
       startAfter: null,
     });
@@ -234,7 +290,7 @@ describe("a bounded legacy refund sweep per tick", () => {
     });
 
     const result = await sweepAgedPendingContributionRefunds({
-      supabaseAdmin: state.client as never,
+      supabaseAdmin: workflowClient,
       budgetMs: 40_000,
       startAfter: null,
     });
@@ -270,15 +326,17 @@ describe("a bounded legacy refund sweep per tick", () => {
 
     const uuid = vi
       .spyOn(globalThis.crypto, "randomUUID")
-      .mockReturnValue("0035" as never);
+      .mockReturnValue("0035");
 
     const result = await sweepAgedPendingContributionRefunds({
-      supabaseAdmin: state.client as never,
+      supabaseAdmin: workflowClient,
       maxPages: 1,
     });
 
     uuid.mockRestore();
-    expect(state.page.mock.calls[0]![0].afterId).toBe("0035");
+    const firstCall = state.page.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0].afterId).toBe("0035");
     expect(result).toMatchObject({ adopted: 1, capped: true });
   });
 
@@ -286,7 +344,7 @@ describe("a bounded legacy refund sweep per tick", () => {
     const open = backlog(60);
 
     const result = await sweepAgedPendingContributionRefunds({
-      supabaseAdmin: state.client as never,
+      supabaseAdmin: workflowClient,
       startAfter: "0029",
     });
 

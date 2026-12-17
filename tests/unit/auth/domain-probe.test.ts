@@ -1,34 +1,109 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { isObjectValue } from "../../../packages/auth/guards";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
-const state = vi.hoisted(() => ({
-  resolveRows: [] as Record<string, unknown>[],
+type LookupRow = { tenant_id: string; site_id: string; generation: number } & (
+  | { surfaces: readonly string[]; state: "ready" | "active"; is_home: boolean }
+  | { release_id: string; listed: boolean }
+);
+
+interface ProbeFixture {
+  resolveRows: LookupRow[];
+  resolveCalls: number;
+  sessionReads: number;
+}
+
+const state = vi.hoisted((): ProbeFixture => ({
+  resolveRows: [],
   resolveCalls: 0,
   sessionReads: 0,
 }));
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: () => ({
-      abortSignal: async () => {
-        state.resolveCalls += 1;
+const unexpected: string[] = [];
 
-        return { data: state.resolveRows, error: null };
-      },
-    }),
-  }),
-}));
+beforeEach(() => {
+  const restore = stubSupabasePublicEnv();
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+      const lookup =
+        request.url ===
+        "https://example.supabase.co/rest/v1/rpc/resolve_verified_host";
 
+      const admission =
+        request.url ===
+        "https://example.supabase.co/rest/v1/rpc/admit_public_request_v2";
+
+      if (
+        request.method === "POST" &&
+        (lookup || admission) &&
+        request.headers.get("apikey") === "anon-key"
+      ) {
+        const args: unknown = await request.json();
+
+        if (
+          isObjectValue(args) &&
+          "p_host" in args &&
+          args.p_host === "claimed-org.hope-missions.org" &&
+          ((lookup && Object.keys(args).length === 1) ||
+            (admission &&
+              "p_path" in args &&
+              args.p_path === "/about-us" &&
+              Object.keys(args).length === 2))
+        ) {
+          state.resolveCalls += 1;
+
+          return Response.json(state.resolveRows);
+        }
+      }
+
+      unexpected.push(`${request.method} ${request.url}`);
+      throw new Error("Unexpected name lookup");
+    },
+  );
+
+  return restore;
+});
+
+function retiredAdminProbe(
+  host: string,
+  key: string,
+  generation: number,
+  now: number,
+) {
+  const issuedAt = Math.floor(now / 1000);
+  const nonce = randomBytes(16).toString("hex");
+
+  const payload = [
+    "domain-probe-req:v1",
+    issuedAt,
+    "admin",
+    host,
+    generation,
+    nonce,
+  ].join("\n");
+
+  const signature = createHmac("sha256", key)
+    .update(payload)
+    .digest("base64url");
+
+  return { header: `v1.${issuedAt}.admin.${generation}.${nonce}.${signature}` };
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count getUser calls even for empty or malformed cookies. The real SDK can skip transport on those inputs and mask a forbidden session read.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -84,6 +159,8 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    assert.deepEqual(unexpected.splice(0), []);
   });
 
   it("answers a valid signed front probe on a claimed host with only the keyed digest and zero cookies or DB lookups", async () => {
@@ -112,7 +189,12 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
     expect(res.headers.get(DOMAIN_PROBE_DIGEST_HEADER)).toBe(
       signed.expectedDigest,
     );
-    const body = (await res.json()) as Record<string, unknown>;
+    const body: unknown = await res.json();
+
+    if (!isObjectValue(body)) {
+      throw new Error("Expected a probe response object");
+    }
+
     expect(body).toEqual({ digest: signed.expectedDigest });
     expect(Object.keys(body)).toEqual(["digest"]);
     expect(state.resolveCalls).toBe(0);
@@ -137,13 +219,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       now,
     });
 
-    const wrongTarget = await signDomainProbe({
-      host: HOST,
-      target: "admin" as unknown as "front",
-      generation: 42,
-      key,
-      now,
-    });
+    const wrongTarget = retiredAdminProbe(HOST, key, 42, now);
 
     const wrongKey = await signDomainProbe({
       host: HOST,
@@ -161,10 +237,10 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       ["wrong-key", wrongKey.header],
       ["malformed", "v1.not-a-probe"],
     ] as const) {
-      const headers: Record<string, string> = { host: HOST };
+      const headers = new Headers({ host: HOST });
 
       if (header !== null) {
-        headers[DOMAIN_PROBE_HEADER] = header;
+        headers.set(DOMAIN_PROBE_HEADER, header);
       }
 
       const res = await donorProxy(
@@ -216,13 +292,7 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
   it("the admin probe is gone, because a website name is proved by its refusals: its old path is refused on the front and the admin app answers no probe, stamped or not", async () => {
     const now = Date.now();
 
-    const signed = await signDomainProbe({
-      host: HOST,
-      target: "admin" as unknown as "front",
-      generation: 77,
-      key,
-      now,
-    });
+    const signed = retiredAdminProbe(HOST, key, 77, now);
 
     const frontRes = await donorProxy(
       new NextRequest(`https://${HOST}/admin/_asym/domain-probe`, {
@@ -447,12 +517,9 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       now,
     });
 
-    expect(verified.ok).toBe(true);
-
-    if (verified.ok) {
-      expect(verified.digest).toBe(probeA.expectedDigest);
-      expect(verified.digest).not.toBe(probeB.expectedDigest);
-    }
+    assert.isTrue(verified.ok);
+    expect(verified.digest).toBe(probeA.expectedDigest);
+    expect(verified.digest).not.toBe(probeB.expectedDigest);
   });
 
   it("A4: refuses claimed and ready non-active custom hosts with 404 no-store before auth across all three proxies when CORE_SERVE_UNDER_PATHS is unset or 0, while the donor app alone answers the signed probe now that the admin probe is gone", async () => {

@@ -1,9 +1,22 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import { useDonorHistoryTransactions } from "../../../../packages/database/hooks/donor-history";
-import { onlineManager } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import * as reactQuery from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+
+const queryModule = z.object({
+  onlineManager: z.object({
+    setOnline: z.function({ input: [z.boolean()] }),
+  }),
+});
+
+function hasOnlineManager(
+  module: typeof reactQuery,
+): module is typeof reactQuery & z.infer<typeof queryModule> {
+  return queryModule.safeParse(module).success;
+}
 
 /**
  * The device's connection, set on TanStack Query's online manager itself, so
@@ -11,7 +24,11 @@ import { onlineManager } from "../../../../packages/database/node_modules/@tanst
  */
 function setOnline(online: boolean) {
   act(() => {
-    onlineManager.setOnline(online);
+    if (!hasOnlineManager(reactQuery)) {
+      throw new TypeError("Expected TanStack Query's online manager");
+    }
+
+    reactQuery.onlineManager.setOnline(online);
   });
 }
 
@@ -22,11 +39,16 @@ afterEach(() => {
 
 // Giving history shows its skeleton while `isLoading`, so a first load that
 // waits offline must read as loading, not as failed or as an empty history.
-it("keeps a first load loading, not failed or empty, while it waits offline for the connection", async () => {
+test("keeps a first load loading, not failed or empty, while it waits offline for the connection", async () => {
   setOnline(false);
   const { result } = renderHook(() => useDonorHistoryTransactions());
   // Long enough for a load that could run to answer.
-  await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+  await act(
+    () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 200);
+      }),
+  );
   expect(result.current.status).toBe("loading");
   expect(result.current.isLoading).toBe(true);
   expect(result.current.isError).toBe(false);

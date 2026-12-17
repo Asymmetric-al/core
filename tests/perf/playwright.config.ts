@@ -1,7 +1,6 @@
-import path from "node:path";
-
 import { defineConfig } from "@playwright/test";
 
+import { repositoryRoot } from "../../playwright.root-dir.cjs";
 import release from "../../playwright.public-release.config";
 
 const server = release.webServer;
@@ -18,7 +17,7 @@ export default defineConfig({
   timeout: 180_000,
   webServer: {
     ...server,
-    cwd: path.resolve(__dirname, "../.."),
+    cwd: repositoryRoot,
     reuseExistingServer: false,
   },
 });

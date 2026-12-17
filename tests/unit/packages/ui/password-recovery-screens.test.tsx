@@ -1,48 +1,76 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderScreen,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import { Activity } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
-
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
-
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { ForgotPasswordScreen } from "../../../../packages/ui/components/auth/ForgotPasswordScreen";
 import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 import { ResetPasswordScreen } from "../../../../packages/ui/components/auth/ResetPasswordScreen";
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+
+const router = {
+  bfcacheId: "auth-screen",
+  back: vi.fn(),
+  forward: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  refresh: vi.fn(),
+  prefetch: vi.fn(),
+};
+
+function render(screenElement: React.ReactElement) {
+  return renderScreen(screenElement, {
+    wrapper: ({ children }) => (
+      <AppRouterContext.Provider value={router}>
+        {children}
+      </AppRouterContext.Provider>
+    ),
+  });
+}
+
 const passwordRoute = vi.fn<(body: unknown) => Promise<Response>>();
 const recoveryRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
+  unexpected.length = 0;
   passwordRoute.mockResolvedValue(Response.json({ ok: true }));
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (
-        String(input).endsWith("/api/auth/password") &&
-        init?.method === "POST"
-      ) {
-        return await passwordRoute(JSON.parse(String(init.body)));
-      }
+    vi.fn(
+      async (
+        input: string | URL,
+        init?: { method?: string; body?: string | null },
+      ) => {
+        if (input === "/api/auth/password" && init?.method === "POST") {
+          return await passwordRoute(JSON.parse(String(init.body)));
+        }
 
-      if (
-        String(input).endsWith("/api/auth/recovery") &&
-        init?.method === "POST"
-      ) {
-        return await recoveryRoute(JSON.parse(String(init.body)));
-      }
+        if (input === "/api/auth/recovery" && init?.method === "POST") {
+          return await recoveryRoute(JSON.parse(String(init.body)));
+        }
 
-      throw new Error(`Unexpected request from the screen: ${String(input)}`);
-    }),
+        unexpected.push(String(input));
+        throw new Error(`Unexpected request from the screen: ${String(input)}`);
+      },
+    ),
   );
 });
 
@@ -50,6 +78,10 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected auth requests: ${unexpected.join(", ")}`);
+  }
 });
 
 const type = (label: string, value: string) =>
@@ -156,7 +188,9 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
 
     const form = screen
       .getByRole("button", { name: "Send reset link" })
-      .closest("form") as HTMLFormElement;
+      .closest("form");
+
+    assert.isNotNull(form);
 
     fireEvent.submit(form);
     fireEvent.submit(form);
@@ -185,8 +219,8 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
             title="Sign in"
             email=""
             password=""
-            onEmailChange={vi.fn()}
-            onPasswordChange={vi.fn()}
+            onEmailChange={vi.fn<() => void>()}
+            onPasswordChange={vi.fn<() => void>()}
             onSubmit={vi.fn()}
           />
         </div>
@@ -196,10 +230,14 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
 
     const form = screen
       .getByRole("button", { name: "Send reset link" })
-      .closest("form") as HTMLFormElement;
+      .closest("form");
 
-    const label = form.querySelector("label") as HTMLLabelElement;
-    const input = form.querySelector('input[type="email"]') as HTMLInputElement;
+    assert.isNotNull(form);
+
+    const label = form.querySelector("label");
+    assert.isNotNull(label);
+    const input = form.querySelector('input[type="email"]');
+    assert.instanceOf(input, HTMLInputElement);
 
     expect(label.htmlFor).toBe(input.id);
     expect(document.querySelectorAll(`[id="${input.id}"]`)).toHaveLength(1);
@@ -306,7 +344,7 @@ describe("choosing a new password", () => {
     const original = window.location;
     Object.defineProperty(window, "location", {
       configurable: true,
-      value: { ...original, reload },
+      value: Object.assign(new URL(original.href), { reload }),
     });
 
     try {

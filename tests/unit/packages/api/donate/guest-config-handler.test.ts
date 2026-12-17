@@ -1,3 +1,4 @@
+import { isText } from "../../../../../packages/auth/guards";
 import { describe, expect, it, vi } from "vitest";
 
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
@@ -10,12 +11,15 @@ function request(payload: unknown, host = "give.example.test") {
   return new Request(`https://${host}/api/checkout/config`, {
     method: "POST",
     headers: { host, "content-type": "application/json" },
-    body: typeof payload === "string" ? payload : JSON.stringify(payload),
+    body: isText(payload) ? payload : JSON.stringify(payload),
   });
 }
 
 function setup(
-  over: Partial<GivingConfigDeps> & { rows?: unknown; error?: unknown } = {},
+  over: Partial<GivingConfigDeps> & {
+    rows?: unknown;
+    error?: { code?: string; message: string } | null;
+  } = {},
 ) {
   const rpc = vi.fn(async () => ({
     data:
@@ -28,7 +32,7 @@ function setup(
   const deps: GivingConfigDeps = {
     enabled: () => true,
     publishableKey: () => "pk_test_51abc",
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     ...over,
   };
 
@@ -160,7 +164,7 @@ describe("AL-2681 PR 2a: the anonymous config read's route (W8-R18) (D-18, AL-26
           );
         },
       },
-    ] as Partial<GivingConfigDeps>[]) {
+    ] satisfies Partial<GivingConfigDeps>[]) {
       const s = setup(over);
       const res = await s.handler(request({ targets: [{ fundId: FUND }] }));
       expect(res.status).toBe(503);
@@ -264,18 +268,16 @@ describe("AL-2681 part C fix round F6: an over-long name never takes the giving 
 });
 
 describe("AL-2681 part C item zero, item 69: a recipient's name with a control character is never shown", () => {
-  const answer = async (recipient: string) =>
-    await (
-      await setup({
-        rows: [
-          {
-            connected_account_id: "acct_alpha1",
-            way_back_host: null,
-            recipient_name: recipient,
-          },
-        ],
-      }).handler(request({ targets: [{ missionaryId: FUND }] }))
-    ).json();
+  const answer = (recipient: string) =>
+    setup({
+      rows: [
+        {
+          connected_account_id: "acct_alpha1",
+          way_back_host: null,
+          recipient_name: recipient,
+        },
+      ],
+    }).handler(request({ targets: [{ missionaryId: FUND }] }));
 
   it.each([
     ["a NUL", "Field\u0000Team"],
@@ -294,7 +296,8 @@ describe("AL-2681 part C item zero, item 69: a recipient's name with a control c
     ["only spaces", "   "],
     ["only a no-break space", " "],
   ])("%s: the answer names no one", async (_label, recipient) => {
-    await expect(answer(recipient)).resolves.toMatchObject({
+    const response = await answer(recipient);
+    await expect(response.json()).resolves.toMatchObject({
       recipientName: null,
     });
   });
@@ -344,7 +347,8 @@ describe("AL-2681 part C item zero, item 69: a recipient's name with a control c
   ])(
     "%s: the name is shown as the database gave it",
     async (_label, recipient) => {
-      await expect(answer(recipient)).resolves.toMatchObject({
+      const response = await answer(recipient);
+      await expect(response.json()).resolves.toMatchObject({
         recipientName: recipient,
       });
     },

@@ -1,7 +1,21 @@
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
+import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { PATCH } from "../../../../../packages/api/src/donor-portal";
+import { checkProfileImageUrl } from "../../../../../packages/api/src/profile/image-url";
+import type * as ImageUrl from "../../../../../packages/api/src/profile/image-url";
 
-type Row = Record<string, unknown>;
+type Row = Record<string, Json>;
 
 const m = vi.hoisted(() => ({
   ctx: {} as Row,
@@ -9,30 +23,17 @@ const m = vi.hoisted(() => ({
   writes: [] as { table: string; values: Row }[],
   writeErrors: {} as Record<string, { message: string } | null>,
   sessionRpc: vi.fn(),
+  getAdminClient: vi.fn(() => {
+    throw new Error("Avatar changes must use the caller's session");
+  }),
 }));
 
-/** Only updates reach the admin client; reads go through the mocked service. */
-function fakeAdmin() {
-  return {
-    from(table: string) {
-      const q: Row = {
-        eq: () => q,
-        update: (values: Row) => (m.writes.push({ table, values }), q),
-        then: (ok: (v: unknown) => unknown) =>
-          Promise.resolve({
-            data: null,
-            error: m.writeErrors[table] ?? null,
-          }).then(ok),
-      };
-
-      return q;
-    },
-  };
-}
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: fakeAdmin(), error: null }),
-}));
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: m.getAdminClient },
+    run,
+  );
+});
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: async () => m.ctx,
@@ -51,14 +52,12 @@ vi.mock("@asym/auth/context", () => ({
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: async () => ({ rpc: m.sessionRpc }),
   }),
 );
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({ log: async () => undefined }),
-}));
 
 vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
   resolveDonorPortalContext: async () => ({
@@ -82,11 +81,6 @@ vi.mock(
   },
 );
 
-import { PATCH } from "../../../../../packages/api/src/donor-portal";
-import { checkProfileImageUrl } from "../../../../../packages/api/src/profile/image-url";
-
-import type * as ImageUrl from "../../../../../packages/api/src/profile/image-url";
-
 const ORIGIN = "https://proj.supabase.co";
 const T = "aaaaaaaa-0000-4000-8000-00000000000a";
 const U = "dddddddd-0000-4000-8000-00000000000d";
@@ -109,7 +103,10 @@ async function patch(body: Row) {
     }),
   );
 
-  return { status: res.status, body: (await res.json()) as Row };
+  const payload: unknown = await res.json();
+  expect(m.getAdminClient).not.toHaveBeenCalled();
+
+  return { status: res.status, body: payload };
 }
 
 const avatarWrites = () =>
@@ -119,48 +116,57 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
   vi.mocked(checkProfileImageUrl).mockClear();
   m.sessionRpc.mockReset();
-  m.sessionRpc.mockImplementation(async (name: string, args?: Row) => {
-    if (name === "admit_donor_avatar_finalize") {
-      return { data: null, error: null };
-    }
-
-    if (name === "resolve_signed_in_media_access") {
-      return { data: true, error: null };
-    }
-
-    if (name === "update_donor_portal_profile") {
-      const pPatch = (args?.p_profile_patch ?? {}) as Row;
-      const dPatch = (args?.p_donor_patch ?? {}) as Row;
-
-      if (Object.keys(pPatch).length > 0) {
-        m.writes.push({ table: "profiles", values: pPatch });
+  m.sessionRpc.mockImplementation(
+    async (
+      name: string,
+      args?: { p_profile_patch?: Row | null; p_donor_patch?: Row | null },
+    ) => {
+      if (name === "admit_donor_avatar_finalize") {
+        return { data: null, error: null };
       }
 
-      if (Object.keys(dPatch).length > 0) {
-        m.writes.push({ table: "donors", values: dPatch });
+      if (name === "resolve_signed_in_media_access") {
+        return { data: true, error: null };
       }
 
-      if (m.writeErrors.profiles || m.writeErrors.donors) {
+      if (name === "update_donor_portal_profile") {
+        const pPatch = args?.p_profile_patch ?? {};
+        const dPatch = args?.p_donor_patch ?? {};
+
+        if (Object.keys(pPatch).length > 0) {
+          m.writes.push({ table: "profiles", values: pPatch });
+        }
+
+        if (Object.keys(dPatch).length > 0) {
+          m.writes.push({ table: "donors", values: dPatch });
+        }
+
+        if (m.writeErrors.profiles || m.writeErrors.donors) {
+          return {
+            data: null,
+            error: m.writeErrors.profiles ?? m.writeErrors.donors,
+          };
+        }
+
         return {
-          data: null,
-          error: m.writeErrors.profiles ?? m.writeErrors.donors,
+          data: { tenant_id: T, donor_id: "d-1", profile_id: "p-1" },
+          error: null,
         };
       }
 
       return {
-        data: { tenant_id: T, donor_id: "d-1", profile_id: "p-1" },
+        data: { avatar_url: CUSTODY },
         error: null,
       };
-    }
-
-    return {
-      data: { avatar_url: CUSTODY },
-      error: null,
-    };
-  });
+    },
+  );
   m.writes = [];
   m.writeErrors = {};
   m.stored = { profile: `${P}/avatars/${U}-123.webp`, donor: null };
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
@@ -189,7 +195,7 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
   ])("rejects %s with 400 before any write", async (_label, avatarUrl) => {
     const r = await patch({ firstName: "Changed", phone: "1", avatarUrl });
     expect(r.status).toBe(400);
-    expect(r.body.error).toBeTypeOf("string");
+    expect(r.body).toHaveProperty("error", expect.any(String));
     expect(m.writes).toEqual([]);
     expect(m.sessionRpc).not.toHaveBeenCalled();
   });

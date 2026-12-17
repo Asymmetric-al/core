@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { MIGRATION_JOBS } from "../helpers/migrate-jobs";
 import {
@@ -8,33 +9,62 @@ import {
   parseWorkflowSource,
 } from "../helpers/workflow-yaml";
 
-type Entry = { source: string; digest: string; mirror: string };
+const entrySchema = z.object({
+  source: z.string(),
+  digest: z.string(),
+  mirror: z.string(),
+});
 
-type Step = {
-  name?: string;
-  if?: unknown;
-  uses?: string;
-  run?: string;
-  env?: Record<string, string>;
-  "continue-on-error"?: unknown;
-};
+const stepSchema = z.looseObject({
+  name: z.string().optional(),
+  if: z.union([z.string(), z.boolean()]).optional(),
+  uses: z.string().optional(),
+  run: z.string().optional(),
+  env: z.record(z.string(), z.string()).optional(),
+  "continue-on-error": z.union([z.boolean(), z.string()]).optional(),
+});
 
-type Job = {
-  permissions?: unknown;
-  container?: unknown;
-  services?: Record<string, { image?: string; credentials?: unknown }>;
-  steps?: Step[];
-};
+const containerImageSchema = z.union([
+  z.string(),
+  z
+    .object({
+      image: z.string().optional(),
+    })
+    .transform((container) => String(container.image)),
+]);
 
-type Doc = {
-  on?: unknown;
-  permissions?: Record<string, string>;
-  jobs?: Record<string, Job>;
-};
+const serviceSchema = z.object({
+  image: z.string().optional(),
+  credentials: z
+    .looseObject({
+      username: z.string().optional(),
+      password: z.string().optional(),
+    })
+    .optional(),
+});
 
-const list = JSON.parse(readFileSync(".github/ci-images.json", "utf-8")) as {
-  images: Entry[];
-};
+const jobSchema = z.object({
+  permissions: z
+    .union([z.string(), z.record(z.string(), z.string())])
+    .optional(),
+  container: containerImageSchema.optional(),
+  services: z.record(z.string(), serviceSchema).optional(),
+  steps: z.array(stepSchema).optional(),
+});
+
+const docSchema = z.object({
+  on: z.unknown().optional(),
+  permissions: z.record(z.string(), z.string()).optional(),
+  jobs: z.record(z.string(), jobSchema).optional(),
+});
+
+type Step = z.infer<typeof stepSchema>;
+
+type Job = z.infer<typeof jobSchema>;
+
+const list = z
+  .object({ images: z.array(entrySchema) })
+  .parse(JSON.parse(readFileSync(".github/ci-images.json", "utf-8")));
 
 const pullReferences = list.images.map(
   (image) => `${image.mirror}@${image.digest}`,
@@ -53,7 +83,28 @@ const workflowTexts: Record<string, string> = Object.fromEntries(
     .map((file) => [file, read(`.github/workflows/${file}`)]),
 );
 
-const parse = (text: string) => parseWorkflowSource(text) as unknown as Doc;
+const parse = (text: string) => docSchema.parse(parseWorkflowSource(text));
+
+function requireWorkflowText(file: string): string {
+  const text = workflowTexts[file];
+
+  if (text === undefined) {
+    throw new Error(`Missing workflow text for ${file}`);
+  }
+
+  return text;
+}
+
+function requireWorkflowJob(file: string, jobId: string): Job {
+  const job = parse(requireWorkflowText(file)).jobs?.[jobId];
+
+  if (!job) {
+    throw new Error(`Missing job ${jobId} in ${file}`);
+  }
+
+  return job;
+}
+
 const scriptText = read(SCRIPT);
 const clone = <T>(value: T): T => structuredClone(value);
 
@@ -77,11 +128,7 @@ function workflowImages(file: string, text: string) {
     if (job.container !== undefined) {
       found.push({
         at,
-        image: String(
-          typeof job.container === "object" && job.container
-            ? (job.container as { image?: unknown }).image
-            : job.container,
-        ),
+        image: job.container,
       });
     }
 
@@ -114,13 +161,18 @@ const IMAGE_LITERAL =
 
 function scriptImageProblems(text: string): string[] {
   return [
-    ...[...text.matchAll(IMAGE_LITERAL)]
-      .map((match) => match[1]!)
-      .filter((image) => !pullReferences.includes(image))
-      .map((image) => `${SCRIPT} names ${image}`),
-    ...sourceRepositories
-      .filter((repository) => text.includes(repository))
-      .map((repository) => `${SCRIPT} names ${repository}`),
+    ...[...text.matchAll(IMAGE_LITERAL)].flatMap((match) => {
+      const image = match[1];
+
+      if (image === undefined || pullReferences.includes(image)) {
+        return [];
+      }
+
+      return [`${SCRIPT} names ${image}`];
+    }),
+    ...sourceRepositories.flatMap((repository) =>
+      text.includes(repository) ? [`${SCRIPT} names ${repository}`] : [],
+    ),
   ];
 }
 
@@ -133,7 +185,7 @@ function scriptPullProblems(text: string): string[] {
   }
 
   for (const match of runs) {
-    const after = text.slice(match.index! + match[0].length);
+    const after = text.slice(match.index + match[0].length);
 
     if (!/^\s*"--pull",\s*"never",/.test(after)) {
       problems.push(`docker run at offset ${match.index} may pull`);
@@ -147,8 +199,14 @@ function scriptPullProblems(text: string): string[] {
   return problems;
 }
 
-const FORK_REJECT = parse(workflowTexts["ci-integration.yml"]!).jobs!.migrate!
-  .steps![0]!;
+const forkRejectStep = requireWorkflowJob("ci-integration.yml", "migrate")
+  .steps?.[0];
+
+if (!forkRejectStep) {
+  throw new Error("Missing fork-reject step in ci-integration.yml migrate");
+}
+
+const FORK_REJECT = forkRejectStep;
 
 const TOKEN = /github\.token|secrets\./;
 const REPOSITORY_CODE = /scripts\/|\.\/|\bnode\b|\bbun\b|\bbash\b|\bnpx\b/;
@@ -168,7 +226,9 @@ function registryLoginProblems(job: Job, script: string): string[] {
         TOKEN.test(JSON.stringify(step)) || (step.run ?? "").includes("login"),
     );
 
-  if (holders.length !== 1 || holders[0]!.index !== 1) {
+  const [holder] = holders;
+
+  if (holders.length !== 1 || holder?.index !== 1) {
     problems.push(
       `the token must be held by step 1 alone, not steps ${holders.map(({ index }) => index).join(",")}`,
     );
@@ -176,7 +236,7 @@ function registryLoginProblems(job: Job, script: string): string[] {
     return problems;
   }
 
-  const step = holders[0]!.step;
+  const step = holder.step;
   const run = step.run ?? "";
 
   if (step.if !== undefined || step["continue-on-error"] !== undefined) {
@@ -257,7 +317,7 @@ function registryLoginProblems(job: Job, script: string): string[] {
     problems.push(`it pulls ${pulled}, not stack.mjs's ${scripted}`);
   }
 
-  if (step.env?.REGISTRY_TOKEN !== "${{ github.token }}") {
+  if (step.env?.REGISTRY_TOKEN !== `\${{ github.token }}`) {
     problems.push("the token is not the workflow's own");
   }
 
@@ -277,9 +337,7 @@ const pulls = Object.entries(workflowTexts).flatMap(([file, text]) => {
   );
 });
 
-const apiContract = parse(workflowTexts["api-contract.yml"]!).jobs![
-  "api-contract"
-]!;
+const apiContract = requireWorkflowJob("api-contract.yml", "api-contract");
 
 describe("CI pulls its pinned images only from the organization's mirror (ruling D-16)", () => {
   it("every image a workflow runs, service, container or docker:// step, is a digest the list mirrors", () => {
@@ -290,7 +348,7 @@ describe("CI pulls its pinned images only from the organization's mirror (ruling
     expect(scriptImageProblems(scriptText)).toEqual([]);
     expect(
       [...scriptText.matchAll(IMAGE_LITERAL)].map((match) => match[1]),
-    ).toEqual(pullReferences.slice().reverse());
+    ).toEqual([...pullReferences].reverse());
   });
 
   it("service containers pull images in exactly the known jobs", () => {
@@ -346,22 +404,41 @@ describe("API contract: the registry token is gone before any code of the pull r
     expect(registryLoginProblems(apiContract, scriptText)).toEqual([]);
   });
 
+  it("checks the full step and service credentials, including fields the runner does not read", () => {
+    const step = {
+      name: "Load dependency",
+      id: "fixture",
+      with: { label: "example" },
+    };
+
+    const service = {
+      credentials: { ...PINNED_SERVICE_CREDENTIALS, extra: "other" },
+    };
+
+    expect(stepSchema.parse(step)).toStrictEqual(step);
+    expect(serviceSchema.parse(service)).toStrictEqual(service);
+  });
+
   it("stack.mjs never pulls: every docker run says --pull never", () => {
     expect(scriptPullProblems(scriptText)).toEqual([]);
   });
 
   const editStep = (edit: (steps: Step[]) => void) => () => {
     const job = clone(apiContract);
-    edit(job.steps!);
+    assert.isDefined(job.steps);
+    edit(job.steps);
 
     return job;
   };
 
   const editRun = (from: string | RegExp, to: string) =>
     editStep((steps) => {
-      const before = steps[1]!.run!;
-      steps[1]!.run = before.replace(from, to);
-      expect(steps[1]!.run).not.toBe(before);
+      const login = steps[1];
+      assert.isDefined(login);
+      const before = login.run;
+      assert.isDefined(before);
+      login.run = before.replace(from, to);
+      expect(login.run).not.toBe(before);
     });
 
   it.each([
@@ -374,13 +451,23 @@ describe("API contract: the registry token is gone before any code of the pull r
           (step.run ?? "").includes("canvas-prebuild"),
         );
 
-        steps.splice(canvas + 1, 0, login!);
+        assert.isDefined(login);
+        steps.splice(canvas + 1, 0, login);
       }),
     ],
-    ["no fork-reject step", editStep((steps) => void steps.shift())],
+    [
+      "no fork-reject step",
+      editStep((steps) => {
+        steps.shift();
+      }),
+    ],
     [
       "a logout only on success",
-      editStep((steps) => void (steps[1]!.if = "success()")),
+      editStep((steps) => {
+        const loginStep = steps[1];
+        assert.isDefined(loginStep);
+        loginStep.if = "success()";
+      }),
     ],
     ["no logout trap", editRun(/^trap .*\n/m, "")],
     [
@@ -398,10 +485,11 @@ describe("API contract: the registry token is gone before any code of the pull r
     ["no pull of the image", editRun(/^\/usr\/bin\/docker pull .*\n?/m, "")],
     [
       "a token in a later step",
-      editStep(
-        (steps) =>
-          void (steps.at(-1)!.env = { GHCR_TOKEN: "${{ github.token }}" }),
-      ),
+      editStep((steps) => {
+        const lastStep = steps.at(-1);
+        assert.isDefined(lastStep);
+        lastStep.env = { GHCR_TOKEN: `\${{ github.token }}` };
+      }),
     ],
   ])("fails with %s", (_, mutated) => {
     expect(registryLoginProblems(mutated(), scriptText)).not.toEqual([]);
@@ -426,7 +514,7 @@ describe("API contract: the registry token is gone before any code of the pull r
 });
 
 describe("the image pins fail when an image comes from anywhere else", () => {
-  const ci = workflowTexts["ci-integration.yml"]!;
+  const ci = requireWorkflowText("ci-integration.yml");
 
   it.each([
     [

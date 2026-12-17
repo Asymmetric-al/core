@@ -10,7 +10,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
+import { z } from "zod";
 
 const roots: string[] = [];
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
@@ -23,7 +24,7 @@ afterEach(() => {
   }
 });
 
-it("rejects duplicate JSON keys even when JSON.parse would preserve the approved value", () => {
+test("rejects duplicate JSON keys even when JSON.parse would preserve the approved value", () => {
   const root = mkdtempSync(path.join(tmpdir(), "phase24-catalog-"));
   roots.push(root);
 
@@ -60,7 +61,11 @@ it("rejects duplicate JSON keys even when JSON.parse would preserve the approved
   expect(result.error).toBeUndefined();
   expect(result.signal).toBeNull();
   expect(result.status).not.toBe(0);
-  const report = JSON.parse(result.stdout);
+
+  const report = z
+    .looseObject({ outcome: z.string(), diagnostics: z.array(z.unknown()) })
+    .parse(JSON.parse(result.stdout));
+
   expect(report.outcome).toBe("invalid");
   expect(report.diagnostics).toEqual(
     expect.arrayContaining([

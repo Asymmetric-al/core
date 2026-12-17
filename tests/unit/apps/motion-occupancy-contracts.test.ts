@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import nodePath from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -11,10 +11,10 @@ import { describe, expect, it } from "vitest";
  * or default-sync AnimatePresence that keeps exiting nodes in flow.
  */
 
-const REPO_ROOT = join(__dirname, "..", "..", "..");
+const REPO_ROOT = nodePath.join(import.meta.dirname, "..", "..", "..");
 
 function readRepo(...parts: string[]): string {
-  return readFileSync(join(REPO_ROOT, ...parts), "utf-8");
+  return readFileSync(nodePath.join(REPO_ROOT, ...parts), "utf-8");
 }
 
 function matchPair(

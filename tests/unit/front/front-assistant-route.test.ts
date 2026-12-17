@@ -1,3 +1,4 @@
+import { deepStrictEqual } from "node:assert";
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
@@ -11,6 +12,7 @@ import {
   vi,
 } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { expectRefused, rawPathRequest } from "./donor-admission/fixtures";
 import {
   FRONT_ORIGIN_HEADER,
@@ -31,47 +33,6 @@ const network = vi.hoisted(() => {
 
   return { reached, fetchSpy };
 });
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: null } }) },
-    rpc: async () => ({ data: [], error: null }),
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") {
-        throw new Error(fn);
-      }
-
-      const data =
-        args.p_host === "one.asymmetric.al"
-          ? [
-              {
-                tenant_id: "00000000-0000-0000-0000-000000000001",
-                site_id: "00000000-0000-4000-8000-000000000011",
-                generation: 1,
-                surfaces: ["website", "donor_account", "staff", "missionary"],
-                state: "active",
-                is_home: true,
-              },
-            ]
-          : [];
-
-      return { abortSignal: async () => ({ data, error: null }) };
-    },
-  }),
-}));
 
 const donorModule = await import("../../../apps/donor/proxy");
 
@@ -112,10 +73,10 @@ function frontRequest(
     method,
     headers: {
       host,
-      ...(withBody ? { "content-type": "application/json" } : {}),
+      ...(withBody ? { "content-type": "application/json" } : undefined),
       ...options.headers,
     },
-    ...(withBody ? { body: "{}" } : {}),
+    body: withBody ? "{}" : undefined,
   });
 
   if (options.raw !== undefined) {
@@ -133,6 +94,7 @@ function forwarded(response: Response, name: string) {
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   vi.stubGlobal("fetch", network.fetchSpy);
   resetFrontConfigLogForTests();
   adminKey = freshKey();
@@ -148,7 +110,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  expect(network.reached.splice(0)).toEqual([]);
+  deepStrictEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {
@@ -251,6 +213,7 @@ describe("everything else under /admin/eve/v1/ is the front's 404", () => {
       frontRequest(method, "/", { raw, headers: FORGED_HEADERS }),
     );
 
+    expect(network.fetchSpy).not.toHaveBeenCalled();
     await expectRefused(response, `${method} ${raw}`);
   });
 
@@ -264,6 +227,7 @@ describe("everything else under /admin/eve/v1/ is the front's 404", () => {
       rawPathRequest("one.asymmetric.al", raw),
     );
 
+    expect(network.fetchSpy).not.toHaveBeenCalled();
     await expectRefused(response, raw);
   });
 });
@@ -308,6 +272,7 @@ describe("other dashboard paths are routed as today", () => {
       await donorModule.proxy(frontRequest("POST", "/admin/eve/v1/session")),
       "short admin key",
     );
+    expect(network.fetchSpy).not.toHaveBeenCalled();
   });
 
   it("sends nothing to a dashboard with the switch off (an /admin address now answers the donor app's reserved 404 instead of reaching its auth proxy: N3 rest PR 1, F2)", async () => {

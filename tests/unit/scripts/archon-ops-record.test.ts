@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   assessAnalysis,
@@ -13,6 +14,7 @@ import {
   nodeOutcome as answerOutcome,
   readNodeOutcomes,
 } from "../../../scripts/archon-factory/pack/answer/scripts/record-logic.mjs";
+import { isRecord } from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import { parseWorkflowSource } from "../helpers/workflow-yaml";
 
 // The chat and analysis record nodes run with trigger_rule all_done so a
@@ -23,21 +25,29 @@ import { parseWorkflowSource } from "../helpers/workflow-yaml";
 
 const PACK = path.resolve("scripts/archon-factory/pack");
 
-type Node = {
-  id: string;
-  trigger_rule?: string;
-  depends_on?: string[];
-  with?: unknown;
-  retry?: { max_attempts?: number };
-};
+const workflowSchema = z.looseObject({
+  nodes: z.array(
+    z.looseObject({
+      id: z.string(),
+      trigger_rule: z.string().optional(),
+      depends_on: z.array(z.string()).optional(),
+      retry: z.looseObject({ max_attempts: z.number().optional() }).optional(),
+      allowed_tools: z.array(z.string()).optional(),
+    }),
+  ),
+});
 
 const workflow = (file: string) =>
-  parseWorkflowSource(
-    readFileSync(path.join(PACK, file), "utf-8"),
-  ) as unknown as { nodes: Node[]; budget?: unknown };
+  workflowSchema.parse(
+    parseWorkflowSource(readFileSync(path.join(PACK, file), "utf-8")),
+  );
 
-const node = (file: string, id: string) =>
-  workflow(file).nodes.find((entry) => entry.id === id)!;
+function node(file: string, id: string) {
+  const found = workflow(file).nodes.find((entry) => entry.id === id);
+  assert.isDefined(found);
+
+  return found;
+}
 
 const RUN = "run-1";
 
@@ -228,7 +238,9 @@ describe("chat record (core-answer)", () => {
       failed: true,
       request: "req-1",
     });
-    expect(messages[1].text).toContain("Idle timeout after 600000 ms");
+    const message: unknown = messages[1];
+    assert(isRecord(message));
+    expect(message.text).toContain("Idle timeout after 600000 ms");
   });
 
   it("treats a malformed answer as a failed turn rather than crashing", () => {
@@ -349,7 +361,7 @@ describe("analysis budgets enforceable in the pinned engine", () => {
   // so each attempt is a single structured reply, and by at most two attempts.
   it("gives the analyst no tools and at most one retry", () => {
     const analyst = node("analyze/analyze.yaml", "analyst");
-    expect((analyst as { allowed_tools?: string[] }).allowed_tools).toEqual([]);
+    expect(analyst.allowed_tools).toEqual([]);
     expect(analyst.retry?.max_attempts).toBe(1);
   });
 });

@@ -1,4 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
+import { beforeAll, afterEach, describe, expect, it, test, vi } from "vitest";
 import { resolveConfiguredDonorOrigin } from "../../../apps/admin/src/cms-ui/web-studio/adapters/resolve-donor-origin";
 import { getWebStudioCollectionConfig } from "../../../apps/admin/src/cms-ui/web-studio/collections/config";
 
@@ -9,34 +13,6 @@ import {
   pagesGeneratePreviewURL,
   resolveDonorOrigin,
 } from "../../../apps/admin/src/cms-ui/web-studio/adapters/preview-url";
-
-const DONOR_ENV_KEYS = ["NEXT_PUBLIC_DONOR_URL", "DONOR_APP_URL"] as const;
-
-function snapshotDonorEnv() {
-  const snap: Partial<Record<(typeof DONOR_ENV_KEYS)[number], string>> = {};
-
-  for (const key of DONOR_ENV_KEYS) {
-    const v = process.env[key];
-
-    if (v !== undefined) {
-      snap[key] = v;
-    }
-  }
-
-  return snap;
-}
-
-function restoreDonorEnv(
-  snap: Partial<Record<(typeof DONOR_ENV_KEYS)[number], string>>,
-) {
-  for (const key of DONOR_ENV_KEYS) {
-    if (snap[key] === undefined) {
-      delete process.env[key];
-    } else {
-      process.env[key] = snap[key];
-    }
-  }
-}
 
 describe("buildDonorPreviewPathForPageSlug", () => {
   it("maps home slug to root", () => {
@@ -53,10 +29,20 @@ describe("buildDonorPreviewPathForPageSlug", () => {
 });
 
 describe("pagesGeneratePreviewURL", () => {
+  let req: Awaited<ReturnType<typeof createPayloadRequest>>;
+
+  beforeAll(async () => {
+    const payload = new BasePayload();
+    payload.config = await (
+      await import("../../../apps/admin/payload.config")
+    ).default;
+    req = await createPayloadRequest({ payload });
+  });
+
   it("returns an authenticated Web Studio preview path", () => {
     const url = pagesGeneratePreviewURL(
       { id: 123, slug: "about" },
-      { locale: "en", req: {} as never, token: null },
+      { locale: "en", req, token: null },
     );
 
     expect(url).toBe("/web-studio/preview/pages/123");
@@ -65,7 +51,7 @@ describe("pagesGeneratePreviewURL", () => {
   it("falls back to the authenticated collection when the document is unsaved", () => {
     const url = pagesGeneratePreviewURL(
       { slug: "about" },
-      { locale: "en", req: {} as never, token: null },
+      { locale: "en", req, token: null },
     );
 
     expect(url).toBe("/web-studio/collections/pages");
@@ -82,33 +68,27 @@ describe("pagesGeneratePreviewURL", () => {
     expect(
       createWebStudioAuthenticatedPreviewURL("pages")(
         { id: "page_1" },
-        { locale: "en", req: {} as never, token: null },
+        { locale: "en", req, token: null },
       ),
     ).toBe("/web-studio/preview/pages/page_1");
   });
 });
 
 describe("resolveDonorOrigin", () => {
-  let prev: ReturnType<typeof snapshotDonorEnv>;
-
-  beforeEach(() => {
-    prev = snapshotDonorEnv();
-  });
-
   afterEach(() => {
-    restoreDonorEnv(prev);
+    vi.unstubAllEnvs();
   });
 
   it("prefers NEXT_PUBLIC_DONOR_URL over DONOR_APP_URL", () => {
-    process.env.NEXT_PUBLIC_DONOR_URL = "https://public.example/";
-    process.env.DONOR_APP_URL = "https://server-only.example/";
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://public.example/");
+    vi.stubEnv("DONOR_APP_URL", "https://server-only.example/");
     expect(resolveDonorOrigin()).toBe("https://public.example");
     expect(resolveConfiguredDonorOrigin()).toBe("https://public.example");
   });
 
   it("falls back to DONOR_APP_URL when NEXT_PUBLIC_DONOR_URL is unset", () => {
-    delete process.env.NEXT_PUBLIC_DONOR_URL;
-    process.env.DONOR_APP_URL = "https://donor-only.example/app/";
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", undefined);
+    vi.stubEnv("DONOR_APP_URL", "https://donor-only.example/app/");
     expect(resolveDonorOrigin()).toBe("https://donor-only.example/app");
     expect(resolveConfiguredDonorOrigin()).toBe(
       "https://donor-only.example/app",
@@ -116,14 +96,14 @@ describe("resolveDonorOrigin", () => {
   });
 
   it("uses dev default when neither env is set", () => {
-    delete process.env.NEXT_PUBLIC_DONOR_URL;
-    delete process.env.DONOR_APP_URL;
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", undefined);
+    vi.stubEnv("DONOR_APP_URL", undefined);
     expect(resolveDonorOrigin()).toBe("http://127.0.0.1:3000");
     expect(resolveConfiguredDonorOrigin()).toBeNull();
   });
 });
 
-it.each(["missionary", "project"] as const)(
+test.each(["missionary", "project"] as const)(
   "keeps private preview without inventing a public reader for a %s page (D-18: WP6 part 2b, giving and project pages are pages of a family)",
   (family) => {
     const config = getWebStudioCollectionConfig("pages");
@@ -138,7 +118,7 @@ it.each(["missionary", "project"] as const)(
   },
 );
 
-it("gives a standard page its public address", () => {
+test("gives a standard page its public address", () => {
   const config = getWebStudioCollectionConfig("pages");
   expect(
     config.previewPathForData?.({ family: "standard", slug: "about" }),

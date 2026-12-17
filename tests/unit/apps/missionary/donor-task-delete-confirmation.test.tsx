@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -9,9 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-
-import type { ReactNode } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const tasks = vi.hoisted(() => ({
   deleteTask: vi.fn(),
@@ -20,6 +18,7 @@ const tasks = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/lib/hooks", () => ({
+  useAuth: () => ({ profile: { id: "missionary-fixture" } }),
   useTasks: () => ({
     filteredTasks: tasks.data,
     loading: tasks.loading,
@@ -28,11 +27,6 @@ vi.mock("@asym/lib/hooks", () => ({
     deleteTask: tasks.deleteTask,
     refresh: vi.fn(),
   }),
-}));
-
-// Editing is a separate service-backed flow; retain its actual trigger.
-vi.mock("@asym/missionary/components/task-dialog", () => ({
-  TaskDialog: ({ trigger }: { trigger: ReactNode }) => trigger,
 }));
 
 const { DonorTasks } =
@@ -54,7 +48,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-it("keeps Add Task disabled until the initial list finishes loading", () => {
+test("keeps Add Task disabled until the initial list finishes loading", () => {
   tasks.loading = true;
   const view = render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   const add = screen.getByRole("button", { name: "Add task" });
@@ -64,7 +58,7 @@ it("keeps Add Task disabled until the initial list finishes loading", () => {
   expect(add.getAttribute("aria-disabled")).not.toBe("true");
 });
 
-it("keeps confirmation and keyboard focus through a task refresh", async () => {
+test("keeps confirmation and keyboard focus through a task refresh", async () => {
   const view = render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
 
@@ -89,7 +83,7 @@ it("keeps confirmation and keyboard focus through a task refresh", async () => {
   );
 });
 
-it("retains pending deletion, error and retry through task refreshes", async () => {
+test("retains pending deletion, error and retry through task refreshes", async () => {
   let finish = (_success: boolean) => {};
 
   tasks.deleteTask.mockImplementationOnce(
@@ -139,7 +133,7 @@ it("retains pending deletion, error and retry through task refreshes", async () 
   expect(tasks.deleteTask.mock.calls).toEqual([["task-anna"], ["task-anna"]]);
 });
 
-it("requires confirmation for the exact task and Cancel preserves it", async () => {
+test("requires confirmation for the exact task and Cancel preserves it", async () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   const trigger = screen.getByRole("button", { name: "Delete Call Anna" });
   trigger.focus();
@@ -160,7 +154,7 @@ it("requires confirmation for the exact task and Cancel preserves it", async () 
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
-it("confirms menu deletion and restores focus to the still-mounted actions trigger", async () => {
+test("confirms menu deletion and restores focus to the still-mounted actions trigger", async () => {
   tasks.data = [
     {
       id: "task-anna",
@@ -181,7 +175,7 @@ it("confirms menu deletion and restores focus to the still-mounted actions trigg
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
-it("performs one explicit deletion, keeps pending feedback and recovers focus after removal", async () => {
+test("performs one explicit deletion, keeps pending feedback and recovers focus after removal", async () => {
   let finish = (_success: boolean) => {};
 
   tasks.deleteTask.mockImplementation(
@@ -230,7 +224,7 @@ it("performs one explicit deletion, keeps pending feedback and recovers focus af
   );
 });
 
-it.each(["false", "throw"])(
+test.each(["false", "throw"])(
   "keeps the exact task open with an error when deletion returns %s",
   async (result) => {
     if (result === "false") {
@@ -264,7 +258,7 @@ it.each(["false", "throw"])(
   },
 );
 
-it("Escape cancels an idle confirmation without deletion and restores focus", async () => {
+test("Escape cancels an idle confirmation without deletion and restores focus", async () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   const trigger = screen.getByRole("button", { name: "Delete Call Anna" });
   trigger.focus();

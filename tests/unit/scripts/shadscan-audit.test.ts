@@ -9,7 +9,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, assert, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   main,
@@ -23,29 +24,42 @@ import {
   renderSummary,
 } from "../../../scripts/shadscan-summary.mjs";
 
-type Summary = {
-  score: number | null;
-  applications: {
-    packageDir: string;
-    discovered: boolean;
-    score?: number | null;
-    categories?: {
-      id: string;
-      applicable: boolean;
-      percentage: number | null;
-    }[];
-    failingRules?: string[];
-  }[];
-};
+const categorySchema = z.looseObject({
+  id: z.string(),
+  applicable: z.boolean(),
+  percentage: z.number().nullable(),
+});
 
-type Finding = {
-  id: string;
-  packageDir: string;
-  category: string;
-  status: string;
-  score: number;
-  maxScore: number;
-};
+const summaryReport = z.looseObject({
+  score: z.number().nullable(),
+  applications: z.array(
+    z.looseObject({
+      packageDir: z.string(),
+      discovered: z.boolean(),
+      score: z.number().nullable().optional(),
+      categories: z.array(categorySchema).optional(),
+      failingRules: z.array(z.string()).optional(),
+    }),
+  ),
+});
+
+const scannerReport = z.looseObject({
+  engineVersion: z.string(),
+  score: z.number(),
+  workspace: z.looseObject({
+    projects: z.array(
+      z.looseObject({ packageDir: z.string(), score: z.number().nullable() }),
+    ),
+  }),
+  categories: z.array(categorySchema),
+  findings: z.array(
+    z.looseObject({
+      id: z.string(),
+      packageDir: z.string(),
+      status: z.string(),
+    }),
+  ),
+});
 
 let root: string;
 let workspace: string;
@@ -138,12 +152,16 @@ process.stdout.write(readFileSync(${JSON.stringify(recording())}, "utf8"));`,
       const output = scanned.output;
       expect(scanned.code, scanned.lines.join("\n")).toBe(0);
 
-      const raw = JSON.parse(
-        readFileSync(path.join(output, "shadscan.raw.json"), "utf-8"),
+      const raw = scannerReport.parse(
+        JSON.parse(
+          readFileSync(path.join(output, "shadscan.raw.json"), "utf-8"),
+        ),
       );
 
-      const summary: Summary = JSON.parse(
-        readFileSync(path.join(output, "shadscan.summary.json"), "utf-8"),
+      const summary = summaryReport.parse(
+        JSON.parse(
+          readFileSync(path.join(output, "shadscan.summary.json"), "utf-8"),
+        ),
       );
 
       // The report came from the pinned scanner, not a stand-in.
@@ -166,12 +184,16 @@ process.stdout.write(readFileSync(${JSON.stringify(recording())}, "utf8"));`,
 
       expect(code).toBe(0);
 
-      const raw = JSON.parse(
-        readFileSync(path.join(output, "shadscan.raw.json"), "utf-8"),
+      const raw = scannerReport.parse(
+        JSON.parse(
+          readFileSync(path.join(output, "shadscan.raw.json"), "utf-8"),
+        ),
       );
 
-      const summary: Summary = JSON.parse(
-        readFileSync(path.join(output, "shadscan.summary.json"), "utf-8"),
+      const summary = summaryReport.parse(
+        JSON.parse(
+          readFileSync(path.join(output, "shadscan.summary.json"), "utf-8"),
+        ),
       );
 
       const admin = summary.applications.find(
@@ -179,9 +201,10 @@ process.stdout.write(readFileSync(${JSON.stringify(recording())}, "utf8"));`,
       );
 
       const project = raw.workspace.projects.find(
-        (item: { packageDir: string }) => item.packageDir === "apps/admin",
+        (item) => item.packageDir === "apps/admin",
       );
 
+      assert.isDefined(project);
       expect(admin?.discovered).toBe(true);
       expect(admin?.score).toBe(project.score);
       // With one application the per-app categories must equal the scanner's
@@ -193,20 +216,14 @@ process.stdout.write(readFileSync(${JSON.stringify(recording())}, "utf8"));`,
           percentage,
         })),
       ).toEqual(
-        raw.categories.map(
-          ({
-            id,
-            applicable,
-            percentage,
-          }: {
-            id: string;
-            applicable: boolean;
-            percentage: number | null;
-          }) => ({ id, applicable, percentage }),
-        ),
+        raw.categories.map(({ id, applicable, percentage }) => ({
+          id,
+          applicable,
+          percentage,
+        })),
       );
 
-      const failing = (raw.findings as Finding[])
+      const failing = raw.findings
         .filter(
           (finding) =>
             finding.packageDir === "apps/admin" && finding.status === "fail",
@@ -239,8 +256,10 @@ process.stdout.write(readFileSync(${JSON.stringify(recording())}, "utf8"));`,
         }),
       ).resolves.toBe(0);
 
-      const summary: Summary = JSON.parse(
-        readFileSync(path.join(output, "shadscan.summary.json"), "utf-8"),
+      const summary = summaryReport.parse(
+        JSON.parse(
+          readFileSync(path.join(output, "shadscan.summary.json"), "utf-8"),
+        ),
       );
 
       expect(summary.applications.map((app) => app.packageDir)).toEqual(
@@ -344,7 +363,11 @@ process.stdout.write("not json");`,
     });
 
     expect(code).not.toBe(0);
-    const names: string[] = JSON.parse(readFileSync(seen, "utf-8"));
+
+    const names = z
+      .array(z.string())
+      .parse(JSON.parse(readFileSync(seen, "utf-8")));
+
     expect(names).toContain("CI");
 
     for (const name of ["GH_TOKEN", "GITHUB_TOKEN", "NODE_OPTIONS"]) {

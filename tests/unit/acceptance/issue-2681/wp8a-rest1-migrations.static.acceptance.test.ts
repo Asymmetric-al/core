@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const MIGRATIONS = join(process.cwd(), "supabase/migrations");
+const MIGRATIONS = path.join(process.cwd(), "supabase/migrations");
 
 function file(version: string) {
   const name = readdirSync(MIGRATIONS).find((n) => n.startsWith(`${version}_`));
@@ -12,12 +12,20 @@ function file(version: string) {
     throw new Error(`no migration ${version}`);
   }
 
-  return readFileSync(join(MIGRATIONS, name), "utf-8");
+  return readFileSync(path.join(MIGRATIONS, name), "utf-8");
 }
 
 const body = (text: string) => text.slice(text.indexOf("\nBEGIN;\n") + 8);
 
-const down = (text: string) => /\n-- Down,[\s\S]*?\n\n/.exec(text)![0];
+function down(text: string) {
+  const match = /\n-- Down,[\s\S]*?\n\n/.exec(text);
+
+  if (!match) {
+    throw new Error("Missing Down block");
+  }
+
+  return match[0];
+}
 
 describe("AL-2681 WP8a part 2 rest, PR 1, fix round F8: the five migrations on a hosted database", () => {
   it.each([
@@ -120,7 +128,7 @@ function named(suffix: string) {
     throw new Error(`no migration ${suffix}`);
   }
 
-  return readFileSync(join(MIGRATIONS, name), "utf-8");
+  return readFileSync(path.join(MIGRATIONS, name), "utf-8");
 }
 
 describe("AL-2681 WP8a part 2 rest, PR 2b: its two migrations on a hosted database", () => {
@@ -137,11 +145,11 @@ describe("AL-2681 WP8a part 2 rest, PR 2b: its two migrations on a hosted databa
         "GUEST_GIVING_ENABLED is never turned on in a deployment whose build is older than this pull request",
       );
 
-      const steps = down(text)
+      const firstStep = down(text)
         .split("\n")
-        .filter((line) => /^-- {3}\S/.test(line));
+        .find((line) => /^-- {3}\S/.test(line));
 
-      expect(steps[0]).toBe("--   SET LOCAL lock_timeout = '5s';");
+      expect(firstStep).toBe("--   SET LOCAL lock_timeout = '5s';");
     },
   );
 

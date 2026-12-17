@@ -1,11 +1,6 @@
+import type { MockInstance } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-}));
-
 import { revalidateTag } from "next/cache";
-
 import * as cacheTags from "../../../../../packages/api/src/shared/cache-tags";
 import {
   ADMIN_CACHE_TAGS,
@@ -15,12 +10,17 @@ import {
   revalidateAdminCrmCache,
 } from "../../../../../packages/api/src/shared/cache-tags";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next requires a cache work store for revalidation. Record tag order and the max profile and inject a failed invalidation to verify the remaining tags still run.
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+}));
+
 const revalidateTagMock = vi.mocked(revalidateTag);
-let consoleErrorSpy: ReturnType<typeof vi.spyOn> | null = null;
+let consoleErrorSpy: MockInstance<typeof console.error> | null = null;
 
 /** The tag strings passed to revalidateTag, in call order. */
 function revalidatedTags(): string[] {
-  return revalidateTagMock.mock.calls.map(([tag]) => tag as string);
+  return revalidateTagMock.mock.calls.map(([tag]) => tag);
 }
 
 /** Every revalidation must use stale-while-revalidate ("max") semantics. */

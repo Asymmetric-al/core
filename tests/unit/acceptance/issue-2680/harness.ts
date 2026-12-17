@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -58,7 +59,7 @@ export function fixtureIds(): Ids {
   return {
     ...baseIds(),
     ...Object.fromEntries(EXTRA.map((k) => [k, randomUUID()])),
-  } as Ids;
+  };
 }
 
 export function fixtureSql(id: Ids) {
@@ -118,7 +119,7 @@ export function who(
   tenant: keyof Ids,
 ): Who {
   return {
-    sub: user as string,
+    sub: user,
     headers: {
       "x-asym-tenant": id[tenant],
       "x-asym-assignment": id[assignment],
@@ -173,16 +174,21 @@ export function withdrawSql(
 }
 
 export async function versionOf(db: pg.Client, post: string) {
-  const r = await db.query(
+  const r = await db.query<{ content_version: number }>(
     "select content_version from public.posts where id = $1",
     [post],
   );
 
-  return r.rows[0]?.content_version as number;
+  return r.rows[0]?.content_version;
 }
 
 export async function counts(db: pg.Client, tenant: string) {
-  const r = await db.query(
+  const r = await db.query<{
+    posts: number;
+    audits: number;
+    policies: number;
+    states: string;
+  }>(
     `select (select count(*)::int from public.posts where tenant_id = $1) posts,
             (select count(*)::int from public.audit_logs where tenant_id = $1 and action like 'ministry_update.%') audits,
             (select count(*)::int from public.publication_policies where tenant_id = $1) policies,
@@ -190,10 +196,21 @@ export async function counts(db: pg.Client, tenant: string) {
     [tenant],
   );
 
-  return r.rows[0] as {
-    posts: number;
-    audits: number;
-    policies: number;
-    states: string;
+  return r.rows[0];
+}
+
+function isErrorText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+export function pgError(error: unknown) {
+  if (!isRecord(error)) {
+    return { code: undefined, message: undefined, hint: undefined };
+  }
+
+  return {
+    code: isErrorText(error.code) ? error.code : undefined,
+    message: isErrorText(error.message) ? error.message : undefined,
+    hint: isErrorText(error.hint) ? error.hint : undefined,
   };
 }

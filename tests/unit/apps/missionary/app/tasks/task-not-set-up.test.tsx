@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
@@ -28,7 +28,7 @@ const tasks = vi.hoisted(() => ({
   data: [] as Task[],
   notSetUp: false,
   loading: false,
-  deleteTask: (async () => true) as (id: string) => Promise<unknown>,
+  deleteTask: async (): Promise<boolean | "not_set_up"> => true,
 }));
 
 const task: Task = {
@@ -67,10 +67,6 @@ vi.mock("@asym/lib/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
-
 vi.stubGlobal(
   "ResizeObserver",
   class {
@@ -89,7 +85,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-it("shows the notice in place of a Tasks page in use, gives it focus, and keeps the page mounted under it, so nothing typed there is lost (WP7 1d, issue 2835 items 2 and 4; red: the page unmounts and the notice takes no focus)", async () => {
+test("shows the notice in place of a Tasks page in use, gives it focus, and keeps the page mounted under it, so nothing typed there is lost (WP7 1d, issue 2835 items 2 and 4; red: the page unmounts and the notice takes no focus)", async () => {
   const view = render(<TasksPage />);
   expect(screen.getAllByText("Call partner").length).toBeGreaterThan(0);
   tasks.notSetUp = true;
@@ -100,10 +96,14 @@ it("shows the notice in place of a Tasks page in use, gives it focus, and keeps 
   expect(kept.every((node) => node.closest("[hidden]") !== null)).toBe(true);
 });
 
-const titleValue = () =>
-  (screen.getByRole("textbox", { name: /Title/ }) as HTMLInputElement).value;
+const titleValue = () => {
+  const title = screen.getByRole("textbox", { name: /Title/ });
+  assert.instanceOf(title, HTMLInputElement);
 
-it("2884 F5: the first read refused while Add task is open hides the dialog under the notice and keeps the typed title for when the page comes back (red: the page unmounted and the title was lost)", async () => {
+  return title.value;
+};
+
+test("2884 F5: the first read refused while Add task is open hides the dialog under the notice and keeps the typed title for when the page comes back (red: the page unmounted and the title was lost)", async () => {
   tasks.data = [];
   tasks.loading = true;
   const view = render(<TasksPage />);
@@ -123,7 +123,7 @@ it("2884 F5: the first read refused while Add task is open hides the dialog unde
   expect(titleValue()).toBe("Typed while loading");
 });
 
-it("2884 F5: under the notice the edit dialog is out of the accessibility tree, and when the page comes back it is the same task with what was typed (red: the edit dialog stayed open over the notice)", async () => {
+test("2884 F5: under the notice the edit dialog is out of the accessibility tree, and when the page comes back it is the same task with what was typed (red: the edit dialog stayed open over the notice)", async () => {
   const view = render(<TasksPage />);
   fireEvent.click(screen.getByRole("button", { name: "Edit Call partner" }));
   await screen.findByRole("dialog", { name: "Edit Task" });
@@ -140,7 +140,7 @@ it("2884 F5: under the notice the edit dialog is out of the accessibility tree, 
   expect(titleValue()).toBe("Call the Lees");
 });
 
-it("2884 F8: a refusal on the first load is carried by one status region that was on the page before its text changed (red: the region was replaced, already holding its text)", async () => {
+test("2884 F8: a refusal on the first load is carried by one status region that was on the page before its text changed (red: the region was replaced, already holding its text)", async () => {
   tasks.loading = true;
   const view = render(<TasksPage />);
   const region = screen.getByTestId("worker-record-status");
@@ -154,7 +154,7 @@ it("2884 F8: a refusal on the first load is carried by one status region that wa
   expect(screen.getAllByTestId("worker-record-status")).toHaveLength(1);
 });
 
-it("2884 F8: when the notice replaces a page in use, the notice takes focus and the status region says nothing, so the sentence is said once", async () => {
+test("2884 F8: when the notice replaces a page in use, the notice takes focus and the status region says nothing, so the sentence is said once", async () => {
   const view = render(<TasksPage />);
   const region = screen.getByTestId("worker-record-status");
   tasks.notSetUp = true;
@@ -165,13 +165,17 @@ it("2884 F8: when the notice replaces a page in use, the notice takes focus and 
   expect(region.textContent).toBe("");
 });
 
-it("2884 F8: a delete refused as not set up leaves no stale delete error behind (red: the error came back with the page)", async () => {
+test("2884 F8: a delete refused as not set up leaves no stale delete error behind (red: the error came back with the page)", async () => {
   tasks.deleteTask = async () => "not_set_up";
   const view = render(<TasksPage />);
   fireEvent.click(screen.getByLabelText("List view"));
-  fireEvent.click(
-    screen.getAllByRole("button", { name: "Actions for Call partner" })[0]!,
-  );
+
+  const entry = screen.getAllByRole("button", {
+    name: "Actions for Call partner",
+  })[0];
+
+  assert.isDefined(entry);
+  fireEvent.click(entry);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete task" }));
   await screen.findByRole("alertdialog");
   fireEvent.click(screen.getByRole("button", { name: /^Delete/ }));
@@ -180,7 +184,9 @@ it("2884 F8: a delete refused as not set up leaves no stale delete error behind 
   await screen.findByTestId("worker-record-not-set-up");
   tasks.notSetUp = false;
   view.rerender(<TasksPage />);
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 20);
+  });
   expect(
     screen.queryByText("Could not delete this task. Please try again."),
   ).toBeNull();

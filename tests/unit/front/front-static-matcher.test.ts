@@ -1,7 +1,9 @@
+import "../helpers/isolated-next-config";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-
+import { constructRequest } from "next/dist/experimental/testing/server/utils";
+import { z } from "zod";
 import * as pageStaticInfo from "next/dist/build/analysis/get-page-static-info";
 import { getMiddlewareRouteMatcher } from "next/dist/shared/lib/router/utils/middleware-route-matcher";
 import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
@@ -40,8 +42,6 @@ const serveUnderPaths =
 const releaseRequest =
   await import("../../../apps/donor/lib/public-release-request");
 
-type CompiledMatcher = Parameters<typeof getMiddlewareRouteMatcher>[0];
-
 type MatcherEntry =
   | string
   | {
@@ -55,12 +55,33 @@ const SERVICE_WORKER_MATCHER: MatcherEntry = {
   has: [{ type: "header", key: "service-worker" }],
 };
 
-const { getMiddlewareMatchers } = pageStaticInfo as unknown as {
-  getMiddlewareMatchers: (
-    matcher: MatcherEntry[],
-    nextConfig: Record<string, unknown>,
-  ) => CompiledMatcher;
-};
+const condition = z.union([
+  z.object({
+    type: z.enum(["header", "cookie", "query"]),
+    key: z.string(),
+    value: z.string().optional(),
+  }),
+  z.object({ type: z.literal("host"), value: z.string() }),
+]);
+
+const { getMiddlewareMatchers } = z
+  .object({
+    getMiddlewareMatchers: z.function({
+      input: [
+        z.array(z.unknown()),
+        z.object({ basePath: z.string().optional() }),
+      ],
+      output: z.array(
+        z.looseObject({
+          regexp: z.string(),
+          originalSource: z.string(),
+          has: z.array(condition).optional(),
+          missing: z.array(condition).optional(),
+        }),
+      ),
+    }),
+  })
+  .parse(pageStaticInfo);
 
 const SEGMENT =
   "(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*";
@@ -73,7 +94,7 @@ function donorProxyRunsOnRawPath(
 
   return getMiddlewareRouteMatcher(matchers)(
     pathname,
-    { headers } as never,
+    constructRequest({ url: pathname, headers: { ...headers } }),
     {},
   );
 }
@@ -92,7 +113,7 @@ function donorRewriteFor(pathname: string): string | null {
       sensitive: false,
     });
 
-    if (match(pathname)) {
+    if (match(pathname) !== false) {
       return rule.destination;
     }
   }
@@ -164,7 +185,7 @@ describe("the donor proxy's matcher and the dashboards' static files", () => {
     const block = source.slice(start);
 
     const literals = [...block.matchAll(/^\s*("(?:[^"\\]|\\.)*"),?\s*$/gm)].map(
-      (match) => JSON.parse(match[1]!) as string,
+      (match) => z.string().parse(JSON.parse(z.string().parse(match[1]))),
     );
 
     expect(literals).toHaveLength(1);
@@ -453,7 +474,7 @@ function runsOn(
 
   return getMiddlewareRouteMatcher(matchers)(
     pathname,
-    { headers } as never,
+    constructRequest({ url: pathname, headers: { ...headers } }),
     {},
   );
 }
@@ -495,7 +516,7 @@ describe.each([
   (app, base) => {
     it("skips only the tunnel and its Pages data spelling under its base path", () => {
       for (const pathname of AROUND_THE_TUNNEL.map(
-        (path) => `${base}${path}`,
+        (suffix) => `${base}${suffix}`,
       )) {
         expect(runsOn(MATCHERS_NOW[app], pathname, base), pathname).toBe(
           pathname === `${base}${TUNNEL}` ||
@@ -746,12 +767,11 @@ describe.each(["admin", "donor", "missionary"] as const)(
     });
 
     it("refuses real NextRequest encoded /_next/ segments and raw initURL dot segments with 404, empty body, no-store, and nosniff", async () => {
-      const mod =
-        app === "admin"
-          ? adminModule
-          : app === "donor"
-            ? donorModule
-            : missionaryModule;
+      const mod = {
+        admin: adminModule,
+        donor: donorModule,
+        missionary: missionaryModule,
+      }[app];
 
       const metaSymbol = Symbol.for("NextInternalRequestMeta");
 
@@ -828,11 +848,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
           "https://app.asymmetric.al/_next/static/chunks/a.js",
         );
 
-        (request as unknown as Record<symbol, { initURL?: string }>)[
-          metaSymbol
-        ] = {
-          initURL,
-        };
+        Object.assign(request, { [metaSymbol]: { initURL } });
         const response = await mod.proxy(request);
         expect(response.status, `${app} initURL=${initURL}`).toBe(404);
         await expect(response.text()).resolves.toBe("");
