@@ -43,7 +43,7 @@ export const sqlArgumentRules: SqlArgumentRules = {
       argument: "p_tenant_id",
       nullTenant: "intended",
       meaning:
-        "A null tenant checks the staff session with no organization: there is no per-organization membership or proof check, and only this form touches the session's last-seen time.",
+        "A null tenant checks the staff session with no organization. A user with no active staff membership and no staff session is answered unrestricted (with a tenant: forbidden), which the session gates read as not subject to staff-session limits. Otherwise there is no per-organization membership or proof check, the session deadlines still apply, and only this form touches the session's last-seen time.",
     },
     {
       function: "claim_media_generation_purges",
