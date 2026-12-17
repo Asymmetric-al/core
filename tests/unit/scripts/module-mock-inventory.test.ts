@@ -15,6 +15,8 @@ import {
   checkModuleMockInventory,
   classifySpecifier,
   collectModuleMocks,
+  moduleMockPolicyFailure,
+  moduleMockPolicyOffenders,
 } from "../../../scripts/verify/module-mock-inventory.mts";
 
 function scan(files: Record<string, string>) {
@@ -177,5 +179,142 @@ describe("MK-1 module mock inventory", () => {
     expect(parsed.summary.namespaceSpies).toBe(0);
     expect(parsed.summary.total).toBe(parsed.summary.moduleMocks);
     expect(parsed.entries).toHaveLength(parsed.summary.total);
+  });
+});
+
+describe("design L6 module mock policy", () => {
+  it("names every mock of a Core-owned module as an offender", () => {
+    const offenders = moduleMockPolicyOffenders(
+      scan({
+        "tests/unit/core.test.ts": [
+          `import { vi } from "vitest";`,
+          `vi.mock("@asym/api/shared/http-errors");`,
+          `vi.mock("./helper", () => ({}));`,
+          `vi.doMock("../lib/auth", () => ({}));`,
+          `vi.mock(import("@/lib/client"), () => ({}));`,
+          `vi.mock("@payload-config", () => ({}));`,
+        ].join("\n"),
+      }),
+    );
+
+    expect(
+      offenders.map(({ line, method, specifier, category }) => ({
+        line,
+        method,
+        specifier,
+        category,
+      })),
+    ).toEqual([
+      {
+        line: 2,
+        method: "vi.mock",
+        specifier: "@asym/api/shared/http-errors",
+        category: "core-internal",
+      },
+      {
+        line: 3,
+        method: "vi.mock",
+        specifier: "./helper",
+        category: "core-internal",
+      },
+      {
+        line: 4,
+        method: "vi.doMock",
+        specifier: "../lib/auth",
+        category: "core-internal",
+      },
+      {
+        line: 5,
+        method: "vi.mock",
+        specifier: "@/lib/client",
+        category: "core-internal",
+      },
+      {
+        line: 6,
+        method: "vi.mock",
+        specifier: "@payload-config",
+        category: "core-internal",
+      },
+    ]);
+  });
+
+  it("names a mock whose target cannot be read as an offender", () => {
+    const offenders = moduleMockPolicyOffenders(
+      scan({
+        "tests/unit/dynamic.test.ts": [
+          `import { vi } from "vitest";`,
+          `const target = "next/navigation";`,
+          `vi.mock(target, () => ({}));`,
+        ].join("\n"),
+      }),
+    );
+
+    expect(offenders).toMatchObject([
+      {
+        line: 3,
+        kind: "module-mock",
+        specifier: "<dynamic>",
+        category: "dynamic",
+      },
+    ]);
+  });
+
+  it("names a namespace spy as an offender even on an external module", () => {
+    const offenders = moduleMockPolicyOffenders(
+      scan({
+        "tests/unit/spy.test.ts": [
+          `import * as fs from "node:fs";`,
+          `import { vi } from "vitest";`,
+          `vi.spyOn(fs, "readFileSync");`,
+        ].join("\n"),
+      }),
+    );
+
+    expect(offenders).toMatchObject([
+      {
+        line: 3,
+        kind: "namespace-spy",
+        method: "vi.spyOn",
+        specifier: "node:fs",
+        category: "external-boundary",
+      },
+    ]);
+  });
+
+  it("accepts mocks of external boundaries only", () => {
+    const inventory = scan({
+      "tests/unit/external.test.ts": [
+        `import { vi } from "vitest";`,
+        `vi.mock("next/navigation", () => ({}));`,
+        `vi.mock(import("node:child_process"), () => ({}));`,
+        `vi.doMock("@supabase/ssr", () => ({}));`,
+        `vi.mock("../../../../packages/ui/node_modules/recharts");`,
+        `vi.spyOn(console, "error");`,
+      ].join("\n"),
+    });
+
+    expect(inventory.summary.byCategory["external-boundary"]).toBe(4);
+    expect(moduleMockPolicyOffenders(inventory)).toEqual([]);
+  });
+
+  it("prints one located line per offender, then what design L6 requires", () => {
+    const lines = moduleMockPolicyFailure(
+      moduleMockPolicyOffenders(
+        scan({
+          "tests/unit/probe.test.ts": [
+            `import { vi } from "vitest";`,
+            `vi.mock("next/headers");`,
+            `vi.mock("@asym/api/shared/http-errors");`,
+          ].join("\n"),
+        }),
+      ),
+    );
+
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(
+      "tests/unit/probe.test.ts:3:1 vi.mock @asym/api/shared/http-errors core-internal",
+    );
+    expect(lines[1]).toMatch(/design L6/i);
+    expect(lines[1]).toMatch(/external boundary/i);
   });
 });
