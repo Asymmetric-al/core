@@ -64,6 +64,7 @@ describe("rich-text-editor/extensions", () => {
     expect(htmlAttributes.rel).toBe("noopener noreferrer");
     expect(isAllowedUri).toBeTypeOf("function");
     expect(isAllowedUri("https://example.com")).toBe(true);
+    // oxlint-disable-next-line eslint/no-script-url -- AL-2728: The StarterKit link guard must reject this script URL.
     expect(isAllowedUri("javascript:alert(1)")).toBe(false);
   });
 

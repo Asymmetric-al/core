@@ -117,11 +117,13 @@ describe("rich-text-editor/helpers", () => {
     expect(
       getUrlFromString("mailto:person@example.com?subject=Hello"),
     ).toBeNull();
+    // oxlint-disable-next-line eslint/no-script-url -- AL-2728: getUrlFromString must return null for this script URL entered in the editor.
     expect(getUrlFromString("javascript:alert(1)")).toBeNull();
 
     expect(normalizePostLinkHref("https://example.com")).toBe(
       "https://example.com/",
     );
+    // oxlint-disable-next-line eslint/no-script-url -- AL-2728: normalizePostLinkHref in the editor must return null for this script URL.
     expect(normalizePostLinkHref("javascript:alert(1)")).toBeNull();
 
     expect(isAllowedPostLinkHref("https://example.com")).toBe(true);
@@ -130,6 +132,7 @@ describe("rich-text-editor/helpers", () => {
     expect(
       isAllowedPostLinkHref("mailto:person@example.com,other@example.com"),
     ).toBe(false);
+    // oxlint-disable-next-line eslint/no-script-url -- AL-2728: isAllowedPostLinkHref in the editor must return false for this script URL.
     expect(isAllowedPostLinkHref("javascript:alert(1)")).toBe(false);
 
     expect(isValidUrl("https://example.com")).toBe(true);

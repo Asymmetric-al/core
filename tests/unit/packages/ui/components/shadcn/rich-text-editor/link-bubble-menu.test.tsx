@@ -164,6 +164,7 @@ describe("rich-text-editor/link-bubble-menu", () => {
       expect(input.value).toBe("https://example.com");
     });
     flushSync(() => {
+      // oxlint-disable-next-line eslint/no-script-url -- AL-2728: Saving this script URL must show an error toast and never call setLink with it.
       fireEvent.change(input, { target: { value: "javascript:alert(1)" } });
     });
     fireEvent.click(screen.getByLabelText("Save link"));

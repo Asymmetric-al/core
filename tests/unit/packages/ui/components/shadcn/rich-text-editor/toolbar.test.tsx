@@ -350,6 +350,7 @@ describe("rich-text-editor/toolbar", () => {
     });
     flushSync(() => {
       fireEvent.change(screen.getByLabelText("Link URL"), {
+        // oxlint-disable-next-line eslint/no-script-url -- AL-2728: Submitting this script URL must mark the field invalid and never call setLink with it.
         target: { value: "javascript:alert(1)" },
       });
     });

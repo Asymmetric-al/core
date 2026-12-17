@@ -23,6 +23,7 @@ describe("posts/link-policy", () => {
     expect(normalizePostLinkHref("http://example.com/")).toBe(
       "http://example.com/",
     );
+    // oxlint-disable-next-line eslint/no-script-url -- AL-2728: normalizePostLinkHref must return null for this script URL in a post.
     expect(normalizePostLinkHref("javascript:alert(1)")).toBeNull();
     expect(normalizePostLinkHref("ftp://files.example/")).toBeNull();
   });
