@@ -47,6 +47,7 @@ import {
 } from "../../shared/http-errors";
 import { asString, isRecord, isText } from "../../shared/json-coerce";
 import type { RequestSessionClient } from "../../shared/request-session-client";
+import type { OperationContext } from "../../shared/with-operation";
 import { withOperation } from "../../shared/with-operation";
 import { dispatchWorkflowEvent } from "../../workflows/dispatch";
 import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../workflows/events";
@@ -531,8 +532,15 @@ function stagedGiftOf(
   return current;
 }
 
-export const POST = withOperation(
-  async ({ request, sessionClient, auth, requestId }) => {
+export function contributionActionHandler(
+  loadDetail: typeof loadContributionDetailFromSupabase,
+) {
+  return async ({
+    request,
+    sessionClient,
+    auth,
+    requestId,
+  }: OperationContext) => {
     try {
       const body = actionRequestSchema.parse(await ensureJsonBody(request));
 
@@ -588,7 +596,7 @@ export const POST = withOperation(
       );
 
       const readDetail = async () =>
-        await loadContributionDetailFromSupabase({
+        await loadDetail({
           sessionClient,
           tenantId: auth.tenantId,
           contributionId: body.contributionId,
@@ -647,7 +655,11 @@ export const POST = withOperation(
         requestId,
       );
     }
-  },
+  };
+}
+
+export const POST = withOperation(
+  contributionActionHandler(loadContributionDetailFromSupabase),
   { capability: "admin.gifts.manage" },
 );
 

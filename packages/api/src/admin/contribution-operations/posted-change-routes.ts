@@ -1,3 +1,4 @@
+import type { AuthenticatedContext, Capability } from "@asym/auth/context";
 import { requireCapability } from "@asym/auth/context";
 import { toJsonObject } from "@asym/database/types";
 import type { Json } from "@asym/database/types";
@@ -11,6 +12,7 @@ import {
   ensureJsonBody,
   toErrorResponse,
 } from "../../shared/http-errors";
+import type { OperationContext } from "../../shared/with-operation";
 import { withOperation } from "../../shared/with-operation";
 
 const confirmation = { reason: z.string(), confirmed: z.boolean() };
@@ -123,13 +125,23 @@ export const postedPolicyPUT = withOperation(
   { capability: "contributions.manage_settings" },
 );
 
-export const postedChangesPOST = withOperation(
-  async ({ auth, request, requestId, sessionClient }) => {
+export function postedChangesHandler(
+  requireChangeCapability: (
+    auth: AuthenticatedContext,
+    capability: Capability,
+  ) => void,
+) {
+  return async ({
+    auth,
+    request,
+    requestId,
+    sessionClient,
+  }: OperationContext) => {
     try {
       const body = change.parse(await ensureJsonBody(request));
 
       if (body.execute) {
-        requireCapability(
+        requireChangeCapability(
           auth,
           body.action === "refund"
             ? "contributions.run_refunds"
@@ -152,7 +164,7 @@ export const postedChangesPOST = withOperation(
         return result(data, error);
       }
 
-      requireCapability(auth, "contributions.request_corrections");
+      requireChangeCapability(auth, "contributions.request_corrections");
 
       const { data, error } = await sessionClient.rpc(
         "request_contribution_change",
@@ -171,7 +183,11 @@ export const postedChangesPOST = withOperation(
     } catch (error) {
       return toErrorResponse(error, "Could not request a change.", requestId);
     }
-  },
+  };
+}
+
+export const postedChangesPOST = withOperation(
+  postedChangesHandler(requireCapability),
   { capability: "admin.gifts.manage" },
 );
 
