@@ -261,10 +261,36 @@ export async function positiveControl(
     true;
   const exactTenantSlug: Exact<Tables<"tenants">["slug"], string> = true;
 
+  const sessionRequirement = await session
+    .from("member_care_requirements")
+    .select("interval_days, notes")
+    .maybeSingle();
+  const exactSessionRequirement: ExactRow<
+    NonNullable<typeof sessionRequirement.data>,
+    { interval_days: number; notes: string | null }
+  > = true;
+  const sweepProfile = await sweep.client
+    .from("profiles")
+    .select("id, email")
+    .maybeSingle();
+  const exactSweepProfile: ExactRow<
+    NonNullable<typeof sweepProfile.data>,
+    { id: string; email: string | null }
+  > = true;
+  const ssrProfile = await ssr
+    .from("profiles")
+    .select("id, user_id")
+    .maybeSingle();
+  const exactSsrProfile: ExactRow<
+    NonNullable<typeof ssrProfile.data>,
+    { id: string; user_id: string }
+  > = true;
+
   return {
     exactDonation, exactProfile, exactOrganization, exactAssignment,
     exactInteraction, exactHost, exactPage,
     exactDonationAmount, exactProfileEmail, exactTenantSlug,
+    exactSessionRequirement, exactSweepProfile, exactSsrProfile,
     serviceIds, scopedIds, probe,
     campaignIds, donorIds, runtimeProfiles, runtimeFunds, serverProfiles,
     tenantState,
