@@ -333,8 +333,7 @@ describe("import schedule", () => {
       failed: 1,
     });
     expect(store.read).toHaveBeenCalledWith(other, 262_144);
-    expect(db.stage_import_chunk).toHaveBeenCalledOnce();
-    expect(db.stage_import_chunk).toHaveBeenCalledWith(
+    expect(db.stage_import_chunk).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ p_batch_id: other.batch_id }),
     );
   });

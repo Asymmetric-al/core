@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
@@ -9,6 +9,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -80,12 +81,12 @@ function value<T>(result: RpcCallResult<T>) {
   return result.value;
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
   expect(ADMIN_URL).toBeTruthy();
 });
 
 describe.skipIf(!ADMIN_URL)("first import validation", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   let world: ImportWorld;
   let batch: string;
   let tenants: string[] = [];
@@ -160,7 +161,7 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
   }
 
   it("gives the worker a full lease after the membership check finishes waiting", async () => {
-    const gate = new pg.Client({ connectionString: ADMIN_URL });
+    const gate = new Client({ connectionString: ADMIN_URL });
     await gate.connect();
 
     try {
@@ -230,7 +231,7 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
       problem: "upload_missing",
       cursor: 0,
     });
-    expect(await stored()).toEqual([]);
+    await expect(stored()).resolves.toEqual([]);
     expect(
       value(
         await readImportBatchRpc(db, world.A.admin, {
@@ -304,9 +305,9 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     ).toEqual(before);
     const next = value(await claimImportChunkRpc(db, { p_phase: "validate" }));
     expect(next).toEqual({ ...claim, attempt: claim.attempt + 1 });
-    expect(
-      await stageImportChunkRpc(db, stageChunk.mock.calls[0]![0]),
-    ).toMatchObject({
+    await expect(
+      stageImportChunkRpc(db, stageChunk.mock.calls[0]![0]),
+    ).resolves.toMatchObject({
       ok: false,
       code: "40001",
     });
@@ -342,22 +343,22 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
       ],
     };
 
-    expect(
-      await stageImportChunkRpc(db, { ...args, p_eof: false }),
-    ).toMatchObject({ ok: false, code: "22023" });
-    expect(await stored()).toEqual([]);
+    await expect(
+      stageImportChunkRpc(db, { ...args, p_eof: false }),
+    ).resolves.toMatchObject({ ok: false, code: "22023" });
+    await expect(stored()).resolves.toEqual([]);
     expect(
       value(await stageImportChunkRpc(db, { ...args, p_eof: true })),
     ).toMatchObject({ state: "rejected", cursor: 1 });
-    expect(await stored()).toMatchObject([{ code: "row_too_large" }]);
+    await expect(stored()).resolves.toMatchObject([{ code: "row_too_large" }]);
   });
 
   it("resolves earlier targets across chunks and keeps bigint minor units exact", async () => {
-    expect(await stage([worker, fund, donor], false)).toMatchObject({
+    await expect(stage([worker, fund, donor], false)).resolves.toMatchObject({
       state: "validating",
       cursor: 3,
     });
-    expect(await stage([gift])).toMatchObject({
+    await expect(stage([gift])).resolves.toMatchObject({
       state: "ready",
       cursor: 4,
       rejected: 0,
@@ -615,7 +616,7 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
       problem: "authority_revoked",
       cursor: 0,
     });
-    expect(await stored()).toEqual([]);
+    await expect(stored()).resolves.toEqual([]);
   });
 
   it("refuses a signed-in member a direct read of the stored object", async () => {
@@ -628,8 +629,8 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     const readObject =
       "select name from storage.objects where bucket_id='core-imports' and name=$1";
 
-    const stored = await db.query<{ name: string }>(readObject, [name]);
-    expect(stored.rows).toEqual([{ name }]);
+    const storedObject = await db.query<{ name: string }>(readObject, [name]);
+    expect(storedObject.rows).toEqual([{ name }]);
     const result = await callAsActor(db, world.A.admin, readObject, [name]);
 
     if (result.ok) {

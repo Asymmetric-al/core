@@ -271,12 +271,17 @@ export async function callAsActor<T = Record<string, unknown>>(
   actor: ImportActor,
   sql: string,
   params: unknown[] = [],
-  headers: Record<string, string> | null = {
-    "x-asym-tenant": actor.tenant,
-    "x-asym-assignment": actor.assignment,
-  },
+  headers?: Record<string, string> | null,
   rollbackSetup?: () => Promise<void>,
 ): Promise<SqlResult<T>> {
+  const requestHeaders =
+    headers === undefined
+      ? {
+          "x-asym-tenant": actor.tenant,
+          "x-asym-assignment": actor.assignment,
+        }
+      : headers;
+
   await resetRole(db);
 
   const sessionId = await fixtureSessionId(
@@ -301,7 +306,7 @@ export async function callAsActor<T = Record<string, unknown>>(
           sub: actor.user,
           role: "authenticated",
         }),
-        headers ? JSON.stringify(headers) : "",
+        requestHeaders === null ? "" : JSON.stringify(requestHeaders),
       ],
     );
     await db.query("SET LOCAL ROLE authenticated");

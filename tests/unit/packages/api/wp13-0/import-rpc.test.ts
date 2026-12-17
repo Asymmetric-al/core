@@ -218,45 +218,45 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
 
     const api: HumanImports = humanImports(fake.asSession());
 
-    expect(
-      await api.issue_import_upload({
+    await expect(
+      api.issue_import_upload({
         p_source: "legacy-1",
         p_request_id: REQUEST_ID,
       }),
-    ).toEqual(SAMPLE_UPLOAD);
+    ).resolves.toEqual(SAMPLE_UPLOAD);
 
-    expect(await api.start_import_dry_run({ p_batch_id: BATCH_ID })).toEqual(
-      SAMPLE_STATUS,
-    );
+    await expect(
+      api.start_import_dry_run({ p_batch_id: BATCH_ID }),
+    ).resolves.toEqual(SAMPLE_STATUS);
 
-    expect(
-      await api.read_import_batch({ p_batch_id: BATCH_ID, p_after: 0 }),
-    ).toEqual(SAMPLE_STATUS);
+    await expect(
+      api.read_import_batch({ p_batch_id: BATCH_ID, p_after: 0 }),
+    ).resolves.toEqual(SAMPLE_STATUS);
 
-    expect(
-      await api.commit_import({
+    await expect(
+      api.commit_import({
         p_batch_id: BATCH_ID,
         p_digest: DIGEST,
         p_expected: SAMPLE_SUMMARY,
         p_reason: "Approved",
       }),
-    ).toEqual(SAMPLE_STATUS);
+    ).resolves.toEqual(SAMPLE_STATUS);
 
-    expect(
-      await api.reverse_import({
+    await expect(
+      api.reverse_import({
         p_batch_id: BATCH_ID,
         p_action: "reverse",
         p_reason: "Mistake",
       }),
-    ).toEqual(SAMPLE_STATUS);
+    ).resolves.toEqual(SAMPLE_STATUS);
 
-    expect(
-      await api.resume_import({
+    await expect(
+      api.resume_import({
         p_batch_id: BATCH_ID,
         p_phase: "validate",
         p_reason: "Resuming",
       }),
-    ).toEqual(SAMPLE_STATUS);
+    ).resolves.toEqual(SAMPLE_STATUS);
 
     expect(fake.rpc).toHaveBeenCalledTimes(6);
   });
@@ -288,13 +288,15 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
 
     const worker: WorkerImports = workerImports(fake.asWorker());
 
-    expect(await worker.claim_import_chunk({ p_phase: "validate" })).toEqual(
-      SAMPLE_CLAIM,
-    );
-    expect(await worker.claim_import_chunk({ p_phase: "purge" })).toBeNull();
+    await expect(
+      worker.claim_import_chunk({ p_phase: "validate" }),
+    ).resolves.toEqual(SAMPLE_CLAIM);
+    await expect(
+      worker.claim_import_chunk({ p_phase: "purge" }),
+    ).resolves.toBeNull();
 
-    expect(
-      await worker.stage_import_chunk({
+    await expect(
+      worker.stage_import_chunk({
         p_batch_id: BATCH_ID,
         p_attempt: 1,
         p_offset: 0,
@@ -302,11 +304,11 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
         p_rows: [SAMPLE_PARSED],
         p_eof: false,
       }),
-    ).toEqual(SAMPLE_TICK);
+    ).resolves.toEqual(SAMPLE_TICK);
 
-    expect(
-      await worker.apply_import_chunk({ p_batch_id: BATCH_ID, p_attempt: 1 }),
-    ).toEqual(SAMPLE_TICK);
+    await expect(
+      worker.apply_import_chunk({ p_batch_id: BATCH_ID, p_attempt: 1 }),
+    ).resolves.toEqual(SAMPLE_TICK);
 
     await expect(
       worker.reverse_import_chunk({ p_batch_id: BATCH_ID, p_attempt: 1 }),
@@ -361,9 +363,11 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
       args: { p_source: "legacy-1", p_request_id: REQUEST_ID },
     };
 
-    expect(await store.sign(SAMPLE_UPLOAD)).toEqual({
+    await expect(store.sign(SAMPLE_UPLOAD)).resolves.toEqual({
       signedUrl: signed.signedUrl,
     });
-    expect(await browserApi.issue_import_upload(request.args)).toEqual(signed);
+    await expect(browserApi.issue_import_upload(request.args)).resolves.toEqual(
+      signed,
+    );
   });
 });

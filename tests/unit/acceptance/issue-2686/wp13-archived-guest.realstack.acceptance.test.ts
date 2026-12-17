@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { parseImportChunk } from "../../../../packages/api/src/admin/crm/imports/parse";
 import {
@@ -37,12 +37,12 @@ import {
 } from "../issue-2681/wp8a-rest1-harness";
 import type { Fixture } from "../issue-2681/wp8a-rest1-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
   expect(ADMIN_URL).toBeTruthy();
 });
 
 describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const email = uniqueEmail();
   const monthlyEmail = uniqueEmail();
   const group = randomUUID();
@@ -54,6 +54,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
   };
 
   let fx: Fixture;
+  const createdTenants: string[] = [];
 
   async function bindMonthlyGift() {
     const { tenant, entity, binding, account } = fx.A;
@@ -101,6 +102,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
   beforeAll(async () => {
     await connectImportSuite(db);
     fx = await seedTwoTenants(db);
+    createdTenants.push(fx.A.tenant, fx.B.tenant);
     const member = await staff(db, fx.A, "admin");
 
     const user = await db.query<{ email: string }>(
@@ -198,8 +200,8 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
 
   afterAll(async () => {
     try {
-      if (fx) {
-        await deactivateTestBatches(db, [fx.A.tenant, fx.B.tenant]);
+      if (createdTenants.length > 0) {
+        await deactivateTestBatches(db, createdTenants);
       }
     } finally {
       await db.end();
@@ -286,7 +288,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
       });
       const money = await moneyRows(db, fx.A.tenant);
       expect(money.intakes).toHaveLength(1);
-      expect(await intakeRow(db, intake.donationId)).toMatchObject({
+      await expect(intakeRow(db, intake.donationId)).resolves.toMatchObject({
         status: "completed",
         donor_id: null,
       });
@@ -309,8 +311,8 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
       expect(money.audit).toMatchObject([
         { details: { donor_id: null, giver_resolved_by: "archived_donor" } },
       ]);
-      expect(await archivedDonor()).toEqual(archived);
-      expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+      await expect(archivedDonor()).resolves.toEqual(archived);
+      await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
     }));
 
   it("keeps the archived email unassigned after rollback and restores the full check on reapplication", () =>
@@ -349,7 +351,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
       const before = await identityRows(db, fx.A.tenant);
 
       await db.query(guestPatch(header.replaceAll(/^-- ?/gm, "")));
-      expect(await definition()).not.toContain("import_archived_at");
+      await expect(definition()).resolves.not.toContain("import_archived_at");
 
       const intake = await giftIntake(db, fx.A, { contact });
       const { outcome } = await pay(db, intake);
@@ -359,14 +361,14 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
         status: "completed",
         donor_id: null,
       });
-      expect(await giftOf(db, intake.donationId)).toMatchObject({
+      await expect(giftOf(db, intake.donationId)).resolves.toMatchObject({
         donor_id: null,
         donor_match_status: "needs_review",
       });
-      expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+      await expect(identityRows(db, fx.A.tenant)).resolves.toEqual(before);
 
       await db.query(guestPatch(forward));
-      expect(await definition()).toBe(installed);
+      await expect(definition()).resolves.toBe(installed);
     }));
 
   it("matches an active donor with the same email in another tenant and still holds a different name", () =>
@@ -386,7 +388,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
         donor_id: donor,
         holds: ["name_mismatch"],
       });
-      expect(await giftOf(db, other.donationId)).toMatchObject({
+      await expect(giftOf(db, other.donationId)).resolves.toMatchObject({
         donor_id: donor,
         donor_match_status: "needs_review",
       });

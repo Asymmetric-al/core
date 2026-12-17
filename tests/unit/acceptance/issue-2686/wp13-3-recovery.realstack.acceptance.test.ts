@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
-import { describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { describe, expect, it, test } from "vitest";
 
 import type { Tick } from "@asym/database/types";
 
@@ -35,7 +35,7 @@ import type { SealedBatch } from "./wp13-3-harness";
 
 const SOURCE = "legacy_crm";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
   expect(ADMIN_URL).toBeTruthy();
 });
 
@@ -91,7 +91,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(late.ok ? "applied" : late.code).toBe("40001");
 
-      const killed = new pg.Client({ connectionString: ADMIN_URL });
+      const killed = new Client({ connectionString: ADMIN_URL });
       killed.on("error", () => undefined);
 
       try {
@@ -148,7 +148,7 @@ describe.skipIf(!ADMIN_URL)(
       const settled = await batchRow(db, sealed.batchId);
       expect(settled.state).toBe("committed");
       expect(settled.actual).toEqual(summary(rows, w.A.entity, 12));
-      expect(await giftTotals(w.A.tenant)).toEqual({
+      await expect(giftTotals(w.A.tenant)).resolves.toEqual({
         gifts: 12,
         keys: 12,
         amount: total,
@@ -423,13 +423,13 @@ describe.skipIf(!ADMIN_URL)(
         { posted_gift_id: g2, action: "imported_void", is_void: true },
         { posted_gift_id: g3, action: "imported_void", is_void: true },
       ]);
-      expect(await facts()).toEqual(before);
+      await expect(facts()).resolves.toEqual(before);
 
       const replay = await importFile(w.A.admin, SOURCE, rows);
       expect((await batchRow(db, replay.batchId)).actual).toEqual(
         summary(rows, w.A.entity, 0),
       );
-      expect(await facts()).toEqual(before);
+      await expect(facts()).resolves.toEqual(before);
       expect(
         (
           await db.query(
@@ -497,7 +497,9 @@ describe.skipIf(!ADMIN_URL)(
         giftRow("third_system", "g-1", targets),
       ]);
 
-      expect(await reverseUntilSettled(reversed.batchId)).toBe("reversed");
+      await expect(reverseUntilSettled(reversed.batchId)).resolves.toBe(
+        "reversed",
+      );
 
       const after = await sealGiftFile(db, w.A.admin, "fourth_system", [
         giftRow("fourth_system", "g-1", targets),
@@ -524,19 +526,19 @@ describe.skipIf(!ADMIN_URL)(
       ok(await commitSealed(db, w.A.admin, first));
       const claim = await claimFor(db, "apply", first.batchId);
 
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
-      const committer = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
+      const committer = new Client({ connectionString: ADMIN_URL });
       let settled: Promise<unknown> | undefined;
 
       try {
         await holder.connect();
         await committer.connect();
 
-        const { rows } = await committer.query<{ pid: unknown }>(
+        const { rows: processRows } = await committer.query<{ pid: unknown }>(
           "SELECT pg_backend_pid() AS pid",
         );
 
-        const pid = rows[0]?.pid;
+        const pid = processRows[0]?.pid;
 
         if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) {
           throw new Error("Missing committer process ID");
@@ -554,7 +556,9 @@ describe.skipIf(!ADMIN_URL)(
         let waiting = false;
 
         for (let i = 0; i < 100 && !waiting; i += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 50));
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 50);
+          });
           waiting =
             (
               await db.query(
@@ -633,7 +637,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT pg_backend_pid() AS pid",
       );
 
-      const closer = new pg.Client({ connectionString: ADMIN_URL });
+      const closer = new Client({ connectionString: ADMIN_URL });
       let settled: Promise<unknown> | undefined;
 
       try {
@@ -691,20 +695,20 @@ describe.skipIf(!ADMIN_URL)(
         await settled;
       }
 
-      expect(await batchRow(db, sealed.batchId)).toMatchObject({
+      await expect(batchRow(db, sealed.batchId)).resolves.toMatchObject({
         state: "paused",
         phase: "apply",
         cursor: "0",
         problem: "gift_target_unavailable",
         actual: { counts: { gift: 0 } },
       });
-      expect(await giftTotals(w.A.tenant)).toEqual({
+      await expect(giftTotals(w.A.tenant)).resolves.toEqual({
         gifts: 0,
         keys: 0,
         amount: "0",
         lines: "0",
       });
-      expect(await outcomes(w.A.tenant, sealed.batchId)).toEqual([]);
+      await expect(outcomes(w.A.tenant, sealed.batchId)).resolves.toEqual([]);
 
       const bindings = await db.query(
         "SELECT 1 FROM private.import_bindings WHERE tenant_id = $1 AND batch_id = $2",
@@ -737,7 +741,7 @@ describe.skipIf(!ADMIN_URL)(
         [w.A.tenant, targets.donor, targets.worker],
       );
 
-      const poster = new pg.Client({ connectionString: ADMIN_URL });
+      const poster = new Client({ connectionString: ADMIN_URL });
 
       try {
         await poster.connect();
@@ -773,7 +777,7 @@ describe.skipIf(!ADMIN_URL)(
         await poster.end();
       }
 
-      expect(await giftTotals(w.A.tenant)).toEqual({
+      await expect(giftTotals(w.A.tenant)).resolves.toEqual({
         gifts: 1,
         keys: 1,
         amount: "1800",
@@ -826,7 +830,7 @@ describe.skipIf(!ADMIN_URL)(
         "reversing",
         "reverse",
       ]);
-      expect(await reverseUntilSettled(stuck.batchId)).toBe("stopped");
+      await expect(reverseUntilSettled(stuck.batchId)).resolves.toBe("stopped");
 
       const stopped = ok(
         await readImportBatchRpc(db, w.A.admin, {
@@ -867,7 +871,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect((await batchRow(db, next.batchId)).state).toBe("committed");
       expect((await giftTotals(w.A.tenant)).gifts).toBe(2);
-      expect(await outcomes(w.A.tenant, stuck.batchId)).toEqual(original);
+      await expect(outcomes(w.A.tenant, stuck.batchId)).resolves.toEqual(
+        original,
+      );
 
       const remaining = await db.query<{
         id: string;

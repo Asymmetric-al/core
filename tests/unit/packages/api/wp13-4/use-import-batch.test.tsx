@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
@@ -54,7 +54,7 @@ function status(overrides: Partial<Status> = {}): Status {
 }
 
 function answer(body: unknown, init: { status?: number } = {}) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status: init.status ?? 200,
     headers: { "content-type": "application/json" },
   });
@@ -261,7 +261,9 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
     await waitFor(() => expect(result.current.data?.state).toBe("committed"));
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 100);
+    });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

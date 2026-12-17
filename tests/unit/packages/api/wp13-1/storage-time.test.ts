@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { importStore } from "../../../../../packages/api/src/storage/import-store";
 import type { Claim } from "../../../../../packages/api/src/admin/crm/imports/contract";
@@ -57,8 +57,8 @@ function stall(aborted: () => void): typeof fetch {
     });
 }
 
-it("aborts the authenticated signing request without starting a range download", async () => {
-  const aborted = vi.fn();
+test("aborts the authenticated signing request without starting a range download", async () => {
+  const aborted = vi.fn<() => void>();
   sign.mockImplementationOnce(stall(aborted));
   const result = importStore.read(claim, 4).catch((error: unknown) => error);
 
@@ -72,14 +72,16 @@ it("aborts the authenticated signing request without starting a range download",
   expect(init?.signal).toBeInstanceOf(AbortSignal);
   await vi.advanceTimersByTimeAsync(1);
   expect(aborted).toHaveBeenCalledOnce();
-  expect(await result).toEqual(new Error("import_read_failed"));
+  await expect(result).resolves.toEqual(new Error("import_read_failed"));
   expect(download).not.toHaveBeenCalled();
 });
 
-it("counts signing time against the same deadline as the range download", async () => {
-  const aborted = vi.fn();
+test("counts signing time against the same deadline as the range download", async () => {
+  const aborted = vi.fn<() => void>();
   sign.mockImplementationOnce(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 8000));
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 8000);
+    });
 
     return Response.json({ signedURL: "/object/sign/core-imports/input" });
   });
@@ -91,5 +93,5 @@ it("counts signing time against the same deadline as the range download", async 
   expect(aborted).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
   expect(aborted).toHaveBeenCalledOnce();
-  expect(await result).toEqual(new Error("import_read_failed"));
+  await expect(result).resolves.toEqual(new Error("import_read_failed"));
 });

@@ -72,17 +72,20 @@ describe("private import files", () => {
         method,
         args: { ...args, object_key },
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/object_key/);
     expect(db.issue_import_upload).not.toHaveBeenCalled();
     await expect(
       changeImport(db, signImportUpload, { method, args }),
     ).resolves.toEqual({ batch_id, signedUrl: "upload" });
-    expect(bucket.createSignedUploadUrl).toHaveBeenCalledWith(object_key, {
-      upsert: false,
-    });
+    expect(bucket.createSignedUploadUrl).toHaveBeenCalledExactlyOnceWith(
+      object_key,
+      {
+        upsert: false,
+      },
+    );
     await expect(
       signImportUpload({ batch_id: randomUUID(), object_key }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("invalid_import_key");
     expect(bucket.createSignedUploadUrl).toHaveBeenCalledOnce();
   });
 
@@ -93,10 +96,10 @@ describe("private import files", () => {
         method: "read_import_batch",
         args: { p_batch_id: batch_id, p_after: 0 },
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/method/);
     expect(() =>
       readImport(db, new URLSearchParams({ batch_id, after: "-1" })),
-    ).toThrow();
+    ).toThrow(/after/);
     await readImport(db, new URLSearchParams({ batch_id, after: "50" }));
     expect(db.read_import_batch).toHaveBeenCalledExactlyOnceWith({
       p_batch_id: batch_id,
@@ -127,7 +130,12 @@ describe("private import files", () => {
       const result = importStore.read(claim, 4);
 
       if (eof === null) {
-        await expect(result).rejects.toThrow();
+        const reason =
+          status === 206 && range === "bytes 10-13/14"
+            ? "invalid_import_length"
+            : "invalid_import_range";
+
+        await expect(result).rejects.toThrow(reason);
       } else {
         await expect(result).resolves.toEqual({
           bytes: new TextEncoder().encode(body),
@@ -159,17 +167,23 @@ describe("private import files", () => {
       problem: "upload_missing",
     });
     bucket.createSignedUrl.mockResolvedValueOnce(missing);
-    await expect(importStore.read(claim, 10)).rejects.toThrow();
+    await expect(importStore.read(claim, 10)).rejects.toThrow(
+      "import_read_failed",
+    );
     bucket.createSignedUrl.mockResolvedValueOnce({
       data: null,
       error: { statusCode: "503", message: "Service unavailable" },
     });
-    await expect(importStore.read(first, 10)).rejects.toThrow();
+    await expect(importStore.read(first, 10)).rejects.toThrow(
+      "import_read_failed",
+    );
     bucket.createSignedUrl.mockResolvedValueOnce({
       data: null,
       error: { statusCode: "404", message: "Bucket not found" },
     });
-    await expect(importStore.read(first, 10)).rejects.toThrow();
+    await expect(importStore.read(first, 10)).rejects.toThrow(
+      "import_read_failed",
+    );
   });
 
   it("recognizes an object that disappears between signing and the first download", async () => {
@@ -181,7 +195,9 @@ describe("private import files", () => {
     ).resolves.toEqual({
       problem: "upload_missing",
     });
-    await expect(importStore.read(claim, 10)).rejects.toThrow();
+    await expect(importStore.read(claim, 10)).rejects.toThrow(
+      "import_read_failed",
+    );
   });
 
   it("recognizes empty objects only at the initial offset", async () => {
@@ -194,7 +210,9 @@ describe("private import files", () => {
           headers: { "Content-Range": "bytes */0" },
         }),
     );
-    await expect(importStore.read(claim, 10)).rejects.toThrow();
+    await expect(importStore.read(claim, 10)).rejects.toThrow(
+      "invalid_import_range",
+    );
     await expect(
       importStore.read({ ...claim, byte_offset: 0 }, 10),
     ).resolves.toEqual({ bytes: new Uint8Array(), eof: true });

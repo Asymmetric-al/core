@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client, DatabaseError } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import type { Parsed, Summary } from "@asym/database/types";
 
@@ -34,14 +34,22 @@ import {
 import type { ImportWorld } from "./wp13-0-harness";
 import { seedGiftTargets } from "./wp13-3-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
+function rejectedWrite(error: unknown) {
+  if (!(error instanceof DatabaseError)) {
+    throw error;
+  }
+
+  return { ok: false as const, code: error.code };
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
   expect(ADMIN_URL).toBeTruthy();
 });
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2686 WP13 lane 0: import contract and authority",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => connectImportSuite(db));
 
@@ -209,7 +217,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(installedGate.rows).toEqual([{ enabled: true }]);
       const w = await seedImportWorld(db);
-      const observer = new pg.Client({ connectionString: ADMIN_URL });
+      const observer = new Client({ connectionString: ADMIN_URL });
       const request = { p_source: "sitestacker-1", p_request_id: randomUUID() };
 
       try {
@@ -948,13 +956,7 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, 1, 'donor', 'd1', '{"id":"1"}'::jsonb, $3, NULL)`,
             [w.A.tenant, batchId, "a".repeat(64)],
           )
-          .then(
-            () => ({ ok: true as const }),
-            (error: { code?: string }) => ({
-              ok: false as const,
-              code: error.code,
-            }),
-          );
+          .then(() => ({ ok: true as const }), rejectedWrite);
 
         expect(insertBeforeValidate.ok).toBe(false);
 
@@ -1040,13 +1042,7 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE private.import_rows SET code = 'bad' WHERE tenant_id = $1 AND batch_id = $2 AND row_no = 1",
             [w.A.tenant, batchId],
           )
-          .then(
-            () => ({ ok: true as const }),
-            (error: { code?: string }) => ({
-              ok: false as const,
-              code: error.code,
-            }),
-          );
+          .then(() => ({ ok: true as const }), rejectedWrite);
 
         expect(updateRow.ok).toBe(false);
 
@@ -1059,13 +1055,7 @@ describe.skipIf(!ADMIN_URL)(
             "DELETE FROM private.import_rows WHERE tenant_id = $1 AND batch_id = $2 AND row_no = 1",
             [w.A.tenant, batchId],
           )
-          .then(
-            () => ({ ok: true as const }),
-            (error: { code?: string }) => ({
-              ok: false as const,
-              code: error.code,
-            }),
-          );
+          .then(() => ({ ok: true as const }), rejectedWrite);
 
         expect(deleteBeforeExpiry.ok).toBe(false);
 
@@ -1155,13 +1145,7 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, 'laws-src', 'd-missing', 'donor', $2, $3, 99, $4, $5)`,
             [w.A.tenant, "c".repeat(64), batchId, donorId, partyId],
           )
-          .then(
-            () => ({ ok: true as const }),
-            (error: { code?: string }) => ({
-              ok: false as const,
-              code: error.code,
-            }),
-          );
+          .then(() => ({ ok: true as const }), rejectedWrite);
 
         expect(badBindingTarget.ok).toBe(false);
 
@@ -1174,13 +1158,7 @@ describe.skipIf(!ADMIN_URL)(
             "DELETE FROM private.import_bindings WHERE tenant_id = $1 AND source = 'laws-src' AND external_id = 'd-ok'",
             [w.A.tenant],
           )
-          .then(
-            () => ({ ok: true as const }),
-            (error: { code?: string }) => ({
-              ok: false as const,
-              code: error.code,
-            }),
-          );
+          .then(() => ({ ok: true as const }), rejectedWrite);
 
         expect(deleteBinding.ok).toBe(false);
 
@@ -1208,20 +1186,20 @@ describe.skipIf(!ADMIN_URL)(
           [batchId],
         );
 
-        expect(
-          await reverseImportRpc(db, w.A.admin, {
+        await expect(
+          reverseImportRpc(db, w.A.admin, {
             p_batch_id: batchId,
             p_action: "reverse",
             p_reason: "Reverse mistaken batch",
           }),
-        ).toMatchObject({ ok: true, value: { state: "reversing" } });
-        expect(
-          await reverseImportRpc(db, w.A.admin, {
+        ).resolves.toMatchObject({ ok: true, value: { state: "reversing" } });
+        await expect(
+          reverseImportRpc(db, w.A.admin, {
             p_batch_id: batchId,
             p_action: "stop",
             p_reason: "Stop a paused import",
           }),
-        ).toMatchObject({ ok: false, code: "55000" });
+        ).resolves.toMatchObject({ ok: false, code: "55000" });
 
         const revClaim = await claimImportChunkRpc(db, { p_phase: "reverse" });
 
@@ -1271,9 +1249,9 @@ describe.skipIf(!ADMIN_URL)(
         const batch = issued.value.batch_id;
         const problem = "row_too_large_remaining_rows_unchecked";
 
-        expect(
-          await startImportDryRunRpc(db, w.A.admin, { p_batch_id: batch }),
-        ).toMatchObject({ ok: true });
+        await expect(
+          startImportDryRunRpc(db, w.A.admin, { p_batch_id: batch }),
+        ).resolves.toMatchObject({ ok: true });
 
         for (let chunk = 0; chunk < 3; chunk += 1) {
           const claim = await claimImportChunkRpc(db, { p_phase: "validate" });
@@ -1294,8 +1272,8 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
 
-          expect(
-            await stageImportChunkRpc(db, {
+          await expect(
+            stageImportChunkRpc(db, {
               p_batch_id: batch,
               p_attempt: claim.value.attempt,
               p_offset: claim.value.byte_offset,
@@ -1303,7 +1281,7 @@ describe.skipIf(!ADMIN_URL)(
               p_rows: rows,
               p_eof: terminal,
             }),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             ok: true,
             value: {
               state: terminal ? "rejected" : "validating",
@@ -1330,12 +1308,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           first.value.errors.every((row) => row.code === "invalid_json"),
         ).toBe(true);
-        expect(
-          await readImportBatchRpc(db, w.A.admin, {
+        await expect(
+          readImportBatchRpc(db, w.A.admin, {
             p_batch_id: batch,
             p_after: 50,
           }),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           ok: true,
           value: { errors: [{ row_no: 51, code: problem }] },
         });

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, expect, vi } from "vitest";
 
 import type {
@@ -62,7 +62,7 @@ export interface GiftTargets {
 }
 
 export async function seedDonor(
-  db: pg.Client,
+  db: Client,
   side: ImportTenantFixture,
   name: string,
   email: string | null = null,
@@ -86,7 +86,7 @@ export async function seedDonor(
 }
 
 export async function postPriorGiving(
-  db: pg.Client,
+  db: Client,
   side: ImportTenantFixture,
   targets: GiftTargets,
   room: bigint,
@@ -123,7 +123,7 @@ export async function postPriorGiving(
 }
 
 export async function seedGiftTargets(
-  db: pg.Client,
+  db: Client,
   side: ImportTenantFixture,
 ): Promise<GiftTargets> {
   await resetRole(db);
@@ -187,13 +187,10 @@ export function giftRow(
   };
 }
 
-export function fileTotals(
-  rows: ImportGiftFileRow[],
-  entity: string,
-): Record<string, string> {
+export function fileTotals(rows: ImportGiftFileRow[], entity: string) {
   const total = rows.reduce((sum, r) => sum + BigInt(r.amount), 0n);
 
-  return { [`${entity}/usd`]: total.toString() };
+  return { [`${entity}/usd`]: total.toString() } satisfies Summary["totals"];
 }
 
 export interface BatchRow {
@@ -208,10 +205,7 @@ export interface BatchRow {
   apply_not_due: boolean;
 }
 
-export async function batchRow(
-  db: pg.Client,
-  batchId: string,
-): Promise<BatchRow> {
+export async function batchRow(db: Client, batchId: string): Promise<BatchRow> {
   await resetRole(db);
 
   const row = (
@@ -233,7 +227,7 @@ export async function batchRow(
 }
 
 export async function claimFor(
-  db: pg.Client,
+  db: Client,
   phase: ImportActivePhase,
   batchId: string,
 ): Promise<Claim> {
@@ -265,7 +259,7 @@ export interface SealedBatch {
 }
 
 async function beginGiftFile(
-  db: pg.Client,
+  db: Client,
   actor: ImportActor,
   source: string,
 ): Promise<string> {
@@ -283,7 +277,7 @@ async function beginGiftFile(
 }
 
 export async function seedForeignDonorBatch(
-  db: pg.Client,
+  db: Client,
   side: ImportTenantFixture,
   source: string,
   targets: GiftTargets,
@@ -342,7 +336,7 @@ export async function seedForeignDonorBatch(
 }
 
 export async function sealGiftFile(
-  db: pg.Client,
+  db: Client,
   actor: ImportActor,
   source: string,
   rows: ImportGiftFileRow[],
@@ -394,7 +388,7 @@ export async function sealGiftFile(
 }
 
 export function commitSealed(
-  db: pg.Client,
+  db: Client,
   actor: ImportActor,
   sealed: SealedBatch,
 ): Promise<RpcCallResult<Status>> {
@@ -412,7 +406,7 @@ export interface ApplyRun {
 }
 
 export async function applyUntilSettled(
-  db: pg.Client,
+  db: Client,
   batchId: string,
   maxChunks = 50,
 ): Promise<ApplyRun> {
@@ -444,7 +438,7 @@ export async function applyUntilSettled(
 }
 
 export async function donorViewer(
-  db: pg.Client,
+  db: Client,
   side: ImportTenantFixture,
 ): Promise<{ actor: ImportActor; donor: string }> {
   await resetRole(db);
@@ -477,11 +471,7 @@ export async function donorViewer(
   return { actor: { user, assignment, tenant: side.tenant, email }, donor };
 }
 
-export function annualActivity(
-  db: pg.Client,
-  viewer: ImportActor,
-  year: number,
-) {
+export function annualActivity(db: Client, viewer: ImportActor, year: number) {
   return callAsActor<{ gifts: Record<string, unknown>[] }>(
     db,
     viewer,
@@ -495,7 +485,7 @@ export function staleOf(result: Awaited<ReturnType<typeof commitSealed>>) {
 }
 
 export function setupPostingSuite() {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const createdTenants: string[] = [];
 
   beforeAll(() => connectImportSuite(db));

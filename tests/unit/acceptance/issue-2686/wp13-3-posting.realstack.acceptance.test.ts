@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -44,7 +44,21 @@ const NO_EFFECT_TABLES = [
   "private.receipt_reissues",
 ];
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
+function compareActivityGifts(
+  left: readonly unknown[],
+  right: readonly unknown[],
+) {
+  const leftKey = left.join(",");
+  const rightKey = right.join(",");
+
+  if (leftKey === rightKey) {
+    return 0;
+  }
+
+  return leftKey < rightKey ? -1 : 1;
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
   expect(ADMIN_URL).toBeTruthy();
 });
 
@@ -231,12 +245,12 @@ describe.skipIf(!ADMIN_URL)(
           archived_at: null,
         },
       ]);
-      expect(await outcomes(w.A.tenant, sealed.batchId)).toEqual([
+      await expect(outcomes(w.A.tenant, sealed.batchId)).resolves.toEqual([
         { row_no: 1, result: "created", target_id: g1 },
         { row_no: 2, result: "created", target_id: g2 },
       ]);
 
-      expect(await effects(w.A.tenant)).toEqual(before);
+      await expect(effects(w.A.tenant)).resolves.toEqual(before);
       expect((await giftTotals(w.B.tenant)).gifts).toBe(0);
 
       const year = await annualActivity(db, viewer.actor, 2024);
@@ -246,12 +260,12 @@ describe.skipIf(!ADMIN_URL)(
         exported
           .filter((g) => g.id === g1 || g.id === g2)
           .map((g) => [g.id, g.source])
-          .sort(),
+          .sort(compareActivityGifts),
       ).toEqual(
         [
           [g1, "previous_system"],
           [g2, "previous_system"],
-        ].sort(),
+        ].sort(compareActivityGifts),
       );
     });
 
@@ -297,7 +311,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(status.state).toBe("committed");
       expect(status.actual).toEqual(sealed.status.expected);
-      expect(await giftTotals(w.A.tenant)).toEqual({
+      await expect(giftTotals(w.A.tenant)).resolves.toEqual({
         gifts: 23,
         keys: 23,
         amount: total,
@@ -396,7 +410,9 @@ describe.skipIf(!ADMIN_URL)(
           rejected: 0,
         });
         expect((await commitSealed(db, w.A.admin, sealed)).ok).toBe(false);
-        expect(await postedFor(w.A.tenant, sealed.batchId)).toEqual([]);
+        await expect(postedFor(w.A.tenant, sealed.batchId)).resolves.toEqual(
+          [],
+        );
       },
     );
 
@@ -423,7 +439,9 @@ describe.skipIf(!ADMIN_URL)(
           state: "rejected",
           problem: "gift_total_overflow",
         });
-        expect(await postedFor(w.A.tenant, sealed.batchId)).toEqual([]);
+        await expect(postedFor(w.A.tenant, sealed.batchId)).resolves.toEqual(
+          [],
+        );
       },
     );
 
@@ -460,7 +478,9 @@ describe.skipIf(!ADMIN_URL)(
         expect((await batchRow(db, sealed.batchId)).actual).toEqual(
           summary(rows, w.A.entity, 2),
         );
-        expect(await postedFor(w.A.tenant, sealed.batchId)).toHaveLength(2);
+        await expect(
+          postedFor(w.A.tenant, sealed.batchId),
+        ).resolves.toHaveLength(2);
         expect((await giftTotals(w.A.tenant)).amount).toBe(
           "9224372036854775806",
         );
@@ -480,7 +500,7 @@ describe.skipIf(!ADMIN_URL)(
         "55000",
         "dry_run_stale",
       ]);
-      expect(await postedFor(w.A.tenant, sealed.batchId)).toEqual([]);
+      await expect(postedFor(w.A.tenant, sealed.batchId)).resolves.toEqual([]);
       expect((await batchRow(db, sealed.batchId)).phase).toBeNull();
     });
 
@@ -519,15 +539,19 @@ describe.skipIf(!ADMIN_URL)(
             },
           },
         ]);
-        expect(await batchRow(db, sealed.batchId)).toMatchObject({
+        await expect(batchRow(db, sealed.batchId)).resolves.toMatchObject({
           state: "paused",
           phase: "apply",
           cursor: before.cursor,
           actual: before.actual,
           problem: "gift_total_overflow",
         });
-        expect(await postedFor(w.A.tenant, sealed.batchId)).toHaveLength(5);
-        expect(await outcomes(w.A.tenant, sealed.batchId)).toHaveLength(5);
+        await expect(
+          postedFor(w.A.tenant, sealed.batchId),
+        ).resolves.toHaveLength(5);
+        await expect(
+          outcomes(w.A.tenant, sealed.batchId),
+        ).resolves.toHaveLength(5);
       },
     );
 
@@ -550,14 +574,15 @@ describe.skipIf(!ADMIN_URL)(
       const settled = await batchRow(db, again.batchId);
       expect(settled.state).toBe("committed");
       expect(settled.actual).toEqual(settled.expected);
-      expect(await outcomes(w.A.tenant, again.batchId)).toEqual(
+      const repeatedOutcomes = await outcomes(w.A.tenant, again.batchId);
+      expect(repeatedOutcomes).toEqual(
         firstIds.map((id, i) => ({
           row_no: i + 1,
           result: "unchanged",
           target_id: id,
         })),
       );
-      expect(await giftTotals(w.A.tenant)).toEqual(totals);
+      await expect(giftTotals(w.A.tenant)).resolves.toEqual(totals);
       expect(
         (
           await db.query(
@@ -630,7 +655,7 @@ describe.skipIf(!ADMIN_URL)(
       const before = await lease();
       expect(before).toMatchObject({ lease_until: null });
       await importFile(w.A.admin, SOURCE, [giftRow(SOURCE, "mine", targets)]);
-      expect(await lease()).toEqual(before);
+      await expect(lease()).resolves.toEqual(before);
       expect((await giftTotals(w.B.tenant)).gifts).toBe(0);
     });
   },

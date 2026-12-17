@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { GET, POST } from "../../../../../packages/api/src/admin/crm/imports";
 
@@ -29,7 +29,7 @@ vi.mock("../../../../../packages/api/src/storage/import-store", () => ({
 const url = "http://localhost:3030/api/admin/crm/imports";
 const batch_id = randomUUID();
 
-it("gates both handlers and reads only through the scoped caller RPC", async () => {
+test("gates both handlers and reads only through the scoped caller RPC", async () => {
   const access = {
     capability: "imports.commit",
     roleClasses: ["staff"],
@@ -62,14 +62,14 @@ it("gates both handlers and reads only through the scoped caller RPC", async () 
   );
 
   expect(result.headers.get("cache-control")).toContain("no-store");
-  expect(await result.json()).toEqual(data);
+  await expect(result.json()).resolves.toEqual(data);
   expect(rpc).toHaveBeenCalledWith("read_import_batch", {
     p_batch_id: batch_id,
     p_after: 5,
   });
 });
 
-it("never signs on an RPC refusal and returns the same safe response for foreign and absent batches", async () => {
+test("never signs on an RPC refusal and returns the same safe response for foreign and absent batches", async () => {
   const args = { p_source: "legacy", p_request_id: randomUUID() };
 
   for (const code of ["42501", "P0002"]) {
@@ -87,7 +87,9 @@ it("never signs on an RPC refusal and returns the same safe response for foreign
 
     expect(result.status).toBe(403);
     expect(result.headers.get("cache-control")).toContain("no-store");
-    expect(await result.json()).toEqual({ error: "Import request refused." });
+    await expect(result.json()).resolves.toEqual({
+      error: "Import request refused.",
+    });
   }
 
   expect(sign).not.toHaveBeenCalled();
@@ -102,7 +104,7 @@ function requestAction(p_action: string | undefined) {
   });
 }
 
-it.each(["stop", "reverse"])(
+test.each(["stop", "reverse"])(
   "passes %s to the command and reports a stale decision as a conflict",
   async (p_action) => {
     rpc.mockResolvedValueOnce({
@@ -118,11 +120,13 @@ it.each(["stop", "reverse"])(
       p_reason: "Wrong file",
     });
     expect(result.status).toBe(409);
-    expect(await result.json()).toEqual({ error: "Import request refused." });
+    await expect(result.json()).resolves.toEqual({
+      error: "Import request refused.",
+    });
   },
 );
 
-it.each([undefined, "undo"])(
+test.each([undefined, "undo"])(
   "refuses an absent or unknown import action (%s) before the RPC",
   async (p_action) => {
     const result = await POST(requestAction(p_action));

@@ -100,11 +100,13 @@ async function serveImports(
     const method = (body as { method: string }).method;
     const planned = commands[method];
 
-    const answer = Array.isArray(planned)
-      ? planned.length > 1
-        ? planned.shift()
-        : planned[0]
-      : planned;
+    let answer: Answer | undefined;
+
+    if (Array.isArray(planned)) {
+      answer = planned.length > 1 ? planned.shift() : planned[0];
+    } else {
+      answer = planned;
+    }
 
     if (!answer) {
       await route.fulfill({ status: 409, json: { error: "Not expected" } });

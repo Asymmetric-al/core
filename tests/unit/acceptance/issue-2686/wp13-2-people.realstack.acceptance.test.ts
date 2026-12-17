@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client, DatabaseError } from "pg";
+import type { QueryResultRow } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import type {
   FileRow,
@@ -37,14 +38,14 @@ import { claimFor, ok, seedGiftTargets } from "./wp13-3-harness";
 
 type StagedRow<Row extends FileRow = FileRow> = { row: Row; id: string };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
   expect(ADMIN_URL).toBeTruthy();
 });
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2686 WP13 lane 2: imported people, funds and reversal",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const createdTenants: string[] = [];
 
     beforeAll(() => connectImportSuite(db));
@@ -195,7 +196,7 @@ describe.skipIf(!ADMIN_URL)(
       throw new Error("reverse did not finish");
     }
 
-    async function one<T extends pg.QueryResultRow = Record<string, unknown>>(
+    async function one<T extends QueryResultRow = Record<string, unknown>>(
       sql: string,
       params: unknown[],
     ): Promise<T | undefined> {
@@ -212,11 +213,13 @@ describe.skipIf(!ADMIN_URL)(
 
       return await db.query(sql, params).then(
         () => ({ ok: true }),
-        (error: { code?: string; hint?: string }) => ({
-          ok: false,
-          code: error.code,
-          hint: error.hint,
-        }),
+        (error: unknown) => {
+          if (!(error instanceof DatabaseError)) {
+            throw error;
+          }
+
+          return { ok: false, code: error.code, hint: error.hint };
+        },
       );
     }
 
@@ -270,19 +273,6 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    async function dryRun(t: ImportTenantFixture, rows: FileRow[], eof = true) {
-      const { batch_id } = ok(
-        await issueImportUploadRpc(db, t.admin, {
-          p_source: "legacy-crm",
-          p_request_id: randomUUID(),
-        }),
-      );
-
-      ok(await startImportDryRunRpc(db, t.admin, { p_batch_id: batch_id }));
-
-      return await stageRows(t, batch_id, rows, eof);
-    }
-
     async function stageRows(
       t: ImportTenantFixture,
       batchId: string,
@@ -307,6 +297,19 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
+    async function dryRun(t: ImportTenantFixture, rows: FileRow[], eof = true) {
+      const { batch_id } = ok(
+        await issueImportUploadRpc(db, t.admin, {
+          p_source: "legacy-crm",
+          p_request_id: randomUUID(),
+        }),
+      );
+
+      ok(await startImportDryRunRpc(db, t.admin, { p_batch_id: batch_id }));
+
+      return await stageRows(t, batch_id, rows, eof);
+    }
+
     async function queueApply(t: ImportTenantFixture, rows: FileRow[]) {
       const status = await dryRun(t, rows);
       expect(status).toMatchObject({ state: "ready", rejected: 0 });
@@ -324,7 +327,9 @@ describe.skipIf(!ADMIN_URL)(
 
     async function importRows(t: ImportTenantFixture, rows: FileRow[]) {
       const batchId = await queueApply(t, rows);
-      expect(await applyAll(batchId)).toMatchObject({ state: "committed" });
+      await expect(applyAll(batchId)).resolves.toMatchObject({
+        state: "committed",
+      });
 
       return batchId;
     }
@@ -341,14 +346,14 @@ describe.skipIf(!ADMIN_URL)(
         [A.tenant, second],
       );
 
-      expect(
-        await dryRun(A, [
+      await expect(
+        dryRun(A, [
           worker("new-worker").row,
           { ...person, legal_entity_id: second },
           fund("new-fund").row,
           { ...project, legal_entity_id: second },
         ]),
-      ).toMatchObject({
+      ).resolves.toMatchObject({
         state: "rejected",
         errors: [
           { row_no: 1, code: "invalid_entity" },
@@ -363,13 +368,13 @@ describe.skipIf(!ADMIN_URL)(
         state: "ready",
         expected: { created: 0, unchanged: 2 },
       });
-      expect(
-        await one(
+      await expect(
+        one(
           `SELECT array_agg(payload->>'legal_entity_id' ORDER BY row_no) AS entities
              FROM private.import_rows WHERE tenant_id = $1 AND batch_id = $2`,
           [A.tenant, repeat.batch_id],
         ),
-      ).toEqual({ entities: [A.entity, A.entity] });
+      ).resolves.toEqual({ entities: [A.entity, A.entity] });
     });
 
     it.each(["worker", "fund", "donor"] as const)(
@@ -416,14 +421,14 @@ describe.skipIf(!ADMIN_URL)(
           (await db.query(close[kind], [A.tenant, original])).rowCount,
         ).toBe(1);
 
-        expect(
-          await stageRows(
+        await expect(
+          stageRows(
             A,
             first.batch_id,
             [{ ...gift, external_id: "later" }],
             true,
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           state: "rejected",
           rejected: 1,
           errors: [{ row_no: 5, code: "target_unavailable" }],
@@ -447,7 +452,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
       expect(closed).toBeDefined();
-      expect(await applyAll(repeat)).toEqual({
+      await expect(applyAll(repeat)).resolves.toEqual({
         state: "paused",
         cursor: 0,
         problem: "binding_archived",
@@ -456,7 +461,7 @@ describe.skipIf(!ADMIN_URL)(
       const outcomes = `SELECT result, target_id FROM private.import_outcomes
                          WHERE tenant_id = $1 AND batch_id = $2 AND phase = 'apply'`;
 
-      expect(await one(outcomes, [A.tenant, repeat])).toBeUndefined();
+      await expect(one(outcomes, [A.tenant, repeat])).resolves.toBeUndefined();
 
       await one(setActive, [A.tenant, original, true]);
       ok(
@@ -466,7 +471,7 @@ describe.skipIf(!ADMIN_URL)(
           p_reason: "Fund reopened",
         }),
       );
-      expect(await applyAll(repeat)).toEqual({
+      await expect(applyAll(repeat)).resolves.toEqual({
         state: "committed",
         cursor: 1,
         problem: null,
@@ -502,14 +507,14 @@ describe.skipIf(!ADMIN_URL)(
           { row_no: 8, code: "invalid_name" },
         ],
       });
-      expect(
-        await one(
+      await expect(
+        one(
           `SELECT count(*)::int AS rejected_without_payload FROM private.import_rows
             WHERE tenant_id = $1 AND batch_id = $2 AND code IS NOT NULL
               AND payload IS NULL AND external_id IS NULL AND kind IS NULL`,
           [A.tenant, status.batch_id],
         ),
-      ).toEqual({ rejected_without_payload: 7 });
+      ).resolves.toEqual({ rejected_without_payload: 7 });
     });
 
     it("commits normalized names at the limits, leaves donors unassigned and preserves a worker linked after import", async () => {
@@ -538,23 +543,24 @@ describe.skipIf(!ADMIN_URL)(
           p_reason: "Reviewed names and totals",
         }),
       );
-      expect(await applyAll(batch)).toEqual({
+      await expect(applyAll(batch)).resolves.toEqual({
         state: "committed",
         cursor: 3,
         problem: null,
       });
-      expect(
-        await one(
-          `SELECT r.legal_name, p.public_alias, f.name AS fund_name,
+
+      const importedNames = await one(
+        `SELECT r.legal_name, p.public_alias, f.name AS fund_name,
                   d.name AS donor_name, d.ministry_assignment_id
              FROM public.parties p
              JOIN private.party_restricted r ON r.tenant_id = p.tenant_id AND r.party_id = p.id
              JOIN public.funds f ON f.tenant_id = p.tenant_id AND f.import_batch_id = p.import_batch_id
              JOIN public.donors d ON d.tenant_id = p.tenant_id AND d.import_batch_id = p.import_batch_id
             WHERE p.tenant_id = $1 AND p.import_batch_id = $2`,
-          [A.tenant, batch],
-        ),
-      ).toEqual({
+        [A.tenant, batch],
+      );
+
+      expect(importedNames).toEqual({
         legal_name: "é".repeat(200),
         public_alias: alias,
         fund_name: fundName,
@@ -568,31 +574,33 @@ describe.skipIf(!ADMIN_URL)(
           WHERE tenant_id = $1 AND import_batch_id = $2`,
         [A.tenant, batch, A.donor.user],
       );
-      expect(await reverseAll(batch)).toMatchObject({ state: "reversed" });
-      expect(
-        await one(
+      await expect(reverseAll(batch)).resolves.toMatchObject({
+        state: "reversed",
+      });
+      await expect(
+        one(
           `SELECT array_agg(result ORDER BY row_no) AS results FROM private.import_outcomes
             WHERE tenant_id = $1 AND batch_id = $2 AND phase = 'reverse'`,
           [A.tenant, batch],
         ),
-      ).toEqual({ results: ["skipped", "archived"] });
+      ).resolves.toEqual({ results: ["skipped", "archived"] });
     });
 
     it("pauses safely if an older sealed fund row contains forbidden text", async () => {
       const { A } = await world();
       const unsafe = fund("unsafe", { name: "Food\u202EAid" });
       const batch = await seedCommittingBatch(A, "legacy-crm", [unsafe]);
-      expect(await applyAll(batch)).toEqual({
+      await expect(applyAll(batch)).resolves.toEqual({
         state: "paused",
         cursor: 0,
         problem: "fund_text_invalid_characters",
       });
-      expect(
-        await one(
-          "SELECT id FROM public.funds WHERE tenant_id = $1 AND id = $2",
-          [A.tenant, unsafe.id],
-        ),
-      ).toBeUndefined();
+      await expect(
+        one("SELECT id FROM public.funds WHERE tenant_id = $1 AND id = $2", [
+          A.tenant,
+          unsafe.id,
+        ]),
+      ).resolves.toBeUndefined();
     });
 
     it("proves 'A worker row' and 'An imported donor': workers, funds and donors are written through the owner with their batch and external identifier", async () => {
@@ -823,7 +831,7 @@ describe.skipIf(!ADMIN_URL)(
         3,
       );
 
-      expect(await applyAll(again)).toEqual({
+      await expect(applyAll(again)).resolves.toEqual({
         state: "committed",
         cursor: 3,
         problem: null,
@@ -848,7 +856,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const third = await seedCommittingBatch(w.A, "legacy-crm", [changed]);
 
-      expect(await applyAll(third)).toEqual({
+      await expect(applyAll(third)).resolves.toEqual({
         state: "paused",
         cursor: 0,
         problem: "binding_conflict",
@@ -892,15 +900,15 @@ describe.skipIf(!ADMIN_URL)(
       const taken = donor("d-taken", null);
       const batchId = await seedCommittingBatch(w.A, "legacy-crm", [taken]);
 
-      expect(await applyAll(batchId)).toEqual({
+      await expect(applyAll(batchId)).resolves.toEqual({
         state: "paused",
         cursor: 0,
         problem: "external_identifier_conflict",
       });
 
-      expect(
-        await one("SELECT 1 FROM public.donors WHERE id = $1", [taken.id]),
-      ).toBeUndefined();
+      await expect(
+        one("SELECT 1 FROM public.donors WHERE id = $1", [taken.id]),
+      ).resolves.toBeUndefined();
     });
 
     it("pauses a row that names another organization's donor, worker, fund or legal entity, and leaves that organization's records unchanged", async () => {
@@ -939,17 +947,17 @@ describe.skipIf(!ADMIN_URL)(
       for (const [staged, problem] of cases) {
         const batchId = await seedCommittingBatch(w.A, "legacy-crm", [staged]);
 
-        expect(await applyAll(batchId)).toEqual({
+        await expect(applyAll(batchId)).resolves.toEqual({
           state: "paused",
           cursor: 0,
           problem,
         });
-        expect(
-          await one(
+        await expect(
+          one(
             "SELECT count(*)::int AS n FROM private.import_bindings WHERE batch_id = $1",
             [batchId],
           ),
-        ).toEqual({ n: 0 });
+        ).resolves.toEqual({ n: 0 });
         await resetRole(db);
         await db.query(
           "UPDATE private.import_batches SET state = 'rejected', phase = NULL WHERE id = $1",
@@ -957,7 +965,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      expect(await snapshot()).toEqual(before);
+      await expect(snapshot()).resolves.toEqual(before);
     });
 
     async function pausedDonorImport() {
@@ -975,34 +983,36 @@ describe.skipIf(!ADMIN_URL)(
 
     it("refuses a stale Stop after another administrator resumes apply and the donor is committed", async () => {
       const { A, batchId, giver } = await pausedDonorImport();
-      expect(
-        await readImportBatchRpc(db, A.admin, {
+      await expect(
+        readImportBatchRpc(db, A.admin, {
           p_batch_id: batchId,
           p_after: 0,
         }),
-      ).toMatchObject({
+      ).resolves.toMatchObject({
         ok: true,
         value: { state: "paused", phase: "apply", cursor: 0 },
       });
 
-      expect(
-        await resumeImportRpc(db, A.secondAdmin, {
+      await expect(
+        resumeImportRpc(db, A.secondAdmin, {
           p_batch_id: batchId,
           p_phase: "apply",
           p_reason: "Continue the import",
         }),
-      ).toMatchObject({ ok: true, value: { state: "committing" } });
-      expect(await applyAll(batchId)).toMatchObject({ state: "committed" });
+      ).resolves.toMatchObject({ ok: true, value: { state: "committing" } });
+      await expect(applyAll(batchId)).resolves.toMatchObject({
+        state: "committed",
+      });
 
-      expect(
-        await reverseImportRpc(db, A.admin, {
+      await expect(
+        reverseImportRpc(db, A.admin, {
           p_batch_id: batchId,
           p_action: "stop",
           p_reason: "Stop before applying",
         }),
-      ).toMatchObject({ ok: false, code: "55000" });
-      expect(
-        await one(
+      ).resolves.toMatchObject({ ok: false, code: "55000" });
+      await expect(
+        one(
           `SELECT b.state, b.reverse_started_at, d.status, p.import_archived_at
              FROM private.import_batches b
              JOIN public.donors d ON d.tenant_id = b.tenant_id AND d.import_batch_id = b.id
@@ -1010,7 +1020,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE b.tenant_id = $1 AND b.id = $2 AND d.id = $3`,
           [A.tenant, batchId, giver.id],
         ),
-      ).toEqual({
+      ).resolves.toEqual({
         state: "committed",
         reverse_started_at: null,
         status: "active",
@@ -1028,14 +1038,20 @@ describe.skipIf(!ADMIN_URL)(
       const stop = () =>
         reverseImportRpc(db, A.admin, { ...args, p_action: "stop" });
 
-      expect(await reverse()).toMatchObject({ ok: false, code: "55000" });
+      await expect(reverse()).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
       const started = await stop();
       expect(started).toMatchObject({
         ok: true,
         value: { state: "reversing" },
       });
-      expect(await stop()).toEqual(started);
-      expect(await reverse()).toMatchObject({ ok: false, code: "55000" });
+      await expect(stop()).resolves.toEqual(started);
+      await expect(reverse()).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
       expect(
         (
           await db.query(
@@ -1090,7 +1106,7 @@ describe.skipIf(!ADMIN_URL)(
         [w.A.tenant, busyWorker.id],
       );
 
-      expect(await reverseAll(batchId)).toMatchObject({
+      await expect(reverseAll(batchId)).resolves.toMatchObject({
         state: "reversed",
         problem: null,
       });
@@ -1144,12 +1160,12 @@ describe.skipIf(!ADMIN_URL)(
         legal_name: "Legal w-quiet",
       });
 
-      expect(
-        await one<{ active: boolean; batch: string }>(
+      await expect(
+        one<{ active: boolean; batch: string }>(
           "SELECT is_active AS active, import_batch_id AS batch FROM public.funds WHERE id = $1",
           [general.id],
         ),
-      ).toEqual({ active: true, batch: batchId });
+      ).resolves.toEqual({ active: true, batch: batchId });
 
       const signal = await callAsActor<{ missionary_id: string }>(
         db,
@@ -1170,35 +1186,35 @@ describe.skipIf(!ADMIN_URL)(
         [quietDonor.id],
       ))!.party_id;
 
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
            VALUES ($1, $2, $3, 'account_claim')`,
           [w.A.tenant, w.A.donor.user, quietParty],
         ),
-      ).toMatchObject({ ok: false, code: "55000" });
+      ).resolves.toMatchObject({ ok: false, code: "55000" });
 
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           "UPDATE public.donors SET ministry_assignment_id = $2 WHERE id = $1",
           [editedDonor.id, quietWorker.id],
         ),
-      ).toMatchObject({ ok: false, code: "55000" });
+      ).resolves.toMatchObject({ ok: false, code: "55000" });
 
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           `INSERT INTO public.member_care_goals (tenant_id, missionary_id, title)
            VALUES ($1, $2, 'After archive')`,
           [w.A.tenant, quietWorker.id],
         ),
-      ).toMatchObject({ ok: false, code: "55000" });
+      ).resolves.toMatchObject({ ok: false, code: "55000" });
 
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           "UPDATE public.donors SET ministry_assignment_id = $2 WHERE id = $1",
           [editedDonor.id, busyWorker.id],
         ),
-      ).toEqual({ ok: true });
+      ).resolves.toEqual({ ok: true });
     });
   },
 );

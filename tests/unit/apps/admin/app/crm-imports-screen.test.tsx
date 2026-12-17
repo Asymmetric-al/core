@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { importBatchQueryKey, useImportBatch } from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
@@ -53,7 +53,7 @@ function status(overrides: Partial<Status> = {}): Status {
 }
 
 function answer(body: unknown, code = 200) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status: code,
     headers: { "content-type": "application/json" },
   });
@@ -315,7 +315,7 @@ describe("AL-2686 the import screen", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Import these records" }),
     );
-    expect(await screen.findByText("Importing")).toBeTruthy();
+    await expect(screen.findByText("Importing")).resolves.toBeTruthy();
 
     await act(async () => {
       pending.resolve(answer(status()));
@@ -412,13 +412,13 @@ describe("AL-2686 the import screen", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(
       <QueryProvider>
-        <BatchView batchId={BATCH_ID} onReset={vi.fn()} />
+        <BatchView batchId={BATCH_ID} onReset={vi.fn<() => void>()} />
       </QueryProvider>,
     );
-    expect(await screen.findByText("Refresh failed.")).toBeTruthy();
+    await expect(screen.findByText("Refresh failed.")).resolves.toBeTruthy();
     expect(screen.queryByLabelText("Reason for importing")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("Imported")).toBeTruthy();
+    await expect(screen.findByText("Imported")).resolves.toBeTruthy();
     expect(screen.queryByText("Refresh failed.")).toBeNull();
   });
 
@@ -430,10 +430,12 @@ describe("AL-2686 the import screen", () => {
     );
     render(
       <QueryProvider>
-        <BatchView batchId={BATCH_ID} onReset={vi.fn()} />
+        <BatchView batchId={BATCH_ID} onReset={vi.fn<() => void>()} />
       </QueryProvider>,
     );
-    expect(await screen.findByText("This import was not found")).toBeTruthy();
+    await expect(
+      screen.findByText("This import was not found"),
+    ).resolves.toBeTruthy();
     expect(screen.queryByText(BATCH_ID)).toBeNull();
     expect(screen.queryByLabelText("Reason for importing")).toBeNull();
   });
@@ -512,9 +514,9 @@ describe("AL-2686 the import screen", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Show more rejected rows" }),
     );
-    expect(
-      await within(table).findByRole("row", { name: /^51 invalid_row/ }),
-    ).toBeTruthy();
+    await expect(
+      within(table).findByRole("row", { name: /^51 invalid_row/ }),
+    ).resolves.toBeTruthy();
     expect(within(table).getAllByRole("row")).toHaveLength(52);
     expect(
       within(table)
@@ -567,7 +569,9 @@ describe("AL-2686 the import screen", () => {
       screen.getByRole("button", { name: "Import these records" }),
     );
 
-    expect(await screen.findByText("Import request refused.")).toBeTruthy();
+    await expect(
+      screen.findByText("Import request refused."),
+    ).resolves.toBeTruthy();
     await waitFor(() => {
       const post = calls.findIndex((call) => call.method === "POST");
 
@@ -596,7 +600,9 @@ describe("AL-2686 the import screen", () => {
       </QueryProvider>,
     );
 
-    expect(await screen.findByLabelText("Reason for resuming")).toBeTruthy();
+    await expect(
+      screen.findByLabelText("Reason for resuming"),
+    ).resolves.toBeTruthy();
     fireEvent.change(screen.getByLabelText("Reason for stopping"), {
       target: { value: "The fund was closed" },
     });
@@ -646,10 +652,9 @@ describe("AL-2686 the import screen", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Stop this import" }));
 
-    expect(await screen.findByLabelText("Reason for reversing")).toHaveProperty(
-      "value",
-      "",
-    );
+    await expect(
+      screen.findByLabelText("Reason for reversing"),
+    ).resolves.toHaveProperty("value", "");
     expect(screen.queryByLabelText("Reason for stopping")).toBeNull();
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
   });
@@ -666,10 +671,12 @@ describe("AL-2686 the import screen", () => {
       </QueryProvider>,
     );
 
-    expect(await screen.findByLabelText("Reason for resuming")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Stop this import" })).toBe(
-      null,
-    );
+    await expect(
+      screen.findByLabelText("Reason for resuming"),
+    ).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Stop this import" }),
+    ).toBeNull();
   });
 
   it("says a stopped batch was stopped and offers nothing more", async () => {
@@ -684,7 +691,7 @@ describe("AL-2686 the import screen", () => {
       </QueryProvider>,
     );
 
-    expect(await screen.findByText("Stopped")).toBeTruthy();
+    await expect(screen.findByText("Stopped")).resolves.toBeTruthy();
     expect(screen.getByText(/This import was stopped/)).toBeTruthy();
     expect(screen.queryAllByRole("button")).toEqual([]);
   });
