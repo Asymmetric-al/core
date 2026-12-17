@@ -69,13 +69,15 @@ function staffAuth(overrides: Partial<AuthContext> = {}): AuthContext {
 
 describe("apps/admin/app/(app)/dashboard-stats-loader", () => {
   it("loads only dashboard figures, without an unused missionary lookup", () => {
-    const page = readFileSync(
-      new URL("../../../../../apps/admin/app/(app)/page.tsx", import.meta.url),
-      "utf-8",
-    );
+    for (const file of ["page.tsx", "dashboard-home.tsx"]) {
+      const source = readFileSync(
+        new URL(`../../../../../apps/admin/app/(app)/${file}`, import.meta.url),
+        "utf-8",
+      );
 
-    expect(page).not.toContain("loadDashboardMissionaryId");
-    expect(page).not.toContain("dashboardMissionaryId");
+      expect(source, file).not.toContain("loadDashboardMissionaryId");
+      expect(source, file).not.toContain("dashboardMissionaryId");
+    }
   });
 
   it("refuses before building any client or running any query when caller lacks admin.dashboard.access or matching scope", async () => {

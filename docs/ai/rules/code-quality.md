@@ -73,8 +73,13 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
 
 Workspace `lint` scripts invoke `node ../../tooling/quality/lint.mts --typed .`
 so `turbo run lint --filter=<pkg>` runs typed Oxlint for that workspace
-uncached (`cache: false`). Workspace `lint` scripts do not run `lint:residual`,
-`lint:query`, or `lint:ui`; run root `bun run lint` for the complete gate.
+uncached (`cache: false`). In the six UI workspaces the script then runs
+`node ../../tooling/eslint-config/lint.mjs`, the UI bridge scoped to that
+workspace, and `bun run verify:eslint` fails when one of them leaves it out.
+Workspace `lint` scripts do not run `lint:residual` or `lint:query`; run root
+`bun run lint` for the complete gate. Root `bun run lint`, and the preflight
+and CI lint stages that call it, run the UI bridge once through `lint:ui` and
+never call a workspace `lint` script. Pre-commit runs neither.
 
 Fast preflight and CI both run root `bun run lint`. The fast profile limits
 format checks to changed files and typechecks affected workspaces. See
@@ -139,7 +144,9 @@ from the rules below by hand rather than relying on autofix:
 
 - **Agent edits, native or through T3:** `scripts/agent-hooks/after-edit.mjs`
   can format eligible files with Oxfmt and report untyped Oxlint findings on
-  JS/TS. It never applies lint fixes. Re-read reformatted files. When hook
+  JS/TS. It never applies lint fixes. When Oxfmt or the lint launcher is not
+  installed in the checkout, it names each tool the edit needed and the files
+  it did not check, and still exits 0. Re-read reformatted files. When hook
   feedback is missing, run `bun run format:check <paths>` and, for JS/TS,
   `bun run lint:fast -- <paths>`. Check the active harness and worktree
   before assuming the hook ran.

@@ -325,8 +325,9 @@ tool result without replacing it (Codex replaces the tool result on exit 2 or
 `decision: "block"`, which would hide the patch result). Cursor's
 `afterFileEdit` documents no output, so there the hook formats the file and
 writes its lint report to stderr, which Cursor does not pass to the agent:
-the Cursor agent meets lint problems at commit. A missing tool or an
-unexpected error exits 0 quietly.
+the Cursor agent meets lint problems at commit. The report names a missing
+tool and the files it did not format or lint, and the hook still exits 0;
+an unexpected error exits 0 quietly.
 
 Configurations (one hook each, as documented on 2026-11-18):
 

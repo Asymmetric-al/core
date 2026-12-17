@@ -1,4 +1,3 @@
-import { hasAnyContextRole } from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
 import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
@@ -50,11 +49,8 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 const { createAdminAccess } =
   await import("../../../../apps/admin/lib/admin-access");
 
-const roleCheck = vi.fn(hasAnyContextRole);
-
 const { requireAdminAccess } = createAdminAccess({
   getAuthContext: getAuthContextMock,
-  hasAnyContextRole: roleCheck,
 });
 
 async function expectRedirect(pathname: string) {
@@ -162,10 +158,6 @@ describe("requireAdminAccess", () => {
         tenantId: "tenant_1",
         userId: "user_1",
       });
-      expect(roleCheck).toHaveBeenCalledWith(
-        expect.objectContaining({ role }),
-        ["staff", "admin"],
-      );
       // AL-2675: Mission Control acts on the caller's one staff row.
       expect(getAuthContextMock).toHaveBeenCalledWith(undefined, {
         roleClass: "staff",
@@ -182,9 +174,26 @@ describe("requireAdminAccess", () => {
     });
 
     await expect(expectRedirect("/crm")).resolves.toBe("/no-access");
-    expect(roleCheck).toHaveBeenCalledWith(
-      expect.objectContaining({ role: "super_admin" }),
-      ["staff", "admin"],
-    );
   });
+
+  it.each([
+    "donor",
+    "missionary",
+    "super_admin",
+  ] satisfies AuthContext["role"][])(
+    "admits only the staff and admin roles: a %s user with a tenant goes to /no-access at the same page",
+    async (role) => {
+      setContext({
+        isAuthenticated: true,
+        userId: "user_1",
+        tenantId: "tenant_1",
+        role,
+      });
+
+      await expect(expectRedirect("/crm")).resolves.toBe("/no-access");
+      expect(getAuthContextMock).toHaveBeenCalledWith(undefined, {
+        roleClass: "staff",
+      });
+    },
+  );
 });

@@ -27,6 +27,7 @@ import {
   hookResponse,
   parsePayload,
   summarizeOxlint,
+  unavailableTools,
 } from "../../../scripts/agent-hooks/after-edit.mjs";
 
 const HOOK = "scripts/agent-hooks/after-edit.mjs";
@@ -412,7 +413,7 @@ describe("edit hook commands", () => {
     expect(commands.map(tool)).toEqual(["oxfmt"]);
   });
 
-  it("does nothing when the tools are not installed", () => {
+  it("builds no command for a tool that is not installed", () => {
     const edits = [edit("apps/donor/app/page.tsx")];
     expect(
       buildCommands({
@@ -430,6 +431,44 @@ describe("edit hook commands", () => {
         tools: { oxlint: false, oxfmt: true },
       }).map(tool),
     ).toEqual(["oxfmt"]);
+    expect(
+      buildCommands({
+        root: ROOT,
+        edits,
+        node,
+        tools: { oxlint: true, oxfmt: false },
+      }).map(tool),
+    ).toEqual(["oxlint"]);
+  });
+
+  it("names each tool an edit needs that is not installed, with the files it leaves unchecked", () => {
+    const edits = [
+      edit("apps/donor/app/page.tsx"),
+      edit("docs/ci.md", "format"),
+    ];
+
+    const none = { oxlint: false, oxfmt: false };
+
+    expect(unavailableTools({ edits, tools: none })).toEqual([
+      {
+        tool: "oxfmt",
+        files: [at("apps/donor/app/page.tsx"), at("docs/ci.md")],
+      },
+      { tool: "oxlint", files: [at("apps/donor/app/page.tsx")] },
+    ]);
+    expect(unavailableTools({ edits, tools: none, lint: false })).toEqual([
+      {
+        tool: "oxfmt",
+        files: [at("apps/donor/app/page.tsx"), at("docs/ci.md")],
+      },
+    ]);
+    expect(
+      unavailableTools({
+        edits: [edit("docs/ci.md", "format")],
+        tools: { oxlint: false, oxfmt: true },
+      }),
+    ).toEqual([]);
+    expect(unavailableTools({ edits, tools })).toEqual([]);
   });
 
   it("lints nothing when the lint step is switched off", () => {
@@ -636,6 +675,58 @@ describe("edit hook runs and time budget", () => {
     expect(calls[0].files).toHaveLength(6);
     expect(calls[1].files).toHaveLength(5);
   });
+
+  it.each([
+    [
+      "Oxfmt and Oxlint",
+      { oxlint: false, oxfmt: false },
+      [],
+      [
+        /did not format packages\/api\/src\/a\.ts, .*docs\/notes\.md: Oxfmt is not installed in this checkout \(run bun install\)/u,
+        /did not lint packages\/api\/src\/a\.ts, .*e\.ts: Oxlint is not installed in this checkout \(run bun install\)/u,
+      ],
+    ],
+    [
+      "Oxlint",
+      { oxlint: false, oxfmt: true },
+      ["oxfmt"],
+      [/did not lint .*: Oxlint is not installed in this checkout/u],
+    ],
+    [
+      "Oxfmt",
+      { oxlint: true, oxfmt: false },
+      ["oxlint"],
+      [/did not format .*: Oxfmt is not installed in this checkout/u],
+    ],
+  ])(
+    "reports a missing %s instead of passing quietly, and still exits 0",
+    (_case, available, started, reports) => {
+      const calls: string[] = [];
+
+      const response = afterEdit({
+        harness: "codex",
+        input: payload,
+        env: {},
+        root: ROOT,
+        exists: always,
+        tools: () => available,
+        run: (command: Command) => {
+          calls.push(command.tool);
+
+          return ok;
+        },
+        clock: () => 0,
+        read: () => Buffer.from("original"),
+      });
+
+      expect(response.exit).toBe(0);
+      expect(calls).toEqual(started);
+
+      for (const report of reports) {
+        expect(contextOf(response)).toMatch(report);
+      }
+    },
+  );
 
   it("gives each tool only the time left in a budget below the harness timeout", () => {
     expect(HOOK_BUDGET_MS).toBeLessThan(120_000);
@@ -972,7 +1063,7 @@ describe("edit hook process", () => {
     expect(readFileSync(file, "utf-8")).toBe("export   const a=1\n");
   });
 
-  it("exits quietly in a checkout without installed tools", () => {
+  it("exits quietly for an edit in another tree that has no installed tools", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "core-edit-hook-"));
     created.push(root);
     mkdirSync(path.join(root, "tooling", "eslint-config"), { recursive: true });
@@ -1189,6 +1280,57 @@ describe("edit hook process", () => {
     expect(readFileSync(path.join(outside, "notes.md"), "utf-8")).toBe(
       unformatted,
     );
+  });
+
+  it("formats and says Oxlint is not installed in a checkout without the lint launcher", () => {
+    const root = formattingCheckout();
+    const file = path.join(root, "scripts", "probe.mjs");
+    writeFileSync(file, "export   const a=1\n");
+
+    const result = spawnSync(
+      process.execPath,
+      [path.join(root, HOOK), "claude"],
+      {
+        input: JSON.stringify({ tool_input: { file_path: file } }),
+        encoding: "utf-8",
+        env: { ...process.env, ASYM_EDIT_HOOK: "" },
+        timeout: 60_000,
+      },
+    );
+
+    expect(result.status).toBe(0);
+    expect(readFileSync(file, "utf-8")).not.toBe("export   const a=1\n");
+    expect(contextOf(result).split("\n")).toEqual([
+      "scripts/probe.mjs: reformatted by Oxfmt; re-read it before the next edit.",
+      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout (run bun install). Pre-commit and CI still lint.",
+    ]);
+  }, 120_000);
+
+  it("names both tools and leaves the file unchanged in a checkout with no installed tools", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "core-edit-hook-bare-"));
+    created.push(root);
+    mkdirSync(path.dirname(path.join(root, HOOK)), { recursive: true });
+    copyFileSync(HOOK, path.join(root, HOOK));
+    const file = path.join(root, "scripts", "probe.mjs");
+    writeFileSync(file, "export   const a=1\n");
+
+    const result = spawnSync(
+      process.execPath,
+      [path.join(root, HOOK), "claude"],
+      {
+        input: JSON.stringify({ tool_input: { file_path: file } }),
+        encoding: "utf-8",
+        env: { ...process.env, ASYM_EDIT_HOOK: "" },
+        timeout: 60_000,
+      },
+    );
+
+    expect(result.status).toBe(0);
+    expect(readFileSync(file, "utf-8")).toBe("export   const a=1\n");
+    expect(contextOf(result).split("\n")).toEqual([
+      "The edit hook did not format scripts/probe.mjs: Oxfmt is not installed in this checkout (run bun install). Pre-commit and CI still check formatting.",
+      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout (run bun install). Pre-commit and CI still lint.",
+    ]);
   });
 
   it("does nothing when switched off", () => {

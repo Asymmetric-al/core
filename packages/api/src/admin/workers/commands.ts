@@ -29,7 +29,12 @@ import {
   workersFailure,
   workersOutcomeUnknown,
 } from "./contract";
-import type { RpcError, WorkerRow, WorkersOperation } from "./contract";
+import type {
+  InviteCapability,
+  RpcError,
+  WorkerRow,
+  WorkersOperation,
+} from "./contract";
 import { normalizesToNothing } from "./safety-text";
 import {
   deliveryOf,
@@ -394,15 +399,25 @@ export const POST_CREATE = withWorkersWrite(
 const invitationServices = {
   readyToInvite,
   mailInvitationLink,
-  hasContextCapability,
 };
 
 export function createWorkerInvite(services = invitationServices) {
   return withWorkersWrite(
     withOperation(
       async ({ auth, request, sessionClient, requestId }, context) => {
+        const held = {
+          "people.manage_members": hasContextCapability(
+            auth,
+            "people.manage_members",
+          ),
+          "safety.restrict_publication": hasContextCapability(
+            auth,
+            "safety.restrict_publication",
+          ),
+        } satisfies Record<InviteCapability, boolean>;
+
         const missing = INVITE_CAPABILITIES.filter(
-          (capability) => !services.hasContextCapability(auth, capability),
+          (capability) => !held[capability],
         );
 
         if (missing.length > 0) {

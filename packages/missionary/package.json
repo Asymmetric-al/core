@@ -13,7 +13,7 @@
   },
   "scripts": {
     "build": "tsc --noEmit",
-    "lint": "node ../../tooling/quality/lint.mts --typed .",
+    "lint": "node ../../tooling/quality/lint.mts --typed . && node ../../tooling/eslint-config/lint.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

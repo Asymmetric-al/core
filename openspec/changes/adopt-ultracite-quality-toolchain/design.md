@@ -45,7 +45,8 @@ identified by its date and digest (2026-11-18, SHA-256 `1ba77b0e3d5c129e8697fffb
 
 Core lints with Oxlint under the Ultracite policy, formats with Oxfmt, runs type-aware lint on TSRS, and compiles
 with the TypeScript 7.1-beta native compiler, while the classic TypeScript 6.0.3 API keeps serving the tools that need
-it. The repository passes that policy with no baseline. The old general ESLint rules, the direct Prettier dependency
+it. The repository passes that policy with no baseline of this change's own; the two it inherited are named in item 5
+below. The old general ESLint rules, the direct Prettier dependency
 and every Core caller of Prettier are gone; Prettier may remain as a dependency of other packages.
 
 Done means all of the following, on a fresh frozen install of the final reviewed revision, each recorded with its
@@ -58,8 +59,10 @@ command, revision, environment and result, and marked as run locally, run in CI 
 4. All workspaces compile on the pinned 7.1.0-beta; the strict builds, the generators and the negative compile fixtures pass; the
    classic API consumers still work (VR-7).
 5. The policy of section 4 reports zero findings and zero warnings over its whole scope, and the pending list of
-   L5 is empty and deleted. The one baseline that remains is the shadcn ledger this change inherited, reported with
-   its raw count and its owner (L10).
+   L5 is empty and deleted. Two baselines remain, both inherited and each reported with its raw count and its owner
+   (L10): the shadcn ledger `tooling/eslint-config/suppressions.json`, owned by `integrate-design-system-lint`, and
+   the per-file comment counts in `tooling/eslint-config/comment-baseline.json`, owned by `ban-source-comments`,
+   which `core/no-comments` reads as each file's allowance and `verify:comments` keeps from growing (L12).
 6. The seeded failures still fail: the import boundaries (VR-3), one per anti-slop rule and the Playwright rules
    (VR-4), the shadcn rules through their bridge (VR-4), and the Query rules (VR-5).
 7. Formatter consumers, protected bytes and skill provenance are intact (VR-8); staging, the edit hook, editors and
@@ -184,7 +187,9 @@ not by itself a reason to move. The backend fallback of L4 is a recorded remedy 
 - **Commands.** `bun run lint` is the typed Oxlint run over the repository, then `lint:residual`, then `lint:query`, then `lint:ui`.
   `bun run lint:fast -- <paths>` is the untyped run on named paths. `bun run format` and `format:check` are Oxfmt
   from the root. Workspace `lint` scripts call the launcher on their own directory so `turbo run lint --filter=…`
-  keeps working.
+  keeps working. In the six workspaces `tooling/eslint-config/ui-workspaces.mjs` names, the script then runs the UI
+  bridge on that workspace, and `verify:eslint` fails when one leaves it out. The root `lint` calls no workspace
+  `lint`, so it runs the UI bridge once, through `lint:ui`.
 - **The gate is one root run, uncached.** CI and `ci:preflight` run the typed launcher once from the root over the
   whole scope (about 28 s, E14), not `turbo run lint --affected`: a change to the root config, the patch or another
   workspace's types would neither re-key a workspace's cache nor mark it affected. Workspace `lint` tasks are
@@ -237,15 +242,18 @@ rule must fail through Oxlint. Each rule that remains on a bridge must reject it
 Repair additional findings at cutover. **A rule the repository enforces today is never pending
 on the paths where it is enforced.**
 
-The root config builds its parity blocks and pending refusal from `tooling/quality/parity-rules.json` (E111).
+The root config builds its parity blocks from `tooling/quality/parity-rules.json` (E111), and built its pending
+refusal from it while the pending list existed.
 The transition tests verify all 60 mapped names and paths and reconstruct the former overrides.
-The pending verifier reads that data at the merge base, falling back to the legacy PL-0 record for earlier revisions.
+The pending verifier read that data at the merge base, falling back to the legacy PL-0 record for earlier revisions.
 
 Every other rule of the policy that still has findings is listed in **one pending list**,
 `tooling/quality/pending.json`, which the root config reads to turn it off in its last override block: one entry per
 rule, or per rule and workspace where a rule is large, each naming the task that will clean it. A repair pull
 request cleans an entry's scope and deletes the entry; from that commit the rule is an error there. Completion means
-the list is empty and the file is deleted.
+the list is empty and the file is deleted. That happened on 17 December 2026: `f5b88a6007` deleted
+`tooling/quality/pending.json`, `verify:lint-pending` with its test, and this change's `lint-counts.json`. The rest of
+this section records how the list worked while it existed.
 
 - **The paths where the policy is not enforced never grow.** `verify:lint-pending`, a script of a few lines in
   `ci:preflight` and CI, compares the list with the one at the merge base and fails when an entry was added or its
@@ -478,7 +486,11 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
 - **Agent edit hook.** One edit hook per harness: the one pull request #2726 adds. This change swaps its two tool
   calls to Oxfmt and the untyped launcher, in two halves: the formatter call with the formatter cutover, which removes
   Prettier, and the lint call with the linter cutover, which removes the ESLint configs it calls. It corrects its
-  message about pre-commit applying fixes, and keeps its rules: layout only, never blocking, bounded in time. It calls only installed binaries; it never installs or fetches. #2726 registers the hook for Cursor twice over (Cursor also
+  message about pre-commit applying fixes, and keeps its rules: layout only, never blocking, bounded in time. It calls only installed binaries; it never installs or fetches. When Oxfmt or the lint launcher is not installed in
+  the checkout, it runs the tool that is, names the missing one and the files it did not format or lint, and still
+  exits 0; an error inside the hook itself still exits 0 quietly. This replaces the quiet exit that
+  `speed-up-local-gates` first gave a checkout without its tools; its scenario "Dependencies are not installed" and
+  the paragraph "What each harness shows the agent" of its design were amended to match. #2726 registers the hook for Cursor twice over (Cursor also
   runs the Claude registration), so observe Cursor in each context in use and keep exactly one registration that fires per edit.
 - **Editors.** `.vscode/extensions.json` recommends the Oxc extension; `.vscode/settings.json` makes it the default
   formatter, turns the ESLint and Prettier extensions off, applies no fix on save, and points the TypeScript SDK at
@@ -747,8 +759,8 @@ PRUNE-1. Section 11 says what replaced each.
 
 ## 7. CI, caches and resources
 
-- CI keeps every gate it has. The lint job runs the typed launcher over the repository, the Query bridge per
-  workspace and the shadcn bridge; the format job runs `format:check`. This change edits workflows only in
+- CI keeps every gate it has. The lint job runs `bun run lint`: the typed launcher over the repository, then the
+  residual bridge, the Query bridge per workspace and the shadcn bridge; the format job runs `format:check`. This change edits workflows only in
   coordinator commits, on develop's current job structure.
 - Typecheck stays a cached Turbo task. One demonstration (VR-6) shows that it reruns after each of five changes: an
   imported type in another workspace, a shared tsconfig preset, the compiler pin, an app route, and a type change in
@@ -891,8 +903,8 @@ required. Decision 6.1 removed that requirement (E87). The owner closed decision
   `require-readable-spacing` is 91,188 (47.5%), which M1 clears, leaving about 100,606 before M2; `curly` alone is
   15,051 (E92). What M2 clears is unknown until it runs. The pending list's entry count (805 on #3141, 789 on #3145)
   counts scopes, not findings, and does not measure repair throughput: findings can grow inside a scope, and one
-  deleted entry can stand for one finding or thousands. Progress is measured from `lint-counts.json` at a stated
-  revision.
+  deleted entry can stand for one finding or thousands. Progress was measured from `lint-counts.json` at a stated
+  revision until the list was empty; `f5b88a6007` deleted both.
 - **Parity gaps.** **[U]** A rule the old ESLint configs enforce may have no Oxlint equivalent; PL-0 lists each one before
   the cutover, and a gap that matters keeps the cutover from retiring that rule's plugin.
 - **Reviews carry the weight** that tooling carried in v10. A repair that passes its tests and reads well can still

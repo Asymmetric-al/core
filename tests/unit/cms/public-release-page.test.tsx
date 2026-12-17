@@ -658,6 +658,21 @@ describe("the public page reads its release by host, path and release ID", () =>
       expect(readPublicSite).not.toHaveBeenCalled();
       expect(headerHtml).not.toContain(SITE.name);
       expect(footerHtml).toBe("");
+
+      const production =
+        await import("../../../apps/donor/app/(public)/site-chrome");
+
+      const productionHeaderHtml = renderToStaticMarkup(
+        await production.SiteHeader(),
+      );
+
+      const productionFooterHtml = renderToStaticMarkup(
+        await production.SiteFooterBrand(),
+      );
+
+      expect(readPublicSite).not.toHaveBeenCalled();
+      expect(productionHeaderHtml).not.toContain(SITE.name);
+      expect(productionFooterHtml).not.toContain(SITE.name);
     },
   );
 
@@ -685,6 +700,9 @@ describe("the public page reads its release by host, path and release ID", () =>
       await import("../../../apps/donor/app/(public)/site-chrome")
     ).createSiteChrome(verifySiteChromeProofSpy);
 
+    const production =
+      await import("../../../apps/donor/app/(public)/site-chrome");
+
     for (const stamp of [otherHostStamp, otherPathStamp]) {
       if (!stamp) {
         throw new Error("expected non-null proof");
@@ -710,6 +728,18 @@ describe("the public page reads its release by host, path and release ID", () =>
       ).resolves.toBe(false);
       expect(readPublicSite).not.toHaveBeenCalled();
       expect(headerHtml).not.toContain(SITE.name);
+
+      const productionHeaderHtml = renderToStaticMarkup(
+        await production.SiteHeader(),
+      );
+
+      const productionFooterHtml = renderToStaticMarkup(
+        await production.SiteFooterBrand(),
+      );
+
+      expect(readPublicSite).not.toHaveBeenCalled();
+      expect(productionHeaderHtml).not.toContain(SITE.name);
+      expect(productionFooterHtml).not.toContain(SITE.name);
     }
 
     if (!matchingStamp) {

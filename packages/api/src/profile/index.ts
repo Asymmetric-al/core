@@ -455,14 +455,11 @@ interface PatchProfileResponseBody {
   public_profile_notice?: string;
 }
 
-export async function patchProfile(
-  {
-    sessionClient,
-    auth,
-    request,
-  }: Pick<OperationContext, "sessionClient" | "auth" | "request">,
-  validateImage: typeof checkProfileImageUrl,
-) {
+export async function patchProfile({
+  sessionClient,
+  auth,
+  request,
+}: Pick<OperationContext, "sessionClient" | "auth" | "request">) {
   const ctx = auth;
 
   const scope = hasContextRoleClass(ctx, "missionary")
@@ -556,7 +553,7 @@ export async function patchProfile(
   const writeAvatar =
     !scope &&
     !isDonor &&
-    validateImage(patch.avatarUrl, {
+    checkProfileImageUrl(patch.avatarUrl, {
       ...owner,
       purpose: "avatars",
       stored: [storedAvatar?.data?.avatar_url],
@@ -565,7 +562,7 @@ export async function patchProfile(
   const writeCover =
     !scope &&
     !isDonor &&
-    validateImage(patch.coverUrl, {
+    checkProfileImageUrl(patch.coverUrl, {
       ...owner,
       purpose: "covers",
       stored: [missionaryRow?.cover_url],
@@ -780,11 +777,7 @@ export async function patchProfile(
 }
 
 export function createProfilePatch(readAuth = getAuthContext) {
-  return withOperation(
-    async (context) => await patchProfile(context, checkProfileImageUrl),
-    undefined,
-    { readAuth },
-  );
+  return withOperation(patchProfile, undefined, { readAuth });
 }
 
 export const PATCH = createProfilePatch();

@@ -82,7 +82,6 @@ function isAuthoritativeAccessError(error: {
 
 const adminAccessDefaults = {
   getAuthContext,
-  hasAnyContextRole,
   redirectInTenant,
   readDocumentScope,
   createClient,
@@ -124,10 +123,7 @@ async function checkAccess(
     return await dependencies.redirectInTenant(refused ?? "/no-access");
   }
 
-  if (
-    !auth.tenantId ||
-    !dependencies.hasAnyContextRole(auth, [...ADMIN_ALLOWED_ROLES])
-  ) {
+  if (!auth.tenantId || !hasAnyContextRole(auth, [...ADMIN_ALLOWED_ROLES])) {
     return await dependencies.redirectInTenant("/no-access");
   }
 

@@ -16,7 +16,7 @@ const { isMissionaryRoleGatePublicPath, MISSIONARY_PUBLIC_ROUTES } =
  * `middleware-tenant-address.test.ts`; these assertions cover the config
  * that decides whether the behaviour is reached at all.
  */
-const file = "apps/missionary/proxy.ts";
+const file = "apps/missionary/lib/proxy-pipeline.ts";
 
 const source = ts.createSourceFile(
   file,
@@ -168,7 +168,7 @@ describe("missionary edge gate", () => {
       options.get("publicRoutes"),
       "The missionary proxy must mount the public routes from its policy",
     ).toBe("[...MISSIONARY_PUBLIC_ROUTES]");
-    expect(importedFrom("MISSIONARY_PUBLIC_ROUTES")).toBe("./lib/route-policy");
+    expect(importedFrom("MISSIONARY_PUBLIC_ROUTES")).toBe("./route-policy");
     const response = await visit("/");
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toContain("/login");
@@ -185,7 +185,7 @@ describe("missionary edge gate", () => {
     ).toBe("true");
     expect(importedFrom("createAuthMiddleware")).toBe("@asym/auth/middleware");
     expect(options.get("allowedRoles")).toBe("MISSIONARY_ALLOWED_ROLES");
-    expect(importedFrom("MISSIONARY_ALLOWED_ROLES")).toBe("./app/access");
+    expect(importedFrom("MISSIONARY_ALLOWED_ROLES")).toBe("../app/access");
     expect(
       MISSIONARY_ALLOWED_ROLES,
       "The missionary role gate must allow only the missionary role",

@@ -193,7 +193,8 @@ missing.
 
 - **WHEN** an agent edits a file in a checkout without installed formatting
   or lint tools
-- **THEN** the hook exits successfully without output
+- **THEN** the hook names each missing tool it needed and the files it did
+  not format or lint, and exits successfully
 
 #### Scenario: The hook stays local and cheap
 

@@ -3548,3 +3548,61 @@ The linked Windows worktrees `t3-608efe9f-142eb8d05eee6516` and
 discovery check. E124 records the T3 edits. Native success here does
 not establish hook delivery in T3. The Cursor provider stopped before
 the edit again, so there is no Cursor observation to count.
+
+## E128. The performance record after the cutover (PF-1, task 8.3) [X]
+
+Measured on 17 December 2026 at `d0aa4b3eaf`, the head of #3289 (the final cutover), whose tree is the tree of
+develop `96fbb474dd`, the merge of that pull request (26,329 tracked files). The fresh worktree had only a
+frozen-lockfile install (1,970 packages, 112.6 s). Machine: the one of E94, Intel Core i9-13900H, 20 logical CPUs,
+31.3 GiB, Ubuntu 24.04.5 LTS under WSL 3.0.5.0, kernel 6.18.58.1-microsoft-standard-WSL2. Tools: Node 24.22.3,
+Bun 1.4.3, Turbo 2.11.10, Oxlint 1.96.0, Oxfmt 0.81.0, ESLint 10.13.0 (the three bridges only) and TypeScript
+7.1.0-beta.
+
+The method is E94's: three consecutive runs of each public root script, in E94's order, with Turbo cache reads and
+telemetry disabled (`TURBO_FORCE=true`, `TURBO_TELEMETRY_DISABLED=1`). Elapsed time is wall-clock time, CPU is user
+plus system time from `wait4`, and peak memory is the largest sum of PSS across the command's process tree, sampled
+at 4 Hz. All nine runs exited 0, between 09:24Z and 10:04Z. The raw rows are kept outside the repository. As in
+E94, each run waited for one-minute load below 4 and five-minute load below 6 and then took the coordinator's lock.
+The one-minute load the sampler read when the run started was 3.2, 3.1 and 6.4 for the format runs (the third waited
+about 70 s for the lock after passing the gate) and 1.6 to 2.7 for the typecheck and lint runs. One thing differs
+from E94, in how the harness waited and not in what it measured: between the format runs and the typecheck runs it
+waited 25 minutes, because another session's release run held the shared pre-push gate.
+
+<!-- prettier-ignore -->
+| Root script | What ran | Wall time (s) | Median (s) | Peak tree PSS (MiB) | Median (MiB) | CPU (s) | Peak processes |
+|---|---|---|---|---|---|---|---|
+| `format:check` | `oxfmt --check` | 0.78, 1.05, 1.03 | 1.03 | 339, 306, 383 | 339 | 11.6, 12.4, 11.2 | 2 |
+| `typecheck` | `turbo run typecheck` | 25.1, 7.3, 6.8 | cold / warm below | 3,865, 1,098, 1,076 | cold / warm below | 194, 58, 57 | 11, 13, 13 |
+| `lint` | Typed Oxlint over the repository, then `lint:residual`, `lint:query` and `lint:ui` | 134.7, 127.8, 127.3 | 127.8 | 5,244, 5,314, 5,286 | 5,286 | 406, 394, 388 | 7 |
+
+Against E94 (develop `bad6bc1e9`, 10 December 2026, before FC-1), with typecheck compared cold to cold and warm to
+warm, and lint as the median of each column:
+
+<!-- prettier-ignore -->
+| Root script | Before (E94) | After | Change |
+|---|---|---|---|
+| `format:check`, median | 420.7 s, 951 MiB | 1.03 s, 339 MiB | About 400 times faster; memory down 64% |
+| `typecheck`, cold (run 1) | 40.2 s, 2,825 MiB | 25.1 s, 3,865 MiB | Time down 38%; memory up 37% |
+| `typecheck`, warm (runs 2 and 3) | 22.8 and 21.3 s; 1,028 and 1,175 MiB | 7.3 and 6.8 s; 1,098 and 1,076 MiB | About three times faster; memory about the same |
+| `lint`, median | 122.1 s, 7,766 MiB, 708 s CPU | 127.8 s, 5,286 MiB, 394 s CPU | Wall time up 5%; memory down 32%; CPU down 44% |
+
+- **Formatting went from about seven minutes to about one second.**
+- **Lint wall time did not drop, because the three ESLint bridges remain.** In the median run (run 2), typed Oxlint
+  reported finishing in 24.9 s on 6,249 files with 729 rules. Most of the other 103 s went to the bridges:
+  `lint:query` alone, under Turbo at concurrency 1, took 48.8 s (52.7 s and 49.7 s in runs 1 and 3). The script
+  checks more than it did, including the type-aware rules and the 35 rules the pending list held off in `tests`
+  until `f5b88a6007`, with 32% less memory and 44% less CPU. Retiring the bridges is what would shorten it.
+- **Typecheck is faster cold and warm, with higher cold memory.** Both records use TypeScript 7.1.0-beta, so the
+  gain comes from changes to the type programs between the two revisions; this record does not attribute it
+  further. Cold peak memory rose by about 1 GiB.
+- The comparison covers everything between the two revisions together (TK-1, LC-0, UP-1, FC-1, LC-1 and the
+  repairs) and attributes no change to any one of them.
+
+Caches:
+
+- Oxfmt keeps no cache. The list of ignored files after each format run is identical to the list after install.
+- Oxlint and the ESLint bridges keep none either. The list after each lint run is identical to the list after the
+  last typecheck run.
+- Typecheck leaves 13 `tsconfig.tsbuildinfo` files, `.turbo/` directories, `.next/` and `next-env.d.ts` in the four
+  apps, and map assets under `public/maplibre/` in admin and donor. The build-info files are why run 1 is cold and
+  runs 2 and 3 are warm, as in E94.

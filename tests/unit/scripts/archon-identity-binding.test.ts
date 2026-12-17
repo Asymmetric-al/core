@@ -868,6 +868,8 @@ describe("native identity verification", () => {
     "CLAUDE_CODE_USE_VERTEX",
     "IS_SANDBOX",
     "NODE_OPTIONS",
+    "BUN_OPTIONS",
+    "XDG_CONFIG_HOME",
   ])("refuses %s before invoking native auth", async (key) => {
     const fixture = identityFixture();
     fixture.env[key] = "private-override-fixture";

@@ -92,6 +92,10 @@
       "cache": false,
       "persistent": true
     },
+    "start": {
+      "cache": false,
+      "persistent": true
+    },
     "test:e2e": {
       "cache": false
     },
@@ -117,9 +121,6 @@
     "verify:e2e:loop": {
       "cache": false,
       "persistent": true
-    },
-    "generate:icons": {
-      "cache": false
     },
     "cms:migrate": {
       "cache": false,
