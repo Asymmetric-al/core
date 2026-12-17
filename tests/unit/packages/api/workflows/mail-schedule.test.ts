@@ -181,12 +181,95 @@ type FileCase =
   | "foreign key"
   | "missing delivery";
 
+function wireRead(table: string, search: string, accept: string | null = null) {
+  return { table, params: [...new URLSearchParams(search)], accept };
+}
+
+const tenantFilter = `tenant_id=eq.${TENANT}`;
+const singleRow = "application/vnd.pgrst.object+json";
+
+function receiptQueries(targetKey?: string) {
+  const facts = targetKey
+    ? `id=eq.${FACTS}`
+    : "posted_gift_id=eq.posted&order=facts_version.desc&limit=1";
+
+  const file = targetKey
+    ? `id=eq.${FILE_ID}`
+    : "facts_id=eq.facts&order=template_version.desc&limit=1";
+
+  return [
+    wireRead(
+      "staged_gifts",
+      `select=*&id=eq.${GIFT}&${tenantFilter}`,
+      singleRow,
+    ),
+    wireRead(
+      "contribution_adjustments",
+      `select=id,status,effective_values,created_at&${tenantFilter}&donation_id=eq.d&status=eq.applied&order=created_at.asc`,
+    ),
+    wireRead(
+      "donors",
+      `select=id,party_id,name,email&${tenantFilter}&id=eq.${DONOR}`,
+      singleRow,
+    ),
+    wireRead(
+      "account_links",
+      `select=party_id,user_id&${tenantFilter}&party_id=in.(${DONOR_PARTY})&order=user_id.asc`,
+    ),
+    wireRead(
+      "profiles",
+      `select=email,display_name,first_name,last_name&id=eq.${PROFILE}`,
+    ),
+    wireRead(
+      "donors",
+      `select=do_not_email,do_not_contact&id=eq.${DONOR}&${tenantFilter}&limit=1`,
+    ),
+    wireRead(
+      "email_suppressions",
+      `select=id,suppression_type&${tenantFilter}&email=eq.giver@example.test&limit=51`,
+    ),
+    wireRead(
+      "email_send_logs",
+      `select=id,status,idempotency_key,resend_of,metadata&${tenantFilter}&purpose=eq.receipt&staged_gift_id=eq.${GIFT}&source_kind=eq.staged_gift&source_id=eq.${GIFT}&idempotency_key=eq.${targetKey ?? KEY}&order=requested_at.desc,id.desc&limit=1`,
+    ),
+    wireRead(
+      "posted_gifts",
+      `select=id&${tenantFilter}&donation_id=eq.d&staged_gift_id=eq.${GIFT}`,
+    ),
+    wireRead(
+      "gift_receipt_facts",
+      `select=id,donor_id,receipt_number,facts_version,fact_reason,donor_legal_name,currency,gift_date,total_amount_cents,lines_snapshot&${tenantFilter}&${facts}`,
+    ),
+    wireRead(
+      "gift_receipt_files",
+      `select=id,facts_id,template_version,status,storage_key,sha256,byte_size,receipt_file_reissue_pending,prior_delivery_event_id,prior_delivery_checked_at&${tenantFilter}&${file}`,
+    ),
+    wireRead(
+      "funds",
+      `select=id,missionary_id&${tenantFilter}&id=in.(${FUND})`,
+    ),
+    wireRead(
+      "missionaries",
+      `select=id,party_id,worker_public_name&${tenantFilter}&id=in.(${WORKER})`,
+    ),
+    wireRead(
+      "parties",
+      `select=id,do_not_publish&${tenantFilter}&id=in.(${PARTY})`,
+    ),
+    wireRead(
+      "gift_receipt_files",
+      `select=receipt_file_frozen_projection&${tenantFilter}&storage_key=eq.${FILE_KEY}`,
+    ),
+  ];
+}
+
 type QueryCalls = [string, unknown[]][];
 
 function recordingClient(
   rows: ReturnType<typeof sweepRow>[],
   overrides: {
     file?: FileCase;
+    targetKey?: string;
     tables?: JsonObject;
     answers?: Record<string, JsonObject | string>;
     sender?: boolean;
@@ -194,6 +277,7 @@ function recordingClient(
 ) {
   const rpcs: [string, JsonObject][] = [];
   const reads: { table: string; calls: [string, unknown[]][] }[] = [];
+  const wireReads: ReturnType<typeof wireRead>[] = [];
   const objectReads: [string, string, string][] = [];
 
   const tableRows: JsonObject = {
@@ -333,9 +417,11 @@ function recordingClient(
       return { data: null, error: data.refusedWith };
     }
 
-    return data !== undefined && data !== ""
-      ? { data, error: null }
-      : { data: null, error: { message: "unexpected" } };
+    if (data === undefined || data === "") {
+      throw new Error(`Unexpected mail RPC ${fn}`);
+    }
+
+    return { data, error: null };
   }
 
   async function respond(request: Request, url: URL) {
@@ -381,6 +467,12 @@ function recordingClient(
       throw new Error(`Unexpected schedule read ${url.pathname}`);
     }
 
+    wireReads.push({
+      table,
+      params: [...url.searchParams],
+      accept: request.headers.get("accept"),
+    });
+
     for (const [key, value] of url.searchParams) {
       if (
         !["select", "limit", "order"].includes(key) &&
@@ -401,7 +493,14 @@ function recordingClient(
     return Response.json(data);
   }
 
-  return { rpcs, reads, objectReads, respond };
+  return {
+    rpcs,
+    reads,
+    objectReads,
+    respond,
+    wireReads,
+    queries: receiptQueries(overrides.targetKey),
+  };
 }
 
 const unique = (values: unknown[]) =>
@@ -441,6 +540,7 @@ const writesOf = (client: Recording) =>
 async function underAdmin(client: Recording, dependencies?: MailDependencies) {
   const sdk = defined(getAdminClient().client);
   const from = sdk.from.bind(sdk);
+  const expectedReads: (ReturnType<typeof wireRead> | undefined)[] = [];
 
   const procedures = vi.spyOn(SupabaseClient.prototype, "rpc");
 
@@ -476,6 +576,14 @@ async function underAdmin(client: Recording, dependencies?: MailDependencies) {
     vi.spyOn(query, "select").mockImplementation((...args) => {
       calls.push(["select", args]);
       const filters = select<string, unknown>(...args);
+
+      const projection = (args[0] ?? "*").replaceAll(" ", "");
+      expectedReads.push(
+        client.queries.find(
+          (expected) =>
+            expected.table === table && expected.params[0]?.[1] === projection,
+        ),
+      );
 
       const observed = {
         neq: vi.spyOn(filters, "neq"),
@@ -516,6 +624,10 @@ async function underAdmin(client: Recording, dependencies?: MailDependencies) {
     const result = dependencies
       ? await runMailPart({ supabaseAdmin: sdk, deps: dependencies })
       : await mailScheduleHandler();
+
+    assert.deepEqual(writesOf(client), []);
+    assert.lengthOf(expectedReads, observation.mock.calls.length);
+    assert.deepEqual(client.wireReads, expectedReads);
 
     if (
       procedures.mock.contexts.some((context) => context !== sdk) ||
@@ -635,6 +747,7 @@ function targetClient(
   return recordingClient(input.rows ?? [], {
     file: "ready",
     sender: input.sender,
+    targetKey: input.rows?.[0]?.submission_key ?? TARGET_KEY,
     tables: {
       email_send_logs: input.log ?? null,
       gift_receipt_facts: {

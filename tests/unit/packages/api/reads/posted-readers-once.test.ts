@@ -1,12 +1,23 @@
 import { readFileSync } from "node:fs";
-import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 import { isObject, isString } from "../../../helpers/workflow-values";
 import { z } from "zod";
 import type { Json } from "@asym/database/types";
 import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { AuthClient, SupabaseClient } from "@supabase/supabase-js";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { getAdminCrmDonorDetail } from "../../../../../packages/api/src/admin/crm/detail/service";
 import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
@@ -27,6 +38,30 @@ vi.hoisted(() => {
 });
 
 afterAll(() => vi.unstubAllEnvs());
+
+const handlers: ReturnType<typeof vi.fn<typeof fetch>>[] = [];
+
+const unexpected = vi.fn<typeof fetch>(async () => {
+  throw new Error("Readers must use their caller's client");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  for (const handler of handlers.splice(0)) {
+    for (const result of handler.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw result.value instanceof Error
+          ? result.value
+          : new Error("Unexpected reader request", { cause: result.value });
+      }
+    }
+  }
+
+  if (unexpected.mock.calls.length !== 0) {
+    throw new Error("Unexpected network request");
+  }
+});
 
 const MANIFEST_FIELD_POLICIES = z
   .array(z.record(z.string(), z.json()))
@@ -156,7 +191,22 @@ class FakeQuery extends SupabaseQuery<{
     return this;
   }
 
-  or() {
+  donorMatch(donorId: string) {
+    this.filters.push(
+      (row) =>
+        row.existing_donor_id === donorId || row.incoming_donor_id === donorId,
+    );
+
+    return this;
+  }
+
+  giftDateFrom(date: string, createdAt: string) {
+    this.filters.push((row) =>
+      row.gift_date === null || row.gift_date === undefined
+        ? text.parse(row.created_at) >= createdAt
+        : text.parse(row.gift_date) >= date,
+    );
+
     return this;
   }
 
@@ -259,11 +309,15 @@ const readerArgs = z.looseObject({
 type ReaderArgs = z.infer<typeof readerArgs>;
 
 function readFilters(query: FakeQuery, params: URLSearchParams) {
-  const start = Number(params.get("offset") ?? 0);
+  const start = z.coerce
+    .number()
+    .int()
+    .parse(params.get("offset") ?? 0);
+
   const limit = params.get("limit");
 
   if (limit !== null) {
-    query.range(start, start + Number(limit) - 1);
+    query.range(start, start + z.coerce.number().int().parse(limit) - 1);
   }
 
   for (const [name, term] of params) {
@@ -277,7 +331,26 @@ function readFilters(query: FakeQuery, params: URLSearchParams) {
         query.order(defined(key), { ascending: dir !== "desc" });
       }
     } else if (name === "or") {
-      query.or();
+      const donor =
+        /^\(existing_donor_id\.eq\.([^,]+),incoming_donor_id\.eq\.\1\)$/.exec(
+          term,
+        );
+
+      if (donor) {
+        query.donorMatch(defined(donor[1]));
+        continue;
+      }
+
+      const period =
+        /^\(gift_date\.gte\.([^,]+),and\(gift_date\.is\.null,created_at\.gte\.([^()]+)\)\)$/.exec(
+          term,
+        );
+
+      if (!period) {
+        throw new Error(`Unexpected date scope ${term}`);
+      }
+
+      query.giftDateFrom(defined(period[1]), defined(period[2]));
     } else if (term.startsWith("eq.")) {
       const value = term.slice(3);
       query.eq(
@@ -317,6 +390,19 @@ type ReaderHandlers = Record<
   line_based_gift_lines?: RowReader;
   donor_portal_login_lifetime?: RowReader;
 };
+
+function isReaderPrototype(
+  prototype: unknown,
+  client: SupabaseClient,
+): prototype is Pick<typeof client, "from" | "rpc"> {
+  return (
+    isObject(prototype) &&
+    "from" in prototype &&
+    prototype.from === client.from &&
+    "rpc" in prototype &&
+    prototype.rpc === client.rpc
+  );
+}
 
 function createFakeClient(
   tables: Record<string, Row[]>,
@@ -437,7 +523,12 @@ function createFakeClient(
       }
 
       const handler = rpcHandlers[fn];
-      const payload = handler ? handler(args) : [];
+
+      if (!handler) {
+        throw new Error(`Unregistered RPC ${fn}`);
+      }
+
+      const payload = handler(args);
 
       if (Array.isArray(payload)) {
         return new FakeQuery(payload);
@@ -450,25 +541,44 @@ function createFakeClient(
         return new FakeQuery(MANIFEST_FIELD_POLICIES);
       }
 
-      return new FakeQuery(tables[table] ?? []);
+      const rows =
+        tables[table] ??
+        ([
+          "contribution_adjustments",
+          "contribution_approval_policies",
+          "posted_gifts",
+          "contribution_corrections",
+          "contribution_correction_requests",
+          "staged_gift_allocations",
+        ].includes(table)
+          ? []
+          : undefined);
+
+      if (!rows) {
+        throw new Error(`Unregistered table ${table}`);
+      }
+
+      return new FakeQuery(rows);
     },
   };
 
-  const sessionClient = createFakeSupabaseClient(async (input, init) => {
+  const read: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
-    const name = defined(url.pathname.split("/").at(-1));
-    const rpc = url.pathname.startsWith("/rest/v1/rpc/");
+    const match = /^\/rest\/v1\/(rpc\/)?([a-z_0-9]+)$/.exec(url.pathname);
+    const name = match?.[2];
 
     if (
-      request.method !== "GET" &&
-      request.method !== "HEAD" &&
-      !(rpc && request.method === "POST")
+      !name ||
+      url.origin !== FAKE_SUPABASE_URL ||
+      (match?.[1]
+        ? request.method !== "POST"
+        : !["GET", "HEAD"].includes(request.method))
     ) {
-      throw new Error("Unexpected reader write");
+      throw new Error("Unexpected reader destination");
     }
 
-    const query = rpc
+    const query = match?.[1]
       ? client.rpc(name, readerArgs.parse(await request.json()))
       : client.from(name);
 
@@ -494,9 +604,12 @@ function createFakeClient(
     }
 
     return Response.json(data, { headers });
-  });
+  };
 
-  return { client: sessionClient, rpcCalls };
+  const transport = vi.fn<typeof fetch>(read);
+  handlers.push(transport);
+
+  return { client: createFakeSupabaseClient(transport), rpcCalls };
 }
 
 const TENANT = "tenant-1";
@@ -718,6 +831,7 @@ function filterPostedLines(lines: Row[], args: ReaderArgs): Row[] {
 describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gifts once and never counts unposted line-based gifts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal("fetch", unexpected);
   });
 
   it("donor portal snapshot counts posted gifts once at effective non-fee-cover cents, includes imported posted gifts, and excludes in-review line-based gifts from totals", async () => {
@@ -1134,15 +1248,18 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         },
       );
 
+      const session = Reflect.getPrototypeOf(client);
+
+      if (!isReaderPrototype(session, client)) {
+        throw new Error("Missing reader client methods");
+      }
+
+      const sessionTables = vi.spyOn(session, "from");
+      const sessionRpc = vi.spyOn(session, "rpc");
       const clients = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
       const tables = vi.spyOn(SupabaseClient.prototype, "from");
       const rpc = vi.spyOn(SupabaseClient.prototype, "rpc");
 
-      const unexpected = vi.fn<typeof fetch>(async () => {
-        throw new Error("Unexpected dashboard request");
-      });
-
-      vi.stubGlobal("fetch", unexpected);
       const stats = await getDashboardStats(client, TENANT);
       expect(
         readFileSync(
@@ -1154,6 +1271,17 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         ),
       ).not.toMatch(/getAdminClient|createAdminClient|supabase\/admin/);
       expect(clients).not.toHaveBeenCalled();
+      expect(sessionTables).toHaveBeenCalledWith("donations");
+      expect(sessionRpc).toHaveBeenCalledWith(
+        "posted_gift_effective_lines_for_staff",
+        { p_date_from: "2025-11-01" },
+      );
+      expect(
+        sessionTables.mock.contexts.every((context) => context === client),
+      ).toBe(true);
+      expect(
+        sessionRpc.mock.contexts.every((context) => context === client),
+      ).toBe(true);
       expect(tables.mock.contexts.every((context) => context === client)).toBe(
         true,
       );
@@ -1169,7 +1297,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       });
     } finally {
       vi.restoreAllMocks();
-      vi.unstubAllGlobals();
       vi.useRealTimers();
     }
   });
