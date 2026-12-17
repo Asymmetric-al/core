@@ -589,10 +589,7 @@ async function send(route: "profile" | "donor", actor: Actor, body: Row) {
         const { patchProfile } =
           await import("../../../../packages/api/src/profile");
 
-        const { checkProfileImageUrl } =
-          await import("../../../../packages/api/src/profile/image-url");
-
-        return await patchProfile(context, checkProfileImageUrl);
+        return await patchProfile(context);
       }
 
       requireRoleClass(auth, ["donor"]);
