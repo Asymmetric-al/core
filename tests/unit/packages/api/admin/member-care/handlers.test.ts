@@ -1,3 +1,4 @@
+import { serviceClient } from "../staff-clients";
 import { callerFetch } from "../organization-funds-fixture";
 import type { Caller } from "../organization-funds-fixture";
 import {
@@ -16,23 +17,10 @@ import {
   postgrestRequestUrl,
 } from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
 
-const state = vi.hoisted(() => ({
+const state = {
   hasSession: true,
   rpcMock: vi.fn<() => Promise<{ data: unknown; error: unknown }>>(),
-
-  adminCalls: 0,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    state.adminCalls += 1;
-    throw new Error("Member Care handler must not call getAdminClient");
-  },
-  createAdminClient: () => {
-    state.adminCalls += 1;
-    throw new Error("Member Care handler must not call createAdminClient");
-  },
-}));
+};
 
 let actor: Caller;
 let sessionlessCookie: string;
@@ -151,7 +139,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       )(call);
     });
     vi.stubGlobal("fetch", transport);
-    state.adminCalls = 0;
+
     state.hasSession = true;
     setStaffActor("member_care");
     state.rpcMock.mockResolvedValue({
@@ -317,7 +305,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       });
     }
 
-    expect(state.adminCalls).toBe(0);
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 
   it("maps P0002 to identical static 404, 22023 to plain 422, and 42501 to 403 without logging across all 6 write routes (W4b-R15)", async () => {

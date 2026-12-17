@@ -1,3 +1,11 @@
+import { scopedClient, serviceClient } from "./staff-clients";
+import { staffRequests } from "./staff-requests";
+import { strictReadFetch } from "./organization-funds-fixture";
+import {
+  createE2EAuthCookieValue,
+  E2E_AUTH_COOKIE_NAMES,
+} from "@asym/auth/e2e-auth";
+import { COUNTED_INTAKE_FILTER } from "../../../../../packages/api/src/shared/line-based-gifts";
 import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
@@ -8,34 +16,6 @@ import { z } from "zod";
 import { loadSharedContributionRowInputs } from "../../../../../packages/api/src/admin/contribution-shared/row-inputs";
 import { GET as contributionsGET } from "../../../../../packages/api/src/admin/contributions";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
-
-const routeMocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  getAdminClient: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-  requestCarriesSupabaseSession: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@asym/auth/context")>();
-
-  return {
-    ...actual,
-    getAuthContext: routeMocks.getAuthContext,
-  };
-});
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: routeMocks.getAdminClient,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    createRequestSessionClient: routeMocks.createRequestSessionClient,
-    requestCarriesSupabaseSession: routeMocks.requestCarriesSupabaseSession,
-  }),
-);
 
 const donation = {
   id: "gift",
@@ -309,38 +289,26 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
   const fundId = "77777777-7777-4777-8777-777777777777";
   const donorId = "88888888-8888-4888-8888-888888888888";
 
-  function staffContext() {
-    return {
-      userId,
-      email: null,
-      tenantId,
-      role: "staff",
-      memberships: [
-        {
-          tenantId,
-          role: "staff",
-          staffRole: "finance",
-          isTenantAdmin: false,
-          isActive: true,
-        },
-      ],
-      assignment: {
-        assignmentId,
-        userId,
-        tenantId,
-        membershipRole: "staff",
-        staffRole: "finance",
-        isTenantAdmin: false,
-        revision: "2026-11-19T00:00:00Z",
-      },
-      assignmentDenial: null,
-      profileId: userId,
-      isAuthenticated: true,
-    };
-  }
+  let read: typeof fetch;
+
+  const staff = staffRequests("contribution-session", async (url, request) => {
+    if (url.pathname === "/rest/v1/donations") {
+      if (url.searchParams.get("or") !== `(${COUNTED_INTAKE_FILTER})`) {
+        throw new Error("Unexpected intake filter");
+      }
+
+      url.searchParams.delete("or");
+    }
+
+    return await read(url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.method === "POST" ? await request.text() : undefined,
+    });
+  });
 
   function makeSessionClient() {
-    const base = strictTableClient({
+    const tables = {
       donations: [
         {
           id: donationId,
@@ -440,7 +408,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
           fund_kind: "general",
         },
       ],
-    });
+    };
 
     const sessionRpc = vi.fn(async (fn: string, _args: unknown) => {
       if (fn === "staff_posted_contribution_rows") {
@@ -467,49 +435,44 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
         };
       }
 
-      return { data: [], error: null };
+      throw new Error(`Unexpected contribution RPC ${fn}`);
     });
 
-    return {
-      sessionRpc,
-      client: {
-        from(table: string) {
-          const query = base.from(table);
+    read = strictReadFetch(tables, undefined, async (name, args) => {
+      const answer = await sessionRpc(name, args);
 
-          if (table !== "donations") {
-            return query;
-          }
+      return Response.json(answer.data);
+    });
 
-          const wrapped = Object.assign(query, {
-            or() {
-              return wrapped;
-            },
-          });
-
-          return wrapped;
-        },
-        rpc: sessionRpc,
-      },
-    };
+    return { sessionRpc };
   }
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    vi.clearAllMocks();
   });
 
   it("uses the caller-scoped staff_posted_contribution_rows RPC on the same session client that reads the list (AL-2681 P1-7)", async () => {
-    const { client, sessionRpc } = makeSessionClient();
-
-    routeMocks.getAuthContext.mockResolvedValue(staffContext());
-    routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
+    const { sessionRpc } = makeSessionClient();
+    staff.select({
+      tenantId,
+      userId,
+      profileId: userId,
+      assignmentId,
+      email: null,
+      role: "staff",
+      staffRole: "finance",
+      isTenantAdmin: false,
+      revision: "2026-11-19T00:00:00Z",
+    });
     vi.stubEnv("E2E_AUTH_BYPASS", "false");
-    routeMocks.createRequestSessionClient.mockResolvedValue(client);
 
     const response = await contributionsGET(
-      new NextRequest("http://localhost:3030/api/admin/contributions"),
+      new NextRequest("http://localhost:3030/api/admin/contributions", {
+        headers: staff.headers(),
+      }),
     );
 
+    expect(scopedClient).toHaveBeenCalledOnce();
     expect(response.status).toBe(200);
 
     const body = z
@@ -530,29 +493,47 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
       p_tenant_id: tenantId,
       p_donation_ids: [donationId],
     });
-    expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 
   it("refuses an admitted local synthetic E2E staff request without a Supabase session with 401 SESSION_REQUIRED: the tenant-scoped service-role fallback is gone (AL-2681 Q5)", async () => {
-    routeMocks.getAuthContext.mockResolvedValue(staffContext());
-    routeMocks.requestCarriesSupabaseSession.mockReturnValue(false);
     vi.stubEnv("E2E_AUTH_BYPASS", "true");
+    vi.stubEnv("ASYM_E2E_AUTH_SURFACE", "admin");
+
+    const cookie = await createE2EAuthCookieValue({
+      userId,
+      profileId: userId,
+      tenantId,
+      role: "staff",
+      memberships: [
+        {
+          id: assignmentId,
+          tenantId,
+          role: "staff",
+          staffRole: "finance",
+          isTenantAdmin: false,
+        },
+      ],
+    });
 
     const response = await contributionsGET(
-      new NextRequest("http://localhost:3030/api/admin/contributions"),
+      new NextRequest("http://localhost:3030/api/admin/contributions", {
+        headers: {
+          "x-asym-role-class": "staff",
+          cookie: `${E2E_AUTH_COOKIE_NAMES.admin}=${cookie}`,
+        },
+      }),
     );
 
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({
       code: "SESSION_REQUIRED",
     });
-    expect(routeMocks.createRequestSessionClient).not.toHaveBeenCalled();
-    expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
+    expect(scopedClient).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 
   it("fails closed with 401 when there is no Supabase session and E2E bypass is not enabled", async () => {
-    routeMocks.getAuthContext.mockResolvedValue(staffContext());
-    routeMocks.requestCarriesSupabaseSession.mockReturnValue(false);
     vi.stubEnv("E2E_AUTH_BYPASS", "false");
 
     const response = await contributionsGET(
@@ -560,7 +541,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
     );
 
     expect(response.status).toBe(401);
-    expect(routeMocks.createRequestSessionClient).not.toHaveBeenCalled();
-    expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
+    expect(scopedClient).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 });

@@ -1,3 +1,4 @@
+import { getAuthContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -217,38 +218,43 @@ export const GET = withOperation(
   },
 );
 
-export const PUT = withOperation(
-  async ({ auth, request, requestId, sessionClient }) => {
-    const actor = requireCrmAccess(auth, {
-      action: "crm.table_preferences.write",
-      resourceType: "record",
-    });
-
-    try {
-      const body = savePreferenceSchema.parse(await ensureJsonBody(request));
-      requireProfileId(actor.profileId);
-
-      const user = await saveCrmUserTablePreference({
-        sessionClient,
-        tenantId: actor.tenantId,
-        tableId: body.tableId,
-        pinnedActionId: body.pinnedActionId,
-        settingsPatch: settingsPatchFromBody(body),
+export function createTablePreferencePut(readAuth: typeof getAuthContext) {
+  return withOperation(
+    async ({ auth, request, requestId, sessionClient }) => {
+      const actor = requireCrmAccess(auth, {
+        action: "crm.table_preferences.write",
+        resourceType: "record",
       });
 
-      return NextResponse.json({ user, requestId });
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to save table preferences.",
-        requestId,
-      );
-    }
-  },
-  {
-    capability: "admin.crm.manage",
-  },
-);
+      try {
+        const body = savePreferenceSchema.parse(await ensureJsonBody(request));
+        requireProfileId(actor.profileId);
+
+        const user = await saveCrmUserTablePreference({
+          sessionClient,
+          tenantId: actor.tenantId,
+          tableId: body.tableId,
+          pinnedActionId: body.pinnedActionId,
+          settingsPatch: settingsPatchFromBody(body),
+        });
+
+        return NextResponse.json({ user, requestId });
+      } catch (error) {
+        return toErrorResponse(
+          error,
+          "Failed to save table preferences.",
+          requestId,
+        );
+      }
+    },
+    {
+      capability: "admin.crm.manage",
+    },
+    { readAuth },
+  );
+}
+
+export const PUT = createTablePreferencePut(getAuthContext);
 
 export const PUT_TENANT_DEFAULT = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {

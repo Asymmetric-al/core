@@ -1,4 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { offlineRequests } from "../staff-requests";
+import {
+  aroundEach,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
 import { SUPPORT_HUB_DEMO_TENANT_ID } from "../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
 import {
@@ -7,32 +16,24 @@ import {
 } from "../../../../../../packages/api/src/admin/support-hub/adapter";
 import { POST } from "../../../../../../apps/admin/app/api/admin/support/conversations/[id]/run-macro/route";
 
-const getAuthContextMock = vi.hoisted(() => vi.fn());
+import type { getAuthContext } from "@asym/auth/context";
+import { runWithSupportRouteServices } from "../../../../../../packages/api/src/admin/support-hub/route-services";
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-}));
+const getAuthContextMock = vi.fn<typeof getAuthContext>();
 
-vi.mock(
-  "../../../../../../packages/api/src/admin/support-hub/adapter",
-  async () => {
-    const actual = await vi.importActual<
-      typeof import("../../../../../../packages/api/src/admin/support-hub/adapter")
-    >("../../../../../../packages/api/src/admin/support-hub/adapter");
+aroundEach(async (run) => {
+  await runWithSupportRouteServices(
+    { readAuth: getAuthContextMock, adapter: inMemorySupportHubAdapter },
+    run,
+  );
+});
 
-    return {
-      ...actual,
-      supportHubAdapter: actual.inMemorySupportHubAdapter,
-    };
-  },
-);
+offlineRequests(async () => {
+  throw new Error("Unexpected Support Hub request");
+});
 
 beforeEach(() => {
   __resetInMemorySupportHubStore();
-  vi.stubGlobal("fetch", async () => {
-    throw new Error("Unexpected data call");
-  });
   getAuthContextMock.mockResolvedValue({
     userId: "auth-user-admin",
     email: "admin@givehope.org",
@@ -43,7 +44,7 @@ beforeEach(() => {
       tenantId: SUPPORT_HUB_DEMO_TENANT_ID,
       userId: "auth-user-admin",
       membershipRole: "staff",
-      staffRole: "operations",
+      staffRole: "development",
       isTenantAdmin: true,
       revision: "1",
     },
@@ -56,8 +57,8 @@ beforeEach(() => {
 
 afterEach(() => {
   __resetInMemorySupportHubStore();
-  vi.unstubAllGlobals();
-  vi.clearAllMocks();
+
+  getAuthContextMock.mockReset();
 });
 
 describe("POST /api/admin/support/conversations/[id]/run-macro", () => {

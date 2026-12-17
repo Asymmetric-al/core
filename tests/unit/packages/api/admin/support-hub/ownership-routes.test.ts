@@ -1,4 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { offlineRequests } from "../staff-requests";
+import {
+  aroundEach,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
 import { SUPPORT_HUB_DEMO_TENANT_ID } from "../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
@@ -19,35 +28,19 @@ import {
   POST as postView,
 } from "../../../../../../apps/admin/app/api/admin/support/saved-views/route";
 
-const getAuthContextMock = vi.hoisted(() => vi.fn());
+import type { getAuthContext } from "@asym/auth/context";
+import { runWithSupportRouteServices } from "../../../../../../packages/api/src/admin/support-hub/route-services";
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-}));
+const getAuthContextMock = vi.fn<typeof getAuthContext>();
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the staff cookie store that the Support Hub handlers normally read from the Next request.
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    getAll: () => [{ name: "__Host-sb-127-auth-token", value: "session" }],
-  }),
-}));
-
-vi.mock(
-  "../../../../../../packages/api/src/admin/support-hub/adapter",
-  async () => {
-    const actual = await vi.importActual<
-      typeof import("../../../../../../packages/api/src/admin/support-hub/adapter")
-    >("../../../../../../packages/api/src/admin/support-hub/adapter");
-
-    return {
-      ...actual,
-      supportHubAdapter: actual.inMemorySupportHubAdapter,
-    };
-  },
-);
-
+aroundEach(async (run) => {
+  await runWithSupportRouteServices(
+    { readAuth: getAuthContextMock, adapter: inMemorySupportHubAdapter },
+    run,
+  );
+});
 // Fixture agents: Emily (admin@givehope.org) and David (care@givehope.org).
+
 const EMILY = "agent-emily-thompson";
 const DAVID = "agent-david-rodriguez";
 
@@ -62,7 +55,7 @@ function signIn(email: string, role: "staff" | "admin") {
       tenantId: SUPPORT_HUB_DEMO_TENANT_ID,
       userId: `auth-${email}`,
       membershipRole: "staff",
-      staffRole: "operations",
+      staffRole: "development",
       isTenantAdmin: role === "admin",
       revision: "1",
     },
@@ -80,6 +73,7 @@ function json(method: string, body: unknown): Request {
     method,
     headers: {
       "content-type": "application/json",
+      authorization: "Bearer fixture",
       cookie: SESSION_COOKIE,
     },
     body: JSON.stringify(body),
@@ -113,17 +107,17 @@ const view = (name: string, scope: "personal" | "workspace") => ({
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
+offlineRequests(async () => {
+  throw new Error("Unexpected Support Hub request");
+});
+
 beforeEach(() => {
-  vi.stubGlobal("fetch", () => {
-    throw new Error("Unexpected external request in ownership test");
-  });
   __resetInMemorySupportHubStore();
 });
 
 afterEach(() => {
   __resetInMemorySupportHubStore();
   getAuthContextMock.mockReset();
-  vi.unstubAllGlobals();
 });
 
 describe("notification preferences routes", () => {
@@ -132,7 +126,7 @@ describe("notification preferences routes", () => {
 
     const response = await getPreferences(
       new Request("https://example.org/api/admin/support", {
-        headers: { cookie: SESSION_COOKIE },
+        headers: { authorization: "Bearer fixture", cookie: SESSION_COOKIE },
       }),
     );
 
@@ -214,7 +208,10 @@ describe("saved view routes", () => {
         await (
           await getViews(
             new Request("https://example.org/api/admin/support", {
-              headers: { cookie: SESSION_COOKIE },
+              headers: {
+                authorization: "Bearer fixture",
+                cookie: SESSION_COOKIE,
+              },
             }),
           )
         ).json(),
@@ -232,7 +229,7 @@ describe("saved view routes", () => {
     const remove = await deleteView(
       new Request("https://example.org/api/admin/support", {
         method: "DELETE",
-        headers: { cookie: SESSION_COOKIE },
+        headers: { authorization: "Bearer fixture", cookie: SESSION_COOKIE },
       }),
       params(id),
     );

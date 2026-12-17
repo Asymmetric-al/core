@@ -1,14 +1,10 @@
+import { serviceClient, scopedClient } from "./staff-clients";
+import { offlineRequests } from "./staff-requests";
+import { createAuthRequests } from "../../../auth/next-auth-request";
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import {
-  afterEach,
-  assert,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import { PUT } from "../../../../../packages/api/src/admin/crm/table-preferences/route";
+import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
+import { createTablePreferencePut } from "../../../../../packages/api/src/admin/crm/table-preferences/route";
 import type { Json } from "@asym/database/types";
 
 /**
@@ -21,127 +17,93 @@ import type { Json } from "@asym/database/types";
  * operation ids before persistence.
  */
 
-const {
-  AUTH_TENANT_ID,
-  AUTH_PROFILE_ID,
-  AUTH_ASSIGNMENT_ID,
-  adminRpcCalls,
-  bearerClientOptions,
-  cookieClientScopes,
-  rpcCalls,
-  sessionClient,
-} = vi.hoisted(() => {
-  const recordedCalls: {
-    name: string;
-    params: Record<string, Json | undefined>;
-  }[] = [];
+const AUTH_TENANT_ID = "11111111-1111-4111-8111-111111111111";
+const AUTH_PROFILE_ID = "22222222-2222-4222-8222-222222222222";
+const AUTH_ASSIGNMENT_ID = "33333333-3333-4333-8333-333333333333";
+const rpcCalls: { name: string; params: Record<string, Json> }[] = [];
+const requests = createAuthRequests();
 
-  return {
-    AUTH_TENANT_ID: "11111111-1111-4111-8111-111111111111",
-    AUTH_PROFILE_ID: "22222222-2222-4222-8222-222222222222",
-    AUTH_ASSIGNMENT_ID: "33333333-3333-4333-8333-333333333333",
-    adminRpcCalls: [] as string[],
-    bearerClientOptions: [] as unknown[],
-    cookieClientScopes: [] as unknown[],
-    rpcCalls: recordedCalls,
-    sessionClient: {
-      rpc: async (name: string, params: Record<string, Json | undefined>) => {
-        recordedCalls.push({ name, params });
-
-        if (name === "save_crm_user_table_preference") {
-          return {
-            data: {
-              pinned_action_id: params.p_pinned_action_id,
-              schema_version: params.p_schema_version,
-              settings: null,
-            },
-            error: null,
-          };
-        }
-
-        throw new Error(`Unexpected RPC: ${name}`);
-      },
+const put = createTablePreferencePut(async () => ({
+  isAuthenticated: true,
+  userId: "user-1",
+  tenantId: AUTH_TENANT_ID,
+  profileId: AUTH_PROFILE_ID,
+  email: null,
+  role: "admin",
+  memberships: [
+    {
+      tenantId: AUTH_TENANT_ID,
+      role: "staff",
+      staffRole: "development",
+      isActive: true,
+      isTenantAdmin: true,
     },
-  };
-});
-
-vi.hoisted(() => {
-  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "crm-fixture");
-});
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the request cookie store absent when the preferences handler runs outside Next.
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    getAll: () => [{ name: "sb-127-auth-token", value: "session" }],
-  }),
-}));
-
-// Cookie sessions use the shared server client; bearer sessions get an
-// anon-key client that forwards the caller's token.
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Distinguish bearer options from cookie scope at construction before the preferences RPC.
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: (
-    _url: string,
-    _key: string,
-    options: { global: { headers: Record<string, string> } },
-  ) => {
-    const headers = new Headers(options.global.headers);
-
-    if (headers.has("authorization")) {
-      bearerClientOptions.push(options);
-    } else {
-      cookieClientScopes.push({
-        tenantId: headers.get("x-asym-tenant"),
-        assignmentId: headers.get("x-asym-assignment"),
-      });
-    }
-
-    return sessionClient;
+  ],
+  assignment: {
+    assignmentId: AUTH_ASSIGNMENT_ID,
+    userId: "user-1",
+    tenantId: AUTH_TENANT_ID,
+    revision: "1",
+    membershipRole: "staff",
+    staffRole: "development",
+    isTenantAdmin: true,
   },
 }));
 
-vi.mock("@asym/auth/context", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@asym/auth/context")>();
+function PUT(request: NextRequest) {
+  return requests.inRequest(request, () => put(request));
+}
 
-  const auth = {
-    isAuthenticated: true,
-    userId: "user-1",
-    tenantId: AUTH_TENANT_ID,
-    profileId: AUTH_PROFILE_ID,
-    role: "admin",
-    // AL-2675: an administrator is a flagged staff membership.
-    memberships: [
-      {
-        tenantId: AUTH_TENANT_ID,
-        role: "staff",
-        staffRole: "development",
-        isActive: true,
-        isTenantAdmin: true,
-      },
-    ],
-    // The row the resolver selected (WP2b, AL-2675).
-    assignment: {
-      assignmentId: AUTH_ASSIGNMENT_ID,
-      userId: "user-1",
-      tenantId: AUTH_TENANT_ID,
-      revision: "1",
-      membershipRole: "staff",
-      staffRole: "development",
-      isTenantAdmin: true,
-    },
-  };
+const sessionCookie = Buffer.from(
+  JSON.stringify({
+    access_token: "cookie-access-token",
+    refresh_token: "cookie-refresh",
+    expires_at: 4_102_444_800,
+  }),
+).toString("base64url");
 
-  return {
-    ...actual,
-    getAuthContext: async () => auth,
-    requireAuth: () => {},
-    requireRole: () => {},
-    // AL-2675: the gates that replaced requireRole, stubbed alike.
-    requireCapability: () => {},
-    requireTenantAdministrator: () => {},
-    requireRoleClass: () => {},
-  };
+offlineRequests(async (url, request) => {
+  if (
+    request.method !== "POST" ||
+    url.pathname !== "/rest/v1/rpc/save_crm_user_table_preference" ||
+    url.search ||
+    request.headers.get("x-asym-tenant") !== AUTH_TENANT_ID ||
+    request.headers.get("x-asym-assignment") !== AUTH_ASSIGNMENT_ID ||
+    !["Bearer caller-access-token", "Bearer cookie-access-token"].includes(
+      request.headers.get("authorization") ?? "",
+    )
+  ) {
+    throw new Error("Unexpected preferences request");
+  }
+
+  const params = z.record(z.string(), z.json()).parse(await request.json());
+  rpcCalls.push({ name: url.pathname.slice("/rest/v1/rpc/".length), params });
+
+  return Response.json({
+    pinned_action_id: params.p_pinned_action_id,
+    schema_version: params.p_schema_version,
+    settings: null,
+  });
 });
+
+function bearerClientOptions() {
+  return scopedClient.mock.calls.flatMap(([headers, options]) =>
+    headers.has("authorization") ? [options] : [],
+  );
+}
+
+function cookieClientScopes() {
+  return scopedClient.mock.calls.flatMap(([headers]) =>
+    headers.has("authorization")
+      ? []
+      : [
+          {
+            tenantId: headers.get("x-asym-tenant"),
+            assignmentId: headers.get("x-asym-assignment"),
+          },
+        ],
+  );
+}
 
 function putRequest(
   body: Record<string, Json>,
@@ -151,7 +113,7 @@ function putRequest(
     method: "PUT",
     headers: {
       "content-type": "application/json",
-      cookie: "sb-127-auth-token=session",
+      cookie: `sb-127-auth-token=base64-${sessionCookie}`,
       ...headers,
     },
     body: JSON.stringify(body),
@@ -160,25 +122,10 @@ function putRequest(
 
 describe("admin/crm/table-preferences PUT handler", () => {
   beforeEach(() => {
-    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
-      adminRpcCalls.push(
-        input instanceof Request ? input.url : input.toString(),
-      );
-      throw new Error("Unexpected service-role request");
-    });
-    adminRpcCalls.length = 0;
-    bearerClientOptions.length = 0;
-    cookieClientScopes.length = 0;
     rpcCalls.length = 0;
   });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-
-    if (adminRpcCalls.length > 0) {
-      throw new Error("Service role reached the preferences database");
-    }
+  afterEach(async () => {
+    await requests.settle();
   });
 
   it("sends the resolved tenant and assignment to the database, never the caller's headers (WP2b, AL-2675)", async () => {
@@ -200,7 +147,7 @@ describe("admin/crm/table-preferences PUT handler", () => {
     );
 
     expect(cookie.status).toBe(200);
-    expect(cookieClientScopes).toEqual([
+    expect(cookieClientScopes()).toEqual([
       { tenantId: AUTH_TENANT_ID, assignmentId: AUTH_ASSIGNMENT_ID },
     ]);
 
@@ -212,8 +159,8 @@ describe("admin/crm/table-preferences PUT handler", () => {
     );
 
     expect(bearer.status).toBe(200);
-    expect(bearerClientOptions).toHaveLength(1);
-    expect(bearerClientOptions[0]).toMatchObject({
+    expect(bearerClientOptions()).toHaveLength(1);
+    expect(bearerClientOptions()[0]).toMatchObject({
       global: { headers: resolved },
     });
   });
@@ -233,7 +180,7 @@ describe("admin/crm/table-preferences PUT handler", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(adminRpcCalls).toEqual([]);
+    expect(serviceClient).not.toHaveBeenCalled();
     expect(rpcCalls).toHaveLength(1);
     const call = rpcCalls[0];
     assert.isDefined(call);
@@ -249,7 +196,7 @@ describe("admin/crm/table-preferences PUT handler", () => {
       ["user", "actionId"],
       "resend_receipt",
     );
-    expect(bearerClientOptions).toEqual([]);
+    expect(bearerClientOptions()).toEqual([]);
   });
 
   it("forwards a bearer session to the RPC client", async () => {
@@ -261,12 +208,12 @@ describe("admin/crm/table-preferences PUT handler", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(adminRpcCalls).toEqual([]);
+    expect(serviceClient).not.toHaveBeenCalled();
     expect(rpcCalls.map((call) => call.name)).toEqual([
       "save_crm_user_table_preference",
     ]);
-    expect(bearerClientOptions).toHaveLength(1);
-    expect(bearerClientOptions[0]).toMatchObject({
+    expect(bearerClientOptions()).toHaveLength(1);
+    expect(bearerClientOptions()[0]).toMatchObject({
       global: { headers: { Authorization: "Bearer caller-access-token" } },
     });
   });
@@ -280,7 +227,7 @@ describe("admin/crm/table-preferences PUT handler", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(adminRpcCalls).toEqual([]);
+    expect(serviceClient).not.toHaveBeenCalled();
     expect(rpcCalls).toHaveLength(0);
     await expect(response.json()).resolves.toHaveProperty(
       "error",

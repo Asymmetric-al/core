@@ -12,6 +12,10 @@ import { CRM_LOOKUP_CHUNK_SIZE } from "../crm/member-labels";
 import { parseAdminCrmReportParams } from "../crm/reports/query";
 import { buildAdminCrmReport } from "../crm/reports/service";
 
+import type {
+  OperationContext,
+  OperationOptions,
+} from "../../shared/with-operation";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type {
   CrmReportRow,
@@ -222,33 +226,41 @@ export async function buildOrganizationFundsSummary(input: {
   };
 }
 
-export const GET = withOperation(
-  async ({ auth, request, requestId, sessionClient }) => {
-    const actor = requireCrmAccess(auth, {
-      action: "crm.report.read",
-      resourceType: "report",
+export const FUND_SUMMARY_ACCESS = Object.freeze({
+  capability: "admin.reports.view",
+} satisfies OperationOptions);
+
+export async function readFundSummary({
+  auth,
+  request,
+  requestId,
+  sessionClient,
+}: OperationContext) {
+  const actor = requireCrmAccess(auth, {
+    action: "crm.report.read",
+    resourceType: "report",
+  });
+
+  try {
+    const { filters } = parseAdminCrmReportParams(
+      new URL(request.url).searchParams,
+    );
+
+    const summary = await buildOrganizationFundsSummary({
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
+      sessionClient,
+      tenantId: actor.tenantId,
     });
 
-    try {
-      const { filters } = parseAdminCrmReportParams(
-        new URL(request.url).searchParams,
-      );
+    return noStoreJson({ ...summary, requestId });
+  } catch (error) {
+    return toErrorResponse(
+      error,
+      "Failed to load organization funds.",
+      requestId,
+    );
+  }
+}
 
-      const summary = await buildOrganizationFundsSummary({
-        dateFrom: filters.dateFrom,
-        dateTo: filters.dateTo,
-        sessionClient,
-        tenantId: actor.tenantId,
-      });
-
-      return noStoreJson({ ...summary, requestId });
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to load organization funds.",
-        requestId,
-      );
-    }
-  },
-  { capability: "admin.reports.view" },
-);
+export const GET = withOperation(readFundSummary, FUND_SUMMARY_ACCESS);

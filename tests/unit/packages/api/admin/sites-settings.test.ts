@@ -1,3 +1,6 @@
+import { serviceClient, scopedClient } from "./staff-clients";
+import { staffRequests, staffRpc } from "./staff-requests";
+import type { Caller } from "./organization-funds-fixture";
 import { getCurrentScope } from "@sentry/nextjs";
 
 import { NextRequest } from "next/server";
@@ -22,11 +25,9 @@ import {
 } from "../../../../../packages/api/src/admin/sites/settings";
 import type { SiteCreatedStep } from "../../../../../packages/api/src/admin/sites/settings";
 import { POST as statusPOST } from "../../../../../packages/api/src/admin/sites/status";
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 import type { Json } from "@asym/database/types";
 
+const USER = "00000000-0000-4000-9000-000000000001";
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
 const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
@@ -37,79 +38,40 @@ const SEEDED_SITE = "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8";
 const DB_TEXT =
   "tenant_guard: Site management is not active for this assignment";
 
-const h = vi.hoisted(() => ({
-  auth: vi.fn(),
-  session: vi.fn(),
-  serviceKeyUsed: vi.fn(),
-}));
+const callSite = vi.fn<(fn: string, args: unknown) => Promise<RpcAnswer>>();
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
+const staff = staffRequests(
+  "sites-fixture",
+  async (url, request) =>
+    await staffRpc(url, request, USER, TENANT, async (name, args) => {
+      if (!ROUTES.some((route) => route.rpcName === name)) {
+        throw new Error(`Unexpected Sites RPC ${name}`);
+      }
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          h.serviceKeyUsed(String(key));
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
-  }),
-}));
+      return await callSite(name, args);
+    }),
+);
 
 const captured = vi.spyOn(getCurrentScope(), "captureException");
 
 afterAll(() => captured.mockRestore());
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
 
 type Handler = (request: NextRequest) => Promise<Response>;
 
 function makeAuth(
   membershipRole: "staff" | "missionary" | "donor",
   isTenantAdmin = false,
-): AuthContext {
-  const staffRole = membershipRole === "staff" ? "development" : null;
-  const assignmentId = isTenantAdmin ? ADMIN_ROW : STAFF_ROW;
-
+): Caller {
   return {
-    userId: "00000000-0000-4000-9000-000000000001",
+    userId: USER,
     email: "member@example.org",
     tenantId: TENANT,
-    role: isTenantAdmin ? "admin" : membershipRole,
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: membershipRole,
-        staffRole,
-        isActive: true,
-        isTenantAdmin,
-      },
-    ],
-    assignment: {
-      assignmentId,
-      userId: "00000000-0000-4000-9000-000000000001",
-      tenantId: TENANT,
-      revision: "1",
-      membershipRole,
-      staffRole,
-      isTenantAdmin,
-    },
-    assignmentDenial: null,
+    role: membershipRole,
+    staffRole: membershipRole === "staff" ? "development" : null,
+    isTenantAdmin,
+    assignmentId: isTenantAdmin ? ADMIN_ROW : STAFF_ROW,
+    revision: "1",
     profileId: "00000000-0000-4000-8000-000000000001",
-    isAuthenticated: true,
   };
 }
 
@@ -118,8 +80,7 @@ const URL_BASE = "https://admin.example.test";
 function getRequest() {
   return new NextRequest(`${URL_BASE}/api/admin/sites`, {
     headers: {
-      authorization: "Bearer sites-fixture",
-      "x-asym-tenant": OTHER_TENANT,
+      ...staff.headers(),
     },
   });
 }
@@ -135,8 +96,7 @@ function postRequest(
     method: "POST",
     headers: {
       "content-type": contentType,
-      authorization: "Bearer sites-fixture",
-      "x-asym-tenant": OTHER_TENANT,
+      ...staff.headers(),
     },
     body: text.success ? text.data : JSON.stringify(body),
   });
@@ -214,20 +174,7 @@ type RpcAnswer = {
 
 function sessionAnswering(answer: (fn: string, args: unknown) => RpcAnswer) {
   const rpc = vi.fn(async (fn: string, args: unknown) => answer(fn, args));
-  h.session.mockResolvedValue({
-    rpc: (name: string, args: unknown) =>
-      name === "check_staff_session"
-        ? Promise.resolve({
-            data: {
-              state: "active",
-              user_id: "00000000-0000-4000-9000-000000000001",
-              session_id: "session",
-              proof: "password",
-            },
-            error: null,
-          })
-        : rpc(name, args),
-  });
+  callSite.mockImplementation(rpc);
 
   return rpc;
 }
@@ -269,9 +216,7 @@ function serializedForLogs(value: unknown): string {
 let consoleError: MockInstance<typeof console.error>;
 
 beforeEach(() => {
-  h.auth.mockReset();
-  h.session.mockReset();
-  h.serviceKeyUsed.mockReset();
+  callSite.mockReset();
   captured.mockClear();
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -284,41 +229,46 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   it.each(ROUTES)(
     "$label: refuses a member without sites.manage with 403 before any database call, with no-store",
     async (route) => {
+      staff.select(makeAuth("staff", true));
+      const forged = route.request();
+      forged.headers.set("x-asym-tenant", OTHER_TENANT);
+      const refused = await route.handler(forged);
+      expect(refused.status).toBe(401);
+      expect(refused.headers.get("x-asym-scope-refused")).toBe("no_assignment");
+      expect(scopedClient).not.toHaveBeenCalled();
+      expect(callSite).not.toHaveBeenCalled();
+
       for (const auth of [
         makeAuth("staff", false),
         makeAuth("missionary"),
         makeAuth("donor"),
       ]) {
-        h.auth.mockResolvedValue(auth);
+        staff.select(auth);
         const rpc = sessionAnswering(() => ({ data: null, error: null }));
         const response = await route.handler(route.request());
         expect(response.status, auth.role ?? "").toBe(403);
         expectNoStore(response, route.label);
         expect(rpc).not.toHaveBeenCalled();
-        expect(h.session).not.toHaveBeenCalled();
+        expect(scopedClient).not.toHaveBeenCalled();
       }
 
-      expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+      expect(serviceClient).not.toHaveBeenCalled();
     },
   );
 
   it.each(ROUTES)(
     "$label: answers an unauthenticated request 401 with no-store",
     async (route) => {
-      h.auth.mockResolvedValue({
-        ...makeAuth("staff", true),
-        isAuthenticated: false,
-        userId: null,
-      });
+      staff.select(null);
       const response = await route.handler(route.request());
       expect(response.status).toBe(401);
       expectNoStore(response, route.label);
-      expect(h.session).not.toHaveBeenCalled();
+      expect(scopedClient).not.toHaveBeenCalled();
     },
   );
 
   it("reads the organization's Sites and brand for auth.tenantId only, 200 with no-store", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
 
     const answer = {
       sites: [
@@ -353,7 +303,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   });
 
   it("reads an organization with no Site and no brand as an empty list and a null brand", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     sessionAnswering(() => ({ data: { sites: [], brand: null }, error: null }));
     const response = await settingsGET(getRequest());
     expect(response.status).toBe(200);
@@ -361,7 +311,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   });
 
   it("creates a Site by calling create_site exactly once and no other RPC, 201 with the command's five fields", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
 
     const rpc = sessionAnswering(() => ({
       data: siteRow({ name: "Spanish site (stored)" }),
@@ -390,7 +340,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   });
 
   it("sets a Site's status, 200 with the command's five fields, never the request's", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
 
     const rpc = sessionAnswering(() => ({
       data: siteRow({ id: SEEDED_SITE, status: "inactive", name: "Stored" }),
@@ -423,7 +373,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   });
 
   it("sets the brand, 200 with the command's display name only, no tenant_id", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
 
     const rpc = sessionAnswering(() => ({
       data: { tenant_id: TENANT, display_name: "Hope Givers (stored)" },
@@ -482,7 +432,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   ])(
     "%s: refuses the body %j with 400 INVALID_REQUEST and no RPC",
     async (label, path, body) => {
-      h.auth.mockResolvedValue(makeAuth("staff", true));
+      staff.select(makeAuth("staff", true));
       const rpc = sessionAnswering(() => ({ data: null, error: null }));
       const route = routeIn(WRITES, label);
       const response = await route.handler(postRequest(path, body));
@@ -496,7 +446,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   it.each(WRITES)(
     "$label: keeps ensureJsonBody's 415 for a non-JSON type and 400 for bad JSON, with no RPC",
     async (route) => {
-      h.auth.mockResolvedValue(makeAuth("staff", true));
+      staff.select(makeAuth("staff", true));
       const rpc = sessionAnswering(() => ({ data: null, error: null }));
       const path = new URL(route.request().url).pathname;
 
@@ -538,7 +488,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   )(
     "%s: refuses a name with %s as 400 INVALID_NAME, untrimmed, with no RPC",
     async (label, _what, body) => {
-      h.auth.mockResolvedValue(makeAuth("staff", true));
+      staff.select(makeAuth("staff", true));
       const rpc = sessionAnswering(() => ({ data: null, error: null }));
       const route = routeIn(WRITES, label);
       const path = new URL(route.request().url).pathname;
@@ -571,7 +521,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
       ["brand", what, value],
     ]),
   )("%s: sends %s exactly as typed", async (label, _what, value) => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
 
     const rpc = sessionAnswering((fn) =>
       fn === "create_site"
@@ -632,7 +582,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   it.each(ERROR_MAP)(
     "%s: answers SQLSTATE %s with %i %s and a fixed text, never the database's",
     async (label, sqlstate, status, code) => {
-      h.auth.mockResolvedValue(makeAuth("staff", true));
+      staff.select(makeAuth("staff", true));
       sessionAnswering(() => ({
         data: null,
         error: {
@@ -677,7 +627,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   it.each(WRITES)(
     "$label: reports a 500 once with no name, display name or body in the log",
     async (route) => {
-      h.auth.mockResolvedValue(makeAuth("staff", true));
+      staff.select(makeAuth("staff", true));
       sessionAnswering(() => ({
         data: null,
         error: { code: "XX000", message: "Spanish site Hope Givers" },
@@ -765,7 +715,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   ])(
     "answers %s 500 SITES_UNAVAILABLE, reported once",
     async (_what, label, data) => {
-      h.auth.mockResolvedValue(makeAuth("staff", true));
+      staff.select(makeAuth("staff", true));
       sessionAnswering(() => ({ data, error: null }));
       const route = routeIn(ROUTES, label);
       const response = await route.handler(route.request());
@@ -779,7 +729,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
   );
 
   it("accepts a write row whose tenant_id differs only in letter case", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     const upper = "00000000-0000-4000-8000-0000000000A1";
     sessionAnswering(() => ({
       data: siteRow({ tenant_id: upper }),
@@ -851,7 +801,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
   }
 
   it("runs the step once after create_site, with the Site's ID, the tenant and a reader of Core on the caller's own token", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     const rpc = answering();
     const seen: unknown[] = [];
 
@@ -889,11 +839,11 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
     expect(rpc).toHaveBeenLastCalledWith("tenant_site_settings_v2", {
       p_tenant_id: TENANT,
     });
-    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 
   it("answers 201 with the Site when the step fails after create_site committed, and reports the failure once without its text", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     answering();
 
     const step = vi.fn(async () => {
@@ -935,7 +885,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
       500,
     ],
   ])("never runs the step when %s", async (_label, answer, status) => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     sessionAnswering(() => answer);
     const step = vi.fn();
 
@@ -948,7 +898,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
   });
 
   it("gives the step a reader that throws when Core's read fails, so the step can only refuse", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     sessionAnswering((fn) =>
       fn === "create_site"
         ? { data: siteRow(), error: null }
@@ -972,7 +922,7 @@ test.each([
 ] as const)(
   "returns the same staff challenge if the command reports %s after admission",
   async (hint, status, challenge) => {
-    h.auth.mockResolvedValue(makeAuth("staff", true));
+    staff.select(makeAuth("staff", true));
     sessionAnswering(() => ({
       data: null,
       error: { code: "42501", hint, message: "Staff verification required." },

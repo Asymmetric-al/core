@@ -1,104 +1,26 @@
+import { serviceClient } from "./staff-clients";
+import { fundRequests } from "./staff-fund-requests";
 import { NextRequest } from "next/server";
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
   FEE_COVER,
   ORG_GENERAL,
   TENANT,
-  createCallerClient,
   givingTables,
 } from "./organization-funds-fixture";
 import { GET as fundDirectory } from "../../../../../packages/api/src/admin/fund-directory";
 import { GET as fundGifts } from "../../../../../packages/api/src/admin/funds/gifts";
 import { GET as organizationFunds } from "../../../../../packages/api/src/admin/funds/index";
 import { GET as fundSummary } from "../../../../../packages/api/src/admin/funds/summary";
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type { AuthContext } from "@asym/auth/context";
-import type * as AuthContextModule from "@asym/auth/context";
 
-const mocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-  createAdmin: vi.fn(() => {
-    throw new Error("a fund reader used the service key");
-  }),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthContextModule>()),
-  getAuthContext: mocks.getAuthContext,
-}));
-
-vi.hoisted(() => {
-  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fund-reader-fixture");
-});
-
-afterAll(() => vi.unstubAllEnvs());
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Fund lists must stay on the caller session. Refuse service-client construction before a privileged fund query can start.
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: mocks.createAdmin,
-}));
-
-afterEach(() => {
-  if (mocks.createAdmin.mock.calls.length > 0) {
-    throw new Error("A fund reader requested the service client");
-  }
-});
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: mocks.createRequestSessionClient,
-  }),
-);
-
-const ASSIGNMENT = "00000000-0000-4000-8000-000000000001";
-const USER = "00000000-0000-4000-8000-0000000000b1";
-
-function tenantAdministrator(): AuthContext {
-  return {
-    userId: USER,
-    email: "administrator@example.test",
-    tenantId: TENANT,
-    role: "admin",
-    assignment: {
-      assignmentId: ASSIGNMENT,
-      tenantId: TENANT,
-      userId: USER,
-      membershipRole: "staff",
-      staffRole: "finance",
-      isTenantAdmin: true,
-      revision: "1",
-    },
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: "staff",
-        staffRole: "finance",
-        isActive: true,
-        isTenantAdmin: true,
-      },
-    ],
-    profileId: "00000000-0000-4000-8000-0000000000c1",
-    isAuthenticated: true,
-  };
-}
+const funds = fundRequests();
 
 function get(path: string) {
   return new NextRequest(`https://admin.example.test${path}`, {
     method: "GET",
-    headers: { cookie: "__Host-sb-127-auth-token=test-session" },
+    headers: funds.headers(),
   });
 }
 
@@ -115,10 +37,7 @@ async function fundIds(response: Response): Promise<string[]> {
 describe("the reserved fee-cover fund is in no fund list or picker (PLAN:940; AL-2671 T-A8)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.getAuthContext.mockResolvedValue(tenantAdministrator());
-    mocks.createRequestSessionClient.mockResolvedValue(
-      createCallerClient(givingTables()),
-    );
+    funds.select("staff", TENANT, givingTables(), true);
   });
 
   it("the fixture holds the reserved fund in the caller's organization, shaped as the database requires", () => {
@@ -170,5 +89,6 @@ describe("the reserved fee-cover fund is in no fund list or picker (PLAN:940; AL
     );
 
     expect(general.status).toBe(200);
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 });

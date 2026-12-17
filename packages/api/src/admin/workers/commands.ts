@@ -391,105 +391,120 @@ export const POST_CREATE = withWorkersWrite(
   }, WRITE),
 );
 
-export const POST_INVITE = withWorkersWrite(
-  withOperation(
-    async ({ auth, request, sessionClient, requestId }, context) => {
-      const missing = INVITE_CAPABILITIES.filter(
-        (capability) => !hasContextCapability(auth, capability),
-      );
+const invitationServices = {
+  readyToInvite,
+  mailInvitationLink,
+  hasContextCapability,
+};
 
-      if (missing.length > 0) {
-        return inviteNotPermitted(missing);
-      }
+export function createWorkerInvite(services = invitationServices) {
+  return withWorkersWrite(
+    withOperation(
+      async ({ auth, request, sessionClient, requestId }, context) => {
+        const missing = INVITE_CAPABILITIES.filter(
+          (capability) => !services.hasContextCapability(auth, capability),
+        );
 
-      const prepared = await prepare(
-        "invite",
-        { request, sessionClient, requestId, context },
-        inviteBodySchema,
-      );
+        if (missing.length > 0) {
+          return inviteNotPermitted(missing);
+        }
 
-      if (!prepared.ok) {
-        return prepared.response;
-      }
+        const prepared = await prepare(
+          "invite",
+          { request, sessionClient, requestId, context },
+          inviteBodySchema,
+        );
 
-      if (prepared.row.has_login) {
-        return workerError("HAS_LOGIN");
-      }
+        if (!prepared.ok) {
+          return prepared.response;
+        }
 
-      const { email, reason } = prepared.body;
-      const ready = await readyToInvite(request, auth.tenantId, "missionary");
+        if (prepared.row.has_login) {
+          return workerError("HAS_LOGIN");
+        }
 
-      if ("refusal" in ready) {
-        return NextResponse.json(ready.refusal.body satisfies WorkerRefusal, {
-          status: ready.refusal.status,
-          headers: INVITATION_HEADERS,
-        });
-      }
+        const { email, reason } = prepared.body;
 
-      const { data, error } = await prepared.client.rpc(
-        "invite_worker",
-        rpcArgs("invite_worker", {
-          p_tenant_id: auth.tenantId,
-          p_email: email,
-          p_party_id: prepared.row.party_id,
-          p_display_name: null,
-          p_legal_name: null,
-          p_real_country: null,
-          p_precise_location: null,
-          p_legal_entity_id: null,
-          p_reason: reason,
-        }),
-      );
+        const ready = await services.readyToInvite(
+          request,
+          auth.tenantId,
+          "missionary",
+        );
 
-      const staffRefusal = databaseStaffRefusal(error);
+        if ("refusal" in ready) {
+          return NextResponse.json(ready.refusal.body satisfies WorkerRefusal, {
+            status: ready.refusal.status,
+            headers: INVITATION_HEADERS,
+          });
+        }
 
-      if (staffRefusal) {
-        return staffRefusal;
-      }
+        const { data, error } = await prepared.client.rpc(
+          "invite_worker",
+          rpcArgs("invite_worker", {
+            p_tenant_id: auth.tenantId,
+            p_email: email,
+            p_party_id: prepared.row.party_id,
+            p_display_name: null,
+            p_legal_name: null,
+            p_real_country: null,
+            p_precise_location: null,
+            p_legal_entity_id: null,
+            p_reason: reason,
+          }),
+        );
 
-      if (codeOf(error) === "42501") {
-        return inviteNotPermitted([]);
-      }
+        const staffRefusal = databaseStaffRefusal(error);
 
-      if (error) {
-        return await refusal("invite", error, requestId);
-      }
+        if (staffRefusal) {
+          return staffRefusal;
+        }
 
-      const parsed = inviteResultSchema.safeParse(data);
+        if (codeOf(error) === "42501") {
+          return inviteNotPermitted([]);
+        }
 
-      if (
-        !parsed.success ||
-        !sameId(parsed.data.tenant_id, auth.tenantId) ||
-        !sameId(parsed.data.party_id, prepared.row.party_id)
-      ) {
-        return await workersOutcomeUnknown("invite", null, requestId);
-      }
+        if (error) {
+          return await refusal("invite", error, requestId);
+        }
 
-      const invitation = {
-        invitationId: parsed.data.invitation_id,
-        email,
-        expiresAt: parsed.data.expires_at,
-      };
+        const parsed = inviteResultSchema.safeParse(data);
 
-      const outcome = await mailInvitationLink({
-        tenantId: auth.tenantId,
-        inviterId: auth.profileId,
-        email,
-        role: "missionary",
-        invitation: {
-          selector: parsed.data.selector,
-          verifier: parsed.data.verifier,
+        if (
+          !parsed.success ||
+          !sameId(parsed.data.tenant_id, auth.tenantId) ||
+          !sameId(parsed.data.party_id, prepared.row.party_id)
+        ) {
+          return await workersOutcomeUnknown("invite", null, requestId);
+        }
+
+        const invitation = {
+          invitationId: parsed.data.invitation_id,
+          email,
           expiresAt: parsed.data.expires_at,
-        },
-        visitor: visitorAddress(request),
-        sender: ready.sender,
-      });
+        };
 
-      return NextResponse.json(
-        { invitation, ...deliveryOf(outcome) } satisfies WorkerInvitation,
-        { status: 201, headers: INVITATION_HEADERS },
-      );
-    },
-    { freshProof: true },
-  ),
-);
+        const outcome = await services.mailInvitationLink({
+          tenantId: auth.tenantId,
+          inviterId: auth.profileId,
+          email,
+          role: "missionary",
+          invitation: {
+            selector: parsed.data.selector,
+            verifier: parsed.data.verifier,
+            expiresAt: parsed.data.expires_at,
+          },
+          visitor: visitorAddress(request),
+          sender: ready.sender,
+        });
+
+        return NextResponse.json(
+          { invitation, ...deliveryOf(outcome) } satisfies WorkerInvitation,
+          { status: 201, headers: INVITATION_HEADERS },
+        );
+      },
+      { freshProof: true },
+    ),
+  );
+}
+
+export const POST_INVITE = createWorkerInvite();

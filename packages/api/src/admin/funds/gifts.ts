@@ -13,6 +13,10 @@ import { withOperation } from "../../shared/with-operation";
 import { CRM_LOOKUP_CHUNK_SIZE } from "../crm/member-labels";
 import { buildAdminCrmReportGiftSets } from "../crm/reports/service";
 
+import type {
+  OperationContext,
+  OperationOptions,
+} from "../../shared/with-operation";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { OrganizationFundGiftsResponse } from "@asym/database/types";
 
@@ -171,36 +175,45 @@ export async function buildOrganizationFundGifts(input: {
   };
 }
 
-export const GET = withOperation(
-  async ({ auth, request, requestId, sessionClient }) => {
-    try {
-      requireCapability(auth, "admin.gifts.manage");
+export const FUND_GIFTS_ACCESS = Object.freeze({
+  capability: "admin.reports.view",
+} satisfies OperationOptions);
 
-      const actor = requireCrmAccess(auth, {
-        action: "crm.report.read",
-        resourceType: "report",
-      });
+export async function readFundGifts(
+  { auth, request, requestId, sessionClient }: OperationContext,
+  checkCapability: typeof requireCapability = requireCapability,
+) {
+  try {
+    checkCapability(auth, "admin.gifts.manage");
 
-      const fundId = new URL(request.url).searchParams.get("fundId");
+    const actor = requireCrmAccess(auth, {
+      action: "crm.report.read",
+      resourceType: "report",
+    });
 
-      if (fundId !== null && !UUID_PATTERN.test(fundId)) {
-        throw new ApiHttpError(400, "That fund link isn’t valid.");
-      }
+    const fundId = new URL(request.url).searchParams.get("fundId");
 
-      const gifts = await buildOrganizationFundGifts({
-        fundId,
-        sessionClient,
-        tenantId: actor.tenantId,
-      });
-
-      return noStoreJson({ ...gifts, requestId });
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to load the fund’s gifts.",
-        requestId,
-      );
+    if (fundId !== null && !UUID_PATTERN.test(fundId)) {
+      throw new ApiHttpError(400, "That fund link isn’t valid.");
     }
-  },
-  { capability: "admin.reports.view" },
+
+    const gifts = await buildOrganizationFundGifts({
+      fundId,
+      sessionClient,
+      tenantId: actor.tenantId,
+    });
+
+    return noStoreJson({ ...gifts, requestId });
+  } catch (error) {
+    return toErrorResponse(
+      error,
+      "Failed to load the fund’s gifts.",
+      requestId,
+    );
+  }
+}
+
+export const GET = withOperation(
+  (context) => readFundGifts(context),
+  FUND_GIFTS_ACCESS,
 );

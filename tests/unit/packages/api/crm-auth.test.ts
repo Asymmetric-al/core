@@ -10,6 +10,7 @@ import type { AuthContext } from "@asym/auth/context";
 function authContext(overrides: Partial<AuthContext> = {}): AuthContext {
   return {
     userId: "user-1",
+    email: null,
     tenantId: "tenant-1",
     role: "staff",
     memberships: [
@@ -122,7 +123,8 @@ describe("CRM authorization bridge", () => {
       memberships: [
         {
           tenantId: "tenant-1",
-          role: "super_admin" as never,
+          // @ts-expect-error AL-2728: A legacy super_admin label is invalid on a membership and must confer no CRM access.
+          role: "super_admin",
           staffRole: null,
           isActive: true,
         },
@@ -135,7 +137,7 @@ describe("CRM authorization bridge", () => {
         resourceType: "record",
         resourceTenantId: "tenant-2",
       }),
-    ).toThrow(/Forbidden/);
+    ).toThrow("Forbidden: requires admin.crm.manage");
 
     const actor = requireCrmAccess(authContext(), {
       action: "crm.record.read",

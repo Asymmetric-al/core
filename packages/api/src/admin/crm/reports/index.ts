@@ -1,3 +1,4 @@
+import type { OperationContext } from "../../../shared/with-operation";
 import { NextResponse } from "next/server";
 
 import { resolveCrmReportAudience } from "./export-projection";
@@ -7,27 +8,34 @@ import { requireCrmAccess } from "../../../crm/auth/access";
 import { toErrorResponse } from "../../../shared/http-errors";
 import { withOperation } from "../../../shared/with-operation";
 
-export const GET = withOperation(
-  async ({ auth, request, requestId, sessionClient }) => {
-    const actor = requireCrmAccess(auth, {
-      action: "crm.report.read",
-      resourceType: "report",
+export async function readCrmReport(
+  {
+    auth,
+    request,
+    requestId,
+    sessionClient,
+  }: Pick<OperationContext, "auth" | "request" | "requestId" | "sessionClient">,
+  buildReport = buildAdminCrmReport,
+) {
+  const actor = requireCrmAccess(auth, {
+    action: "crm.report.read",
+    resourceType: "report",
+  });
+
+  try {
+    const report = await buildReport({
+      params: parseAdminCrmReportParams(new URL(request.url).searchParams),
+      sessionClient,
+      tenantId: actor.tenantId,
+      viewerAudience: resolveCrmReportAudience(auth.assignment),
     });
 
-    try {
-      const report = await buildAdminCrmReport({
-        params: parseAdminCrmReportParams(new URL(request.url).searchParams),
-        sessionClient,
-        tenantId: actor.tenantId,
-        viewerAudience: resolveCrmReportAudience(auth.assignment),
-      });
+    return NextResponse.json({ ...report, requestId });
+  } catch (error) {
+    return toErrorResponse(error, "Failed to load CRM report.", requestId);
+  }
+}
 
-      return NextResponse.json({ ...report, requestId });
-    } catch (error) {
-      return toErrorResponse(error, "Failed to load CRM report.", requestId);
-    }
-  },
-  {
-    capability: "admin.reports.view",
-  },
-);
+export const GET = withOperation((context) => readCrmReport(context), {
+  capability: "admin.reports.view",
+});
