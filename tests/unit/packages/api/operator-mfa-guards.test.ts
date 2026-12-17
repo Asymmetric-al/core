@@ -1,3 +1,4 @@
+import { operatorRequests } from "./operator-request";
 import { serverEnv } from "@asym/env";
 import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,36 +39,26 @@ const h = vi.hoisted(() => ({
   release: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: OPERATOR }, error: null }),
-      refreshSession: h.refreshSession,
-      mfa: {
-        listFactors: async () => {
-          await Promise.resolve();
-          const stale = h.staleReads.shift();
+const providerRequests = operatorRequests({
+  user: OPERATOR,
+  level: () => h.level,
+  factors: async () => {
+    await Promise.resolve();
 
-          return { data: { all: stale ?? [...h.factors] }, error: null };
-        },
-        getAuthenticatorAssuranceLevel: async () => ({
-          data: { currentLevel: h.level },
-          error: null,
-        }),
-        enroll: h.enroll,
-        challengeAndVerify: vi.fn(),
-        unenroll: h.unenroll,
-      },
-    },
-    rpc: async (fn: string) =>
-      fn === "caller_is_platform_operator"
-        ? { data: true, error: null }
-        : { data: null, error: { code: "42883" } },
-  }),
-}));
+    return h.staleReads.shift() ?? [...h.factors];
+  },
+  enroll: h.enroll,
+  unenroll: h.unenroll,
+  refresh: h.refreshSession,
+});
 
 const database = vi.fn<typeof fetch>(async (input, init) => {
   const request = new Request(input, init);
+  const response = await providerRequests.dispatch(request);
+
+  if (response) {
+    return response;
+  }
 
   if (new URL(request.url).origin !== serverEnv.NEXT_PUBLIC_SUPABASE_URL) {
     throw new Error("Unexpected database destination");
@@ -117,9 +108,12 @@ function post(path: string, body: unknown) {
 }
 
 const remove = (factorId: string) =>
-  removePOST(post("/api/operator/mfa/remove", { factorId }));
+  providerRequests.handle(removePOST)(
+    post("/api/operator/mfa/remove", { factorId }),
+  );
 
-const enrol = () => enrolPOST(post("/api/operator/mfa/enrol", {}));
+const enrol = () =>
+  providerRequests.handle(enrolPOST)(post("/api/operator/mfa/enrol", {}));
 
 const verifiedLeft = () =>
   h.factors.filter((one) => one.status === "verified").map((one) => one.id);
@@ -163,9 +157,13 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
+afterEach(async () => {
+  try {
+    await providerRequests.settle();
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
 
   for (const result of database.mock.settledResults) {
     if (result.type !== "fulfilled") {

@@ -1,3 +1,9 @@
+import {
+  assignment,
+  userId,
+  callerTransport,
+  tenant,
+} from "../file-route-fixture";
 import { NextRequest } from "next/server";
 import {
   afterEach,
@@ -21,22 +27,9 @@ const state = {
   postError: null as { code: string; message: string } | null,
 };
 
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: async () => ({
-    userId: "user-viewer",
-    tenantId: "tenant-1",
-    isAuthenticated: true,
-  }),
-  requestScopeOf: () => ({
-    tenantId: "tenant-1",
-    assignmentId: "assignment-1",
-  }),
-}));
-
-const transport = vi.fn<typeof fetch>();
-
 const headers = {
   authorization: "Bearer viewer",
+  "x-asym-role-class": "donor",
 };
 
 const POST = "50000000-0000-0000-0000-000000000001";
@@ -68,16 +61,17 @@ const row = (
   author_avatar_url,
 });
 
-beforeEach(() => {
-  transport.mockImplementation(async (input, init) => {
+const transport = callerTransport(
+  { token: "viewer", role: "donor", userId, profileId: "profile-viewer" },
+  async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
 
     if (
       url.origin !== "http://127.0.0.1:54321" ||
       request.headers.get("authorization") !== "Bearer viewer" ||
-      request.headers.get("x-asym-tenant") !== "tenant-1" ||
-      request.headers.get("x-asym-assignment") !== "assignment-1"
+      request.headers.get("x-asym-tenant") !== tenant ||
+      request.headers.get("x-asym-assignment") !== assignment
     ) {
       throw new Error(`Unexpected scope ${url}`);
     }
@@ -99,7 +93,7 @@ beforeEach(() => {
       if (
         columns !== "id" ||
         url.searchParams.get("id") !== `eq.${POST}` ||
-        url.searchParams.get("tenant_id") !== "eq.tenant-1" ||
+        url.searchParams.get("tenant_id") !== `eq.${tenant}` ||
         url.searchParams.size !== 3
       ) {
         throw new Error(`Unexpected visibility lookup ${url}`);
@@ -126,7 +120,10 @@ beforeEach(() => {
     return state.commentsError
       ? Response.json(state.commentsError, { status: 400 })
       : Response.json(state.comments);
-  });
+  },
+);
+
+beforeEach(() => {
   vi.stubGlobal("fetch", transport);
 
   state.selected = [];
@@ -149,7 +146,7 @@ describe("GET /api/posts/[postId]/comments", () => {
     expect(state.selected[0]).toMatch(/^posts: /);
     expect(state.eqs).toEqual([
       ["posts", "id", POST],
-      ["posts", "tenant_id", "tenant-1"],
+      ["posts", "tenant_id", tenant],
     ]);
     expect(state.rpcCalls).toEqual([
       ["post_comments_for_reader", { p_post_id: POST }],

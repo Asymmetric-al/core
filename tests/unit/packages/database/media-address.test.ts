@@ -81,6 +81,7 @@ describe("WP7 2a: an update image's custody address", () => {
       `https://user:pass@projalpha123.supabase.co/storage/v1/object/public/document-uploads/editor/${TENANT}/${AUTHOR}/${ID}.png`,
       `https://projalpha123.supabase.co/storage/v1/object/public/document-uploads/editor/../../profiles/a.png`,
       "data:image/png;base64,AAAA",
+      // oxlint-disable-next-line no-script-url -- AL-2728: A script URL is never an allowed care image source.
       "javascript:alert(1)",
     ]) {
       expect(careImageSource(blocked), blocked).toBeNull();

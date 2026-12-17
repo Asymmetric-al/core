@@ -127,6 +127,7 @@ describe("AL-2680 publish serializer", () => {
                         version: 1,
                         fields: {
                           linkType: "custom",
+                          // oxlint-disable-next-line no-script-url -- AL-2728: Published rich text must exclude a link with this literal script URL.
                           url: "javascript:alert(1)",
                           newTab: false,
                         },
@@ -247,6 +248,7 @@ describe("AL-2680 publish serializer", () => {
       role: "Partner",
     });
     const richBody = JSON.stringify(blocks[1]);
+    // oxlint-disable-next-line no-script-url -- AL-2728: The serialized rich-text body must contain no script scheme.
     expect(richBody).not.toContain("javascript:");
     expect(richBody).toContain('"/');
   });
@@ -290,6 +292,7 @@ describe("AL-2680 publish serializer", () => {
       serializeNavigationForPublish(
         {
           label: "Broken",
+          // oxlint-disable-next-line no-script-url -- AL-2728: Navigation must reject an item whose target is a script URL.
           items: [{ label: "Bad", href: "javascript:alert(1)" }],
         },
         sitePagePaths,
@@ -983,6 +986,7 @@ describe("AL-2680 publish serializer", () => {
                         version: 1,
                         fields: {
                           linkType: "custom",
+                          // oxlint-disable-next-line no-script-url -- AL-2728: Dropping the script link must preserve its formatted inline children.
                           url: "javascript:alert(1)",
                         },
                         children: [

@@ -11,26 +11,31 @@ import {
   vi,
 } from "vitest";
 
+import { getAuthContext } from "@asym/auth/context";
+import { createRequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
+import type { ImageUploadDependencies } from "../../../../../packages/api/src/upload/image";
 import { z } from "zod";
 import {
   MAX_PROFILE_IMAGE_BYTES,
   MAX_UPLOAD_BODY_BYTES,
-  POST,
+  uploadImage,
 } from "../../../../../packages/api/src/upload/image";
 
 const ASSET_ID = "88888888-8888-4888-8888-888888888888";
 
-const h = vi.hoisted(() => ({
+const h = {
   upload: vi.fn(),
+  issueSignedUpload: vi.fn<ImageUploadDependencies["issue"]>(),
+  finalizeMediaUpload: vi.fn<ImageUploadDependencies["finalize"]>(),
+};
 
-  issueSignedUpload: vi.fn(),
-  finalizeMediaUpload: vi.fn(),
-}));
-
-vi.mock("../../../../../packages/api/src/storage/media-store", () => ({
-  issueSignedUpload: h.issueSignedUpload,
-  finalizeMediaUpload: h.finalizeMediaUpload,
-}));
+const POST = (request: Request) =>
+  uploadImage(request, {
+    readAuth: getAuthContext,
+    openSession: createRequestSessionClient,
+    issue: h.issueSignedUpload,
+    finalize: h.finalizeMediaUpload,
+  });
 
 const UPLOAD_URL = "http://localhost/api/upload/image";
 const MULTIPART = "multipart/form-data; boundary=cap-test-boundary";
@@ -120,16 +125,10 @@ function prepareUpload() {
   vi.resetAllMocks();
 
   h.issueSignedUpload.mockResolvedValue({
-    assetId: ASSET_ID,
     stagingPath: `tmp/${tenantId}/${ASSET_ID}`,
     token: "tok",
-    signedUrl: "https://storage.example/sign",
   });
-  h.finalizeMediaUpload.mockResolvedValue({
-    id: ASSET_ID,
-    tenantId,
-    status: "ready",
-  });
+  h.finalizeMediaUpload.mockResolvedValue({ id: ASSET_ID });
 }
 
 beforeEach(() => {

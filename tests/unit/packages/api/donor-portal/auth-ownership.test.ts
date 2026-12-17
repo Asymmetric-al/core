@@ -1,3 +1,9 @@
+import { callerFetch } from "../admin/organization-funds-fixture";
+import {
+  createE2EAuthCookieValue,
+  E2E_AUTH_COOKIE_NAMES,
+} from "@asym/auth/e2e-auth";
+import { getAuthContext } from "@asym/auth/context";
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,29 +13,11 @@ import {
   PATCH as patchDonorPortal,
 } from "../../../../../packages/api/src/donor-portal";
 
-const { getAuthContextMock, requireRoleMock } = vi.hoisted(() => ({
-  getAuthContextMock: vi.fn(),
-  requireRoleMock: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: getAuthContextMock,
-  requestScopeOf: (ctx: {
-    tenantId?: string;
-    assignment?: { assignmentId?: string };
-  }) =>
-    ctx.tenantId
-      ? {
-          tenantId: ctx.tenantId,
-          assignmentId: ctx.assignment?.assignmentId ?? "assignment-1",
-        }
-      : null,
-  requireAuth: vi.fn(),
-  requireRole: requireRoleMock,
-  requireCapability: requireRoleMock,
-  requireTenantAdministrator: requireRoleMock,
-  requireRoleClass: requireRoleMock,
-}));
+const tenant = "00000000-0000-4000-8000-000000000001";
+const assignment = "00000000-0000-4000-8000-000000000002";
+const user = "00000000-0000-4000-8000-000000000003";
+let role: "donor" | "staff";
+const session = vi.fn<typeof fetch>();
 
 function hasMethod<T extends object, K extends keyof T>(
   prototype: unknown,
@@ -86,7 +74,7 @@ afterEach(() => {
     throw new Error("Donor client opened an unexpected query");
   }
 
-  const failed = transport.mock.settledResults.filter(
+  const failed = session.mock.settledResults.filter(
     (result) => result.type !== "fulfilled",
   );
 
@@ -97,7 +85,7 @@ afterEach(() => {
 
 function request(path = "/api/donor/portal") {
   return new NextRequest(`https://donor.example.test${path}`, {
-    headers: { authorization: "Bearer test-token" },
+    headers: { authorization: "Bearer test-token", "x-asym-role-class": role },
   });
 }
 
@@ -105,52 +93,79 @@ describe("donor portal auth and ownership", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     observed = observeSession();
-    requireRoleMock.mockReturnValue(undefined);
+    role = "donor";
     transport.mockImplementation(async () => {
       throw new Error("Unexpected donor portal request");
     });
-    vi.stubGlobal("fetch", transport);
-    getAuthContextMock.mockResolvedValue({
-      isAuthenticated: true,
-      userId: "user-1",
-      tenantId: "tenant-1",
-      role: "donor",
-      memberships: [],
-      profileId: "profile-1",
-      email: "donor@example.com",
+    session.mockImplementation(async (input, init) => {
+      const req = new Request(input, init);
+
+      if (new URL(req.url).origin !== "http://127.0.0.1:54321") {
+        throw new Error("Unexpected caller origin");
+      }
+
+      return await callerFetch(
+        {
+          userId: user,
+          tenantId: tenant,
+          assignmentId: assignment,
+          profileId: "profile-1",
+          role,
+          staffRole: role === "staff" ? "development" : null,
+          isTenantAdmin: false,
+          revision: "1",
+          email: "donor@example.com",
+        },
+        async (_url, scoped) => await transport(scoped),
+        "test-token",
+      )(req);
     });
+    vi.stubGlobal("fetch", session);
   });
 
   it("requires the donor role for the donor portal route", async () => {
-    requireRoleMock.mockImplementation(() => {
-      throw new Error("Forbidden: requires donor role");
+    role = "staff";
+    await expect(getAuthContext(request())).resolves.toMatchObject({
+      profileId: "profile-1",
+      role: "staff",
+      isAuthenticated: true,
     });
-
     const response = await getDonorPortal(request());
-
     expect(response.status).toBe(403);
-    expect(requireRoleMock).toHaveBeenCalledWith(
-      expect.objectContaining({ profileId: "profile-1" }),
-      ["donor"],
-    );
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Forbidden: requires a donor membership",
+    });
+    expect(transport).not.toHaveBeenCalled();
   });
 
   it("returns the deterministic E2E donor portal snapshot when E2E bypass is active for synthetic e2e user", async () => {
     const originalBypass = process.env.E2E_AUTH_BYPASS;
     process.env.E2E_AUTH_BYPASS = "true";
-    getAuthContextMock.mockResolvedValue({
-      isAuthenticated: true,
-      userId: "e2e-donor-user",
-      tenantId: "00000000-0000-0000-0000-000000000001",
-      role: "donor",
-      memberships: [],
-      profileId: "11111111-1111-1111-1111-111111111111",
-      email: null,
-    });
-    requireRoleMock.mockReturnValue(undefined);
 
     try {
-      const response = await getDonorPortal(request());
+      const value = await createE2EAuthCookieValue({
+        userId: "e2e-donor-user",
+        tenantId: tenant,
+        profileId: "11111111-1111-1111-1111-111111111111",
+        role: "donor",
+        memberships: [
+          {
+            id: assignment,
+            tenantId: tenant,
+            role: "donor",
+            staffRole: null,
+            isTenantAdmin: false,
+          },
+        ],
+      });
+
+      const response = await getDonorPortal(
+        new NextRequest("http://localhost:3000/api/donor/portal", {
+          headers: { cookie: `${E2E_AUTH_COOKIE_NAMES.donor}=${value}` },
+        }),
+      );
+
+      expect(session).not.toHaveBeenCalled();
 
       const payload = z
         .object({
@@ -178,11 +193,11 @@ describe("donor portal auth and ownership", () => {
     const replies = [
       Response.json({
         id: "profile-1",
-        user_id: "user-1",
-        tenant_id: "tenant-1",
+        user_id: user,
+        tenant_id: tenant,
       }),
       Response.json([{ party_id: "party-1" }]),
-      Response.json([{ id: "donor-1", tenant_id: "tenant-1" }]),
+      Response.json([{ id: "donor-1", tenant_id: tenant }]),
       Response.json(
         { message: "duplicate key value violates private constraint" },
         { status: 400 },
@@ -224,6 +239,7 @@ describe("donor portal auth and ownership", () => {
         body: JSON.stringify({ firstName: "Ada" }),
         headers: {
           "Content-Type": "application/json",
+          "x-asym-role-class": "donor",
           authorization: "Bearer test-token",
         },
         method: "PATCH",
@@ -247,8 +263,8 @@ describe("donor portal auth and ownership", () => {
         "http://127.0.0.1:54321",
         "Bearer test-token",
         "test-anon-key",
-        "tenant-1",
-        "assignment-1",
+        tenant,
+        assignment,
       ]),
     );
     const profileFields: unknown = expect.stringContaining("user_id");
@@ -268,14 +284,18 @@ describe("donor portal auth and ownership", () => {
       [
         "GET",
         "/rest/v1/account_links",
-        { select: "party_id", tenant_id: "eq.tenant-1", user_id: "eq.user-1" },
+        {
+          select: "party_id",
+          tenant_id: `eq.${tenant}`,
+          user_id: `eq.${user}`,
+        },
       ],
       [
         "GET",
         "/rest/v1/donors",
         {
           select: donorFields,
-          tenant_id: "eq.tenant-1",
+          tenant_id: `eq.${tenant}`,
           party_id: "eq.party-1",
           limit: "2",
         },
@@ -283,7 +303,7 @@ describe("donor portal auth and ownership", () => {
       ["POST", "/rest/v1/rpc/update_donor_portal_profile", {}],
     ]);
     await expect(requests[3]?.json()).resolves.toEqual({
-      p_tenant_id: "tenant-1",
+      p_tenant_id: tenant,
       p_profile_patch: { first_name: "Ada" },
       p_donor_patch: {},
     });

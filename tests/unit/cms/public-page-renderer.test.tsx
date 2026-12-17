@@ -114,6 +114,7 @@ describe("renderPublicCmsPageContent", () => {
   });
 
   it.each([
+    // oxlint-disable-next-line no-script-url -- AL-2728: A script URL in rich text must render the words without an anchor.
     "javascript:alert(1)",
     "data:text/html,<script>alert(1)</script>",
     "relative-page",

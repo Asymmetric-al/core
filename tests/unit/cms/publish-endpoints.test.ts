@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -8,51 +8,114 @@ import {
   createPayloadRequest,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
 import { readWebStudioRefusal } from "../../../apps/admin/src/cms/auth/web-studio-refusal";
+import { createPublishEndpoints } from "../../../apps/admin/src/cms/publish-endpoints";
 import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../packages/api/tests/fixtures/fake-supabase-client";
+
+type Ports = Parameters<typeof createPublishEndpoints>[0];
+
+type Reply = { data: unknown; error: unknown };
+
+const mocks = {
+  open: vi.fn<Ports["open"]>(),
+  readPublishDocuments: vi.fn<Ports["read"]>(),
+  fulfilSitePublish: vi.fn<Ports["fulfil"]>(),
+  actorFind: vi.fn<Ports["find"]>(),
+  rpc: vi.fn<(command: string, args: unknown) => Promise<Reply>>(),
+  from: vi.fn<(table: string, columns: string) => Promise<Reply>>(),
+};
+
+const {
   webStudioHeadsEndpoint,
   webStudioPublishEndpoint,
   webStudioWithdrawEndpoint,
-} from "../../../apps/admin/src/cms/publish-endpoints";
-
-const mocks = vi.hoisted(() => ({
-  openCoreSession: vi.fn(),
-  readPublishHosts: vi.fn(),
-  readLiveSitePages: vi.fn(),
-  readPublishDocuments: vi.fn(),
-  fulfilSitePublish: vi.fn(),
-  actorFind: vi.fn(),
-  rpc: vi.fn<
-    (
-      command: string,
-      args: unknown,
-    ) => Promise<{ data: unknown; error: unknown }>
-  >(),
-  from: vi.fn(),
-}));
-
-vi.mock("../../../apps/admin/src/cms/tenancy/core-session", () => ({
-  openCoreSession: mocks.openCoreSession,
-  readPublishHosts: mocks.readPublishHosts,
-  readLiveSitePages: mocks.readLiveSitePages,
-}));
-
-vi.mock("../../../apps/admin/src/cms/ports/service-port", () => ({
-  readPublishDocuments: mocks.readPublishDocuments,
-}));
-
-vi.mock("../../../apps/admin/src/cms/ports/actor-port", async (orig) => {
-  const actual =
-    await orig<typeof import("../../../apps/admin/src/cms/ports/actor-port")>();
-
-  return {
-    ...actual,
-    actorFind: mocks.actorFind,
-  };
+} = createPublishEndpoints({
+  open: mocks.open,
+  read: mocks.readPublishDocuments,
+  fulfil: mocks.fulfilSitePublish,
+  find: mocks.actorFind,
 });
 
-vi.mock("@asym/api/cms/publish/fulfil", () => ({
-  fulfilSitePublish: mocks.fulfilSitePublish,
-}));
+const transport = vi.fn<typeof fetch>(async (input, init) => {
+  const url = postgrestRequestUrl(input);
+  const command = url.pathname.split("/").at(-1);
+
+  if (!command || url.origin !== "https://example.supabase.co") {
+    throw new Error("Unexpected publish endpoint");
+  }
+
+  if (init?.method === "POST" && url.pathname === `/rest/v1/rpc/${command}`) {
+    const args: unknown = await new Response(init.body).json();
+
+    if (command === "web_studio_publish_hosts") {
+      z.object({ p_tenant_id: z.literal(TENANT) })
+        .strict()
+        .parse(args);
+
+      return Response.json(
+        ["org-a.example", "hope.example", "donor.asymmetric.al"].map(
+          (host) => ({ host }),
+        ),
+      );
+    }
+
+    if (command === "web_studio_live_site_pages") {
+      z.object({
+        p_tenant_id: z.literal(TENANT),
+        p_site_id: z.literal(SITE),
+        p_locale: z.literal("en"),
+      })
+        .strict()
+        .parse(args);
+
+      return Response.json([]);
+    }
+
+    if (
+      [
+        "request_site_publish",
+        "withdraw_site_release",
+        "web_studio_site_live_host",
+      ].includes(command)
+    ) {
+      const { data, error } = await mocks.rpc(command, args);
+
+      return error === null
+        ? Response.json(data)
+        : Response.json(error, { status: 400 });
+    }
+  }
+
+  if (
+    init?.method === "GET" &&
+    url.pathname === `/rest/v1/${command}` &&
+    [
+      "site_release_heads",
+      "site_releases",
+      "publication_reach_defaults",
+    ].includes(command) &&
+    url.searchParams.get("tenant_id") === `eq.${TENANT}`
+  ) {
+    const columns = url.searchParams.get("select") ?? "";
+    const { data, error } = await mocks.from(command, columns);
+
+    return error === null
+      ? Response.json(data === null ? [] : [data])
+      : Response.json(error, { status: 400 });
+  }
+
+  throw new Error("Unexpected publish request");
+});
+
+afterEach(() => {
+  if (
+    transport.mock.settledResults.some((result) => result.type !== "fulfilled")
+  ) {
+    throw new Error("Publish transport failed");
+  }
+});
 
 const TENANT = randomUUID();
 const SITE = randomUUID();
@@ -105,17 +168,13 @@ async function makeReq(
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.rpc.mockReset();
-  mocks.openCoreSession.mockResolvedValue({
+  mocks.from.mockReset();
+  mocks.readPublishDocuments.mockReset();
+  mocks.fulfilSitePublish.mockReset();
+  mocks.open.mockResolvedValue({
     tenantId: TENANT,
-    client: {
-      rpc: mocks.rpc,
-      from: mocks.from,
-    },
+    client: createFakeSupabaseClient(transport),
   });
-  mocks.readPublishHosts.mockResolvedValue(
-    new Set(["org-a.example", "hope.example", "donor.asymmetric.al"]),
-  );
-  mocks.readLiveSitePages.mockResolvedValue(new Map());
   mocks.actorFind.mockResolvedValue([]);
 });
 
@@ -153,7 +212,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       ),
     ).rejects.toMatchObject({ name: "Forbidden" });
 
-    mocks.openCoreSession.mockResolvedValueOnce(null);
+    mocks.open.mockResolvedValueOnce(null);
     await expect(
       webStudioPublishEndpoint.handler(
         await makeReq(
@@ -199,6 +258,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         },
       },
       navigationDoc: null,
+      sitePageSubjects: new Map(),
       sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
       mediaAltById: new Map<string, string>(),
     };
@@ -247,6 +307,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
           },
         },
         navigationDoc: null,
+        sitePageSubjects: new Map(),
         sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
         mediaAltById: new Map(),
       });
@@ -324,6 +385,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         updatedAt: navUpdatedAt,
         items: [{ label: "Home", page: PAGE_DOC, openInNewTab: false }],
       },
+      sitePageSubjects: new Map(),
       sitePagePaths: new Map([[PAGE_DOC, "/"]]),
       mediaAltById: new Map<string, string>(),
     };
@@ -505,53 +567,43 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         ? { data: [{ host: "site-a.example.org" }], error: null }
         : { data: null, error: null },
     );
-    mocks.from.mockImplementation((table: string) => {
-      const chain = {
-        select: (cols: string) => {
-          selects[table] = cols;
+    mocks.from.mockImplementation(async (table, cols) => {
+      selects[table] = cols.replaceAll(",", ", ");
 
-          return chain;
-        },
-        eq: () => chain,
-        maybeSingle: async () => {
-          if (table === "site_release_heads") {
-            return {
-              data: {
-                id: headId,
-                status: "live",
-                path: "/about",
-                release_id: PAGE_REL,
-                head_revision: 3,
-                updated_at: "2026-12-01T07:40:00.000Z",
-              },
-              error: null,
-            };
-          }
+      if (table === "site_release_heads") {
+        return {
+          data: {
+            id: headId,
+            status: "live",
+            path: "/about",
+            release_id: PAGE_REL,
+            head_revision: 3,
+            updated_at: "2026-12-01T07:40:00.000Z",
+          },
+          error: null,
+        };
+      }
 
-          if (table === "site_releases") {
-            return {
-              data: {
-                id: PAGE_REL,
-                reach: "link_only",
-                doc_version_id: PAGE_VER,
-                published_at: "2026-12-01T07:40:00.000Z",
-              },
-              error: null,
-            };
-          }
+      if (table === "site_releases") {
+        return {
+          data: {
+            id: PAGE_REL,
+            reach: "link_only",
+            doc_version_id: PAGE_VER,
+            published_at: "2026-12-01T07:40:00.000Z",
+          },
+          error: null,
+        };
+      }
 
-          if (table === "publication_reach_defaults") {
-            return {
-              data: { default_reach: "link_only" },
-              error: null,
-            };
-          }
+      if (table === "publication_reach_defaults") {
+        return {
+          data: { default_reach: "link_only" },
+          error: null,
+        };
+      }
 
-          return { data: null, error: null };
-        },
-      };
-
-      return chain;
+      return { data: null, error: null };
     });
     mocks.actorFind.mockResolvedValueOnce([
       {
@@ -628,15 +680,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
   });
 
   it("heads endpoint answers no live name for a Site with none, and 503 when the name cannot be read", async () => {
-    mocks.from.mockImplementation(() => {
-      const chain = {
-        select: () => chain,
-        eq: () => chain,
-        maybeSingle: async () => ({ data: null, error: null }),
-      };
-
-      return chain;
-    });
+    mocks.from.mockResolvedValue({ data: null, error: null });
 
     const heads = async () =>
       await webStudioHeadsEndpoint.handler(
@@ -662,34 +706,27 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
   });
 
   it("heads endpoint returns 503 when reading the live site_releases row fails", async () => {
-    mocks.from.mockImplementation((table: string) => {
-      const chain = {
-        select: () => chain,
-        eq: () => chain,
-        maybeSingle: async () => {
-          if (table === "site_release_heads") {
-            return {
-              data: {
-                id: randomUUID(),
-                status: "live",
-                path: "/about",
-                release_id: PAGE_REL,
-                head_revision: 1,
-                updated_at: "2026-12-01T07:40:00.000Z",
-              },
-              error: null,
-            };
-          }
+    mocks.rpc.mockResolvedValueOnce({ data: [], error: null });
+    mocks.from.mockImplementation(async (table) => {
+      if (table === "site_release_heads") {
+        return {
+          data: {
+            id: randomUUID(),
+            status: "live",
+            path: "/about",
+            release_id: PAGE_REL,
+            head_revision: 1,
+            updated_at: "2026-12-01T07:40:00.000Z",
+          },
+          error: null,
+        };
+      }
 
-          if (table === "site_releases") {
-            return { data: null, error: { message: "column missing" } };
-          }
+      if (table === "site_releases") {
+        return { data: null, error: { message: "column missing" } };
+      }
 
-          return { data: null, error: null };
-        },
-      };
-
-      return chain;
+      return { data: null, error: null };
     });
     mocks.actorFind.mockResolvedValueOnce([]);
 
@@ -706,7 +743,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
   });
 
   it("B14: heads endpoint returns 503 without marking Web Studio no_session refusal when no Core session is open", async () => {
-    mocks.openCoreSession.mockResolvedValueOnce(null);
+    mocks.open.mockResolvedValueOnce(null);
 
     const req = await makeReq(
       `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
@@ -795,35 +832,27 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
   it("R5a/R5b: heads endpoint exposes sourceUpdatedAt for navigation and withdrawalCause for automatic withdrawal", async () => {
     const headId = randomUUID();
-    mocks.from.mockImplementation((table: string) => {
-      const chain = {
-        select: () => chain,
-        eq: () => chain,
-        maybeSingle: async () => {
-          if (table === "site_release_heads") {
-            return {
-              data: {
-                id: headId,
-                status: "withdrawn",
-                path: null,
-                release_id: null,
-                head_revision: 2,
-                withdrawal_cause: "worker_restriction",
-                updated_at: "2026-12-01T09:00:00.000Z",
-              },
-              error: null,
-            };
-          }
+    mocks.from.mockImplementation(async (table) => {
+      if (table === "site_release_heads") {
+        return {
+          data: {
+            id: headId,
+            status: "withdrawn",
+            path: null,
+            release_id: null,
+            head_revision: 2,
+            withdrawal_cause: "worker_restriction",
+            updated_at: "2026-12-01T09:00:00.000Z",
+          },
+          error: null,
+        };
+      }
 
-          if (table === "publication_reach_defaults") {
-            return { data: { default_reach: "listed" }, error: null };
-          }
+      if (table === "publication_reach_defaults") {
+        return { data: { default_reach: "listed" }, error: null };
+      }
 
-          return { data: null, error: null };
-        },
-      };
-
-      return chain;
+      return { data: null, error: null };
     });
 
     const res = await webStudioHeadsEndpoint.handler(

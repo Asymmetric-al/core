@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 
-import { GET as mediaGet } from "@asym/api/media/route";
+import { createRequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
+import { readMediaVariant } from "@asym/api/storage/media-store";
+import { getMedia } from "@asym/api/media/route";
 import { NextRequest } from "next/server";
 import sharp from "sharp";
 import {
@@ -21,18 +23,15 @@ import {
   MEDIA_VARIANT_WIDTHS,
 } from "../../../../../packages/api/src/storage/media-constants";
 
-import type { AuthenticatedContext } from "@asym/auth/context";
+import type { AuthenticatedContext, getAuthContext } from "@asym/auth/context";
 
-const state = vi.hoisted(() => ({
+const state = {
   row: null as ReturnType<typeof makeContainedRow> | null,
   streamDownloads: [] as string[],
   objects: {} as Record<string, Uint8Array>,
-  sessionGetUser: vi.fn(),
-  sessionRpc: vi.fn(),
-  getAuthContext: vi.fn(),
-  requestScopeOf: vi.fn(),
-  requireCapability: vi.fn(),
-  createRequestSessionClient: vi.fn(),
+  createRequestSessionClient: vi.fn(createRequestSessionClient),
+  sessionGetUser: vi.fn<() => string>(),
+  getAuthContext: vi.fn<typeof getAuthContext>(),
   anonymousRpc: vi.fn<
     () => {
       abortSignal: () => Promise<{
@@ -41,37 +40,23 @@ const state = vi.hoisted(() => ({
       }>;
     }
   >(),
-}));
+};
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-media");
 });
 
-vi.mock("@asym/auth/context", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@asym/auth/context")>();
+const mediaGet = (
+  request: NextRequest,
+  context: Parameters<typeof getMedia>[1],
+) =>
+  getMedia(request, context, {
+    readVariant: readMediaVariant,
+    readAuth: state.getAuthContext,
+    openSession: state.createRequestSessionClient,
+  });
 
-  return {
-    ...original,
-    getAuthContext: state.getAuthContext,
-    requestScopeOf: state.requestScopeOf,
-    requireCapability: state.requireCapability,
-  };
-});
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => {
-    const original =
-      await importOriginal<
-        typeof import("../../../../../packages/api/src/shared/request-session-client")
-      >();
-
-    return {
-      ...original,
-      createRequestSessionClient: state.createRequestSessionClient,
-    };
-  },
-);
+let staffAccess: { tenant_id: string; assignment_id: string } | undefined;
 
 const transport = vi.fn<typeof fetch>();
 
@@ -85,6 +70,31 @@ beforeEach(() => {
 
     if (url.origin !== "http://127.0.0.1:54321") {
       throw new Error(`Unexpected media destination ${url}`);
+    }
+
+    if (auth === "Bearer staff-reader" && staffAccess) {
+      if (
+        call.method === "GET" &&
+        pathname === "/auth/v1/user" &&
+        !url.search
+      ) {
+        return Response.json({ id: state.sessionGetUser() });
+      }
+
+      if (
+        call.method === "POST" &&
+        !url.search &&
+        (pathname === "/rest/v1/rpc/resolve_staff_media_access" ||
+          pathname === "/rest/v1/rpc/resolve_signed_in_media_access")
+      ) {
+        assert.deepEqual(await call.json(), { p_asset_id: state.row?.id });
+
+        return Response.json(
+          pathname.endsWith("resolve_staff_media_access")
+            ? [staffAccess]
+            : false,
+        );
+      }
     }
 
     if (
@@ -147,6 +157,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  staffAccess = undefined;
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 
@@ -176,7 +187,7 @@ function makeStaffAuth(
         role: "staff",
         staffRole: "development",
         isActive: true,
-        isTenantAdmin: false,
+        isTenantAdmin: true,
       },
     ],
     assignment: {
@@ -186,7 +197,7 @@ function makeStaffAuth(
       revision: "rev-1",
       membershipRole: "staff",
       staffRole: "development",
-      isTenantAdmin: false,
+      isTenantAdmin: true,
     },
   };
 }
@@ -248,20 +259,9 @@ describe("AL-2680 R6: GET /api/media/[assetId] with real media-store on a contai
     state.streamDownloads = [];
     state.row = makeContainedRow(tenantA, assetId);
     const authA = makeStaffAuth(tenantA, assignmentA);
-    state.createRequestSessionClient.mockResolvedValue({
-      auth: { getUser: state.sessionGetUser },
-      rpc: state.sessionRpc,
-    });
-    state.sessionGetUser.mockResolvedValue({
-      data: { user: { id: authA.userId } },
-      error: null,
-    });
-    state.sessionRpc.mockResolvedValue({
-      data: [{ tenant_id: tenantA, assignment_id: assignmentA }],
-      error: null,
-    });
+    staffAccess = { tenant_id: tenantA, assignment_id: assignmentA };
+    state.sessionGetUser.mockReturnValue(authA.userId);
     state.getAuthContext.mockResolvedValue(authA);
-    state.requireCapability.mockReturnValue(undefined);
   });
 
   it("returns 404 with private no-cache and zero bytes (never 500) for default/master and every variant when containment races before readMediaVariant", async () => {
@@ -270,7 +270,9 @@ describe("AL-2680 R6: GET /api/media/[assetId] with real media-store on a contai
       ...MEDIA_VARIANT_NAMES.map((variant) => `?variant=${variant}`),
     ]) {
       const response = await mediaGet(
-        new NextRequest(`http://localhost:3000/api/media/${assetId}${suffix}`),
+        new NextRequest(`http://localhost:3000/api/media/${assetId}${suffix}`, {
+          headers: { authorization: "Bearer staff-reader" },
+        }),
         { params: Promise.resolve({ assetId }) },
       );
 
@@ -283,6 +285,20 @@ describe("AL-2680 R6: GET /api/media/[assetId] with real media-store on a contai
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     }
 
+    expect(state.createRequestSessionClient).toHaveBeenCalledTimes(
+      1 + MEDIA_VARIANT_NAMES.length,
+    );
+    expect(state.getAuthContext).toHaveBeenCalledTimes(
+      1 + MEDIA_VARIANT_NAMES.length,
+    );
+    expect(
+      transport.mock.calls
+        .map(
+          ([input]) =>
+            new URL(input instanceof Request ? input.url : input).pathname,
+        )
+        .filter((path) => path === "/rest/v1/media_assets"),
+    ).toHaveLength(1 + MEDIA_VARIANT_NAMES.length);
     expect(state.streamDownloads).toEqual([]);
   });
 });

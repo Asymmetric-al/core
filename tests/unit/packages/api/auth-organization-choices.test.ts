@@ -1,5 +1,14 @@
+import { createAuthRequests } from "../../auth/next-auth-request";
 import type { StaffSubrole } from "@asym/database/types";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { SignedInAssignments } from "../../../../packages/auth/context";
 
@@ -25,19 +34,101 @@ const state = vi.hoisted((): ChoicesState => ({
   headers: new Map<string, string>(),
 }));
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The chooser reads the request host outside a Next request store. Supply the name and routing headers for the organization link cases.
-vi.mock("next/headers", () => ({
-  headers: async () => ({
-    get: (name: string) => state.headers.get(name) ?? null,
-  }),
-}));
-
-vi.mock("@asym/auth/context", () => ({
-  getSignedInAssignments: async () => state.signedIn,
-}));
-
-const { loadOrganizationChoices } =
+const { loadOrganizationChoices: load } =
   await import("../../../../packages/api/src/auth/organization-choices");
+
+const requests = createAuthRequests();
+const caller = "00000000-0000-4000-8000-000000000001";
+
+const transport = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  const actor = state.signedIn;
+
+  if (
+    url.origin !== "http://127.0.0.1:54321" ||
+    url.search ||
+    request.headers.get("authorization") !== "Bearer organization-fixture" ||
+    request.headers.has("x-asym-tenant") ||
+    request.headers.has("x-asym-assignment") ||
+    !actor ||
+    actor.kind === "signed_out"
+  ) {
+    throw new Error("Unexpected organization request");
+  }
+
+  if (request.method === "GET" && url.pathname === "/auth/v1/user") {
+    return Response.json({ id: caller });
+  }
+
+  if (
+    request.method === "POST" &&
+    url.pathname === "/rest/v1/rpc/current_user_assignments"
+  ) {
+    return Response.json(
+      actor.kind === "signed_in"
+        ? actor.assignments.map((row) => ({
+            id: row.assignmentId,
+            user_id: row.userId,
+            tenant_id: row.tenantId,
+            role: row.membershipRole,
+            staff_role: row.staffRole,
+            is_tenant_admin: row.isTenantAdmin,
+            updated_at: row.revision,
+          }))
+        : [],
+    );
+  }
+
+  if (
+    request.method === "POST" &&
+    url.pathname === "/rest/v1/rpc/current_user_organizations"
+  ) {
+    return actor.kind === "signed_in"
+      ? Response.json(
+          [...actor.organizationNames].map(([tenant_id, name]) => ({
+            tenant_id,
+            name,
+          })),
+        )
+      : Response.json({ message: "Unavailable" }, { status: 400 });
+  }
+
+  throw new Error(`Unexpected organization read ${url}`);
+});
+
+async function loadOrganizationChoices(
+  input: Parameters<typeof load>[0],
+): ReturnType<typeof load> {
+  const headers = new Headers([...state.headers]);
+  headers.set("host", "localhost:3000");
+
+  if (state.signedIn?.kind !== "signed_out") {
+    const value = Buffer.from(
+      JSON.stringify({
+        access_token: "organization-fixture",
+        refresh_token: "refresh",
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        user: { id: caller },
+      }),
+    ).toString("base64url");
+
+    headers.set("cookie", `sb-127-auth-token=base64-${value}`);
+  }
+
+  let choices: Awaited<ReturnType<typeof load>> | undefined;
+  await requests.inRequest(
+    new Request("http://localhost:3000/choose-organization", { headers }),
+    async () => {
+      choices = await load(input);
+
+      return new Response(null);
+    },
+  );
+  assert.isDefined(choices);
+
+  return choices;
+}
 
 function firstOptions(
   result: Awaited<ReturnType<typeof loadOrganizationChoices>>,
@@ -57,7 +148,7 @@ function assignment(
 ) {
   return {
     assignmentId: `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`,
-    userId: "u",
+    userId: caller,
     tenantId,
     revision: "r",
     membershipRole,
@@ -67,10 +158,11 @@ function assignment(
 }
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", transport);
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   state.signedIn = {
     kind: "signed_in",
-    userId: "u",
+    userId: caller,
     assignments: [
       assignment(TA, "staff", "member_care", 1),
       assignment(TA, "staff", "finance", 2),
@@ -84,6 +176,20 @@ beforeEach(() => {
       [TC, "Third Mission"],
     ]),
   };
+});
+
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  await requests.settle();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected organization request", {
+        cause: result.value,
+      });
+    }
+  }
 });
 
 describe("loadOrganizationChoices", () => {

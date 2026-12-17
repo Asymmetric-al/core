@@ -49,6 +49,7 @@ describe("@asym/email merge tag rendering", () => {
   it("rejects unsafe URL values", () => {
     expect(() =>
       renderMergeTags('<a href="{{unsubscribe_link}}">Unsubscribe</a>', {
+        // oxlint-disable-next-line no-script-url -- AL-2728: A script URL inserted in the unsubscribe link must trigger the unsafe URL error.
         unsubscribe_link: "javascript:alert(1)",
       }),
     ).toThrow("Unsafe URL value");

@@ -10,8 +10,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { OVERRIDE_LOCK_WRITE_MESSAGE } from "../../../apps/admin/src/cms/web-studio-api-route";
 
-vi.mock("@payload-config", () => import("../../../apps/admin/payload.config"));
-
 const ORIGIN = "https://admin.example.org";
 const MESSAGE = "Web Studio only accepts changes made from Web Studio itself.";
 const OVERRIDE_LOCK_MESSAGE = OVERRIDE_LOCK_WRITE_MESSAGE;

@@ -1,3 +1,7 @@
+import type { CookieMethodsServer } from "@supabase/ssr";
+import type { SupabaseClientOptions } from "@supabase/supabase-js";
+import { AuthRetryableFetchError } from "@supabase/supabase-js";
+import { operatorRequests } from "./operator-request";
 import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { verifyPOST } from "../../../../packages/api/src/operator/mfa";
@@ -22,43 +26,69 @@ const h = vi.hoisted(() => ({
   settle: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: OPERATOR }, error: null }),
-      refreshSession: vi.fn(),
-      mfa: {
-        listFactors: async () => ({
-          data: {
-            all: [
-              {
-                id: "f-1",
-                status: "verified",
-                factor_type: "totp",
-                created_at: "2026-12-01T00:00:00Z",
-              },
-            ],
-          },
-          error: null,
-        }),
-        getAuthenticatorAssuranceLevel: async () => ({
-          data: { currentLevel: "aal1" },
-          error: null,
-        }),
-        enroll: vi.fn(),
-        challengeAndVerify: h.challengeAndVerify,
-        unenroll: vi.fn(),
-      },
+const providerRequests = operatorRequests({
+  user: OPERATOR,
+  factors: async () => [
+    {
+      id: "f-1",
+      status: "verified",
+      factor_type: "totp",
+      created_at: "2026-12-01T00:00:00Z",
     },
-    rpc: async (fn: string) =>
-      fn === "caller_is_platform_operator"
-        ? { data: true, error: null }
-        : { data: null, error: { code: "42883" } },
-  }),
+  ],
+  verify: h.challengeAndVerify,
+});
+
+const failure = vi.hoisted(() => ({
+  throws: false,
+  offline: false,
+  observed: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Distinguish a thrown SDK challenge from a returned status-zero error. The SDK normalizes rejected fetch calls before the route can see them.
+vi.mock("@supabase/ssr", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/ssr")>();
+
+  return {
+    ...sdk,
+    createServerClient: (
+      url: string,
+      key: string,
+      options: SupabaseClientOptions<"public"> & {
+        cookies: CookieMethodsServer;
+      },
+    ) => {
+      const client = sdk.createServerClient(url, key, options);
+
+      if (failure.throws) {
+        vi.spyOn(client.auth.mfa, "challengeAndVerify").mockImplementationOnce(
+          async (input) => {
+            failure.observed(input);
+            throw new TypeError("fetch failed");
+          },
+        );
+      }
+
+      if (failure.offline) {
+        vi.spyOn(client.auth.mfa, "challengeAndVerify").mockImplementationOnce(
+          async (input) => {
+            failure.observed(input);
+
+            return {
+              data: null,
+              error: new AuthRetryableFetchError("Service Unavailable", 0),
+            };
+          },
+        );
+      }
+
+      return client;
+    },
+  };
+});
+
 const verify = (factorId = "f-1") =>
-  verifyPOST(
+  providerRequests.handle(verifyPOST)(
     new Request("https://ops.example.test/api/operator/mfa/verify", {
       method: "POST",
       headers: {
@@ -80,6 +110,11 @@ beforeEach(() => {
       try {
         const request = new Request(input, init);
         const url = new URL(request.url);
+        const response = await providerRequests.dispatch(request);
+
+        if (response) {
+          return response;
+        }
 
         if (
           url.origin !== "http://127.0.0.1:54321" ||
@@ -162,9 +197,17 @@ beforeEach(() => {
   h.settle.mockReset().mockResolvedValue(undefined);
 });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
+afterEach(async () => {
+  failure.throws = false;
+  failure.offline = false;
+  vi.restoreAllMocks();
+
+  try {
+    await providerRequests.settle();
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
 
   if (transportErrors.length > 0) {
     throw new AggregateError(
@@ -200,8 +243,18 @@ describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt alway
   ])(
     "%s gives the attempt back, since the provider did not judge it",
     async (_label, answer) => {
+      failure.offline = answer.error.status === 0;
       h.challengeAndVerify.mockResolvedValue(answer);
       await verify();
+
+      const expected = failure.offline
+        ? failure.observed
+        : h.challengeAndVerify;
+
+      expect(expected).toHaveBeenCalledExactlyOnceWith({
+        factorId: "f-1",
+        code: "492039",
+      });
       expect(h.settle).toHaveBeenCalledWith(
         expect.anything(),
         "provider_failed",
@@ -210,8 +263,12 @@ describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt alway
   );
 
   it("a provider that throws gives the attempt back", async () => {
-    h.challengeAndVerify.mockRejectedValue(new TypeError("fetch failed"));
+    failure.throws = true;
     await verify();
+    expect(failure.observed).toHaveBeenCalledExactlyOnceWith({
+      factorId: "f-1",
+      code: "492039",
+    });
     expect(h.settle).toHaveBeenCalledWith(expect.anything(), "provider_failed");
   });
 

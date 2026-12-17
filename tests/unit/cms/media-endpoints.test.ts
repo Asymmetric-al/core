@@ -51,9 +51,12 @@ const store = vi.hoisted(() => ({
   reads: new Array<CustodyRead>(),
   register:
     vi.fn<
-      (_payload: BasePayload, input: { id: string }) => Promise<{ id: string }>
+      typeof import("../../../apps/admin/src/cms/ports/service-port").registerMediaRecord
     >(),
-  remove: vi.fn(),
+  remove:
+    vi.fn<
+      typeof import("../../../apps/admin/src/cms/ports/service-port").deleteMediaRecord
+    >(),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Web Studio needs a caller session and recorded custody filters without opening an Auth session or sending media reads to Supabase.
@@ -121,11 +124,6 @@ vi.mock("@supabase/ssr", () => ({
   ),
 }));
 
-vi.mock("../../../apps/admin/src/cms/ports/service-port", () => ({
-  registerMediaRecord: store.register,
-  deleteMediaRecord: store.remove,
-}));
-
 type Handler =
   (typeof import("../../../apps/admin/src/cms/media-endpoints"))["webStudioMediaRegisterEndpoint"]["handler"];
 
@@ -140,8 +138,9 @@ beforeAll(async () => {
   payload.config = await (
     await import("../../../apps/admin/payload.config")
   ).default;
-  register = module.webStudioMediaRegisterEndpoint.handler;
-  remove = module.webStudioMediaRemoveEndpoint.handler;
+  const endpoints = module.createMediaEndpoints(store.register, store.remove);
+  register = endpoints.register.handler;
+  remove = endpoints.remove.handler;
   paths = [
     `${module.webStudioMediaRegisterEndpoint.method} ${module.webStudioMediaRegisterEndpoint.path}`,
     `${module.webStudioMediaRemoveEndpoint.method} ${module.webStudioMediaRemoveEndpoint.path}`,

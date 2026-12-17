@@ -1,8 +1,9 @@
+import { callerFetch } from "../admin/organization-funds-fixture";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   GET as paymentMethodsGET,
@@ -10,18 +11,32 @@ import {
 } from "../../../../../packages/api/src/donor-portal/billing";
 
 const state = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
+  transport: vi.fn<typeof fetch>(),
   getAdminClient: vi.fn(),
 }));
 
-vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  getAuthContext: state.getAuthContext,
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "forbidden-billing-admin");
+});
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: state.getAdminClient,
-}));
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Catch the privileged billing client before its first ownership read. Transport cannot see an unused service client.
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (...args: Parameters<typeof sdk.createClient>) => {
+      if (args[1] === "forbidden-billing-admin") {
+        state.getAdminClient();
+        throw new Error("Unexpected service-role client");
+      }
+
+      return sdk.createClient(...args);
+    },
+  };
+});
 
 const root = fileURLToPath(new URL("../../../../../", import.meta.url));
 const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
@@ -30,7 +45,7 @@ const PROFILE = "00000000-0000-4000-8000-0000000000aa";
 function donorAuthContext() {
   return {
     isAuthenticated: true,
-    userId: "user-donor",
+    userId: "00000000-0000-4000-8000-000000000501",
     email: null,
     tenantId: TENANT,
     role: "donor" as const,
@@ -46,7 +61,7 @@ function donorAuthContext() {
     ],
     assignment: {
       assignmentId: "00000000-0000-4000-8000-0000000000b1",
-      userId: "user-donor",
+      userId: "00000000-0000-4000-8000-000000000501",
       tenantId: TENANT,
       revision: "r1",
       membershipRole: "donor" as const,
@@ -57,17 +72,18 @@ function donorAuthContext() {
   };
 }
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  state.getAuthContext.mockResolvedValue(donorAuthContext());
-  state.getAdminClient.mockReturnValue({
-    client: null,
-    error: "Unexpected privileged read",
-  });
-});
-
 afterEach(() => {
   vi.unstubAllGlobals();
+
+  if (state.getAdminClient.mock.calls.length) {
+    throw new Error("Unexpected billing admin client");
+  }
+
+  for (const result of state.transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected billing request", { cause: result.value });
+    }
+  }
 });
 
 describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error regardless of ownership lookup error text", () => {
@@ -96,7 +112,10 @@ describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error 
             "https://donor.example.test/api/donor/payment-methods",
             {
               method: "GET",
-              headers: { authorization: "Bearer fixture" },
+              headers: {
+                authorization: "Bearer fixture",
+                "x-asym-role-class": "donor",
+              },
             },
           ),
         ),
@@ -110,7 +129,10 @@ describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error 
             "https://donor.example.test/api/donor/payment-methods",
             {
               method: "GET",
-              headers: { authorization: "Bearer fixture" },
+              headers: {
+                authorization: "Bearer fixture",
+                "x-asym-role-class": "donor",
+              },
             },
           ),
         ),
@@ -124,7 +146,10 @@ describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error 
             "https://donor.example.test/api/donor/billing-portal",
             {
               method: "POST",
-              headers: { authorization: "Bearer fixture" },
+              headers: {
+                authorization: "Bearer fixture",
+                "x-asym-role-class": "donor",
+              },
             },
           ),
         ),
@@ -138,7 +163,10 @@ describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error 
             "https://donor.example.test/api/donor/billing-portal",
             {
               method: "POST",
-              headers: { authorization: "Bearer fixture" },
+              headers: {
+                authorization: "Bearer fixture",
+                "x-asym-role-class": "donor",
+              },
             },
           ),
         ),
@@ -161,7 +189,8 @@ describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error 
             url.pathname !== "/rest/v1/account_links" ||
             url.searchParams.get("select") !== "party_id" ||
             url.searchParams.get("tenant_id") !== `eq.${TENANT}` ||
-            url.searchParams.get("user_id") !== "eq.user-donor" ||
+            url.searchParams.get("user_id") !==
+              "eq.00000000-0000-4000-8000-000000000501" ||
             request.headers.get("authorization") !== "Bearer fixture" ||
             request.headers.get("x-asym-tenant") !== TENANT ||
             request.headers.get("x-asym-assignment") !==
@@ -173,7 +202,17 @@ describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error 
           return Response.json({ message: lookupMessage }, { status: 400 });
         });
 
-        vi.stubGlobal("fetch", ownership);
+        const actor = donorAuthContext();
+        state.transport.mockImplementation(
+          callerFetch(
+            {
+              ...actor,
+              ...actor.assignment,
+            },
+            async (_url, request) => await ownership(request),
+          ),
+        );
+        vi.stubGlobal("fetch", state.transport);
         const response = await call();
         expect(
           ownership.mock.settledResults.map((result) => result.type),

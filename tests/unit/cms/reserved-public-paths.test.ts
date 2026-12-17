@@ -2,26 +2,37 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import * as publicPage from "@asym/lib/cms/public-page";
-import { describe, expect, it, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
-const fetchPage = vi.hoisted(() =>
-  vi.fn(() => {
-    throw new Error("called the release reader");
-  }),
+const fetchPage = vi.fn<typeof fetch>(async () => {
+  throw new Error("Unexpected release request");
+});
+
+const requestHeaders = vi.hoisted(() =>
+  vi.fn(
+    async () =>
+      new Headers({
+        host: "site-a.localhost",
+        "x-asym-release-id": "00000000-0000-4000-8000-0000000000a1",
+      }),
+  ),
 );
 
-vi.mock("@asym/api/cms/public", () => ({
-  readPublicRelease: fetchPage,
-}));
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchPage);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+
+  if (fetchPage.mock.calls.length > 0) {
+    throw new Error("A reserved path reached the release transport");
+  }
+});
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The reserved slug check needs a forged release header before either page read, outside the Next request lifecycle.
-vi.mock("next/headers", () => ({
-  headers: async () =>
-    new Headers({
-      host: "site-a.localhost",
-      "x-asym-release-id": "00000000-0000-4000-8000-0000000000a1",
-    }),
-}));
+vi.mock("next/headers", () => ({ headers: requestHeaders }));
 
 const app = "apps/donor/app";
 const route = "(public)/(solid)/[[...cmsSlug]]";
@@ -122,7 +133,7 @@ describe("the public catch-all streams again, and still refuses a reserved slug 
         message: "NEXT_HTTP_ERROR_FALLBACK;404",
       });
       expect(fetchPage).not.toHaveBeenCalled();
-      vi.unstubAllEnvs();
+      expect(requestHeaders).not.toHaveBeenCalled();
     },
   );
 });

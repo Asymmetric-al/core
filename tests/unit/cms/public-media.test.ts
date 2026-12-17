@@ -122,6 +122,7 @@ describe("resolvePublicCmsMediaUrl", () => {
       resolvePublicCmsMediaUrl("//evil.example.org/x.jpg", CMS_BASE_URL),
     ).toBeNull();
     expect(
+      // oxlint-disable-next-line no-script-url -- AL-2728: The media resolver must reject the literal script URL even with a CMS origin.
       resolvePublicCmsMediaUrl("javascript:alert(1)", CMS_BASE_URL),
     ).toBeNull();
     expect(

@@ -1,9 +1,18 @@
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { z } from "zod";
 import { DocumentScopeProvider } from "@asym/database/document-scope";
-import { signSiteChromeProof } from "@asym/auth/release-admission";
+import {
+  signSiteChromeProof,
+  verifySiteChromeProof,
+} from "@asym/auth/release-admission";
 import { Suspense, isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   afterEach,
+  aroundEach,
   assert,
   beforeEach,
   describe,
@@ -39,7 +48,7 @@ type ReleaseFixture = {
       };
     } | null;
   } | null;
-  site: unknown;
+  site: import("@asym/api/cms/public").PublicSite | null;
 };
 
 const state = vi.hoisted((): ReleaseFixture => ({
@@ -49,31 +58,183 @@ const state = vi.hoisted((): ReleaseFixture => ({
   site: null,
 }));
 
-const readPublicRelease = vi.hoisted(() =>
-  vi.fn(
-    async (..._args: [string, string, string, string, number]) => state.page,
-  ),
+const verifySiteChromeProofSpy = vi.fn(verifySiteChromeProof);
+
+const readPublicRelease = vi.fn(
+  (_host: string, _path: string, _releaseId: string) => {
+    const page = state.page;
+
+    return Response.json(
+      page ? [{ body: { ...page, seoDescription: page.description } }] : [],
+    );
+  },
 );
 
-const readPublicSite = vi.hoisted(() =>
-  vi.fn(async (_host: string) => state.site),
-);
+const readPublicSite = vi.fn((_host: string) => {
+  const site = state.site;
 
-const verifySiteChromeProofSpy = vi.hoisted(() =>
-  vi.fn<typeof import("@asym/auth/release-admission").verifySiteChromeProof>(),
-);
-
-vi.mock("@asym/auth/release-admission", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@asym/auth/release-admission")>();
-
-  verifySiteChromeProofSpy.mockImplementation(actual.verifySiteChromeProof);
-
-  return {
-    ...actual,
-    verifySiteChromeProof: verifySiteChromeProofSpy,
-  };
+  return Response.json(
+    site
+      ? [
+          {
+            name: site.name,
+            navigation: { items: site.menu },
+            footer_credit: site.footerCredit,
+            site_id: site.siteId,
+            generation: site.generation,
+          },
+        ]
+      : [],
+  );
 });
+
+const transport = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+
+  if (
+    url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    request.method !== "POST" ||
+    url.search
+  ) {
+    throw new Error("Unexpected public release request");
+  }
+
+  const args: unknown = await request.json();
+
+  switch (url.pathname) {
+    case "/rest/v1/rpc/admit_public_request_v2": {
+      z.object({ p_host: z.string().min(1), p_path: z.string().min(1) })
+        .strict()
+        .parse(args);
+
+      return Response.json([
+        {
+          tenant_id: "00000000-0000-4000-8000-0000000000d1",
+          release_id: R1,
+          site_id: S1,
+          generation: GEN,
+          listed: true,
+        },
+      ]);
+    }
+
+    case "/rest/v1/rpc/read_public_release": {
+      const release = z
+        .object({
+          p_host: z.string(),
+          p_path: z.string(),
+          p_release_id: z.string(),
+        })
+        .strict()
+        .parse(args);
+
+      return readPublicRelease(
+        release.p_host,
+        release.p_path,
+        release.p_release_id,
+      );
+    }
+
+    case "/rest/v1/rpc/read_public_site": {
+      const site = z.object({ p_host: z.string() }).strict().parse(args);
+
+      return readPublicSite(site.p_host);
+    }
+
+    default: {
+      throw new Error(`Unexpected public release read: ${url.pathname}`);
+    }
+  }
+});
+
+aroundEach(async (run) => {
+  const close: (() => void)[] = [];
+  const pending: Promise<unknown>[] = [];
+  const failures: unknown[] = [];
+
+  const work = createWorkStore({
+    page: "/[[...cmsSlug]]/page",
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      waitUntil(task) {
+        pending.push(task);
+      },
+      onClose(notify) {
+        close.push(notify);
+      },
+      onAfterTaskError(error) {
+        failures.push(error);
+      },
+      cacheLifeProfiles: {
+        default: { stale: 0, revalidate: 0, expire: 60 },
+        max: { stale: 300, revalidate: 2_592_000, expire: 31_536_000 },
+      },
+      cacheComponents: true,
+      validationLevel: "warning",
+      staticPageGenerationTimeout: 60,
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 60_000,
+        durableUseCacheEntries: false,
+      },
+    },
+  });
+
+  await workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(
+      {
+        type: "cache",
+        phase: "render",
+        implicitTags: undefined,
+        draftMode: undefined,
+        consumerWillServerCache: false,
+        revalidate: 0,
+        expire: 0,
+        stale: 0,
+        tags: [],
+        explicitRevalidate: undefined,
+        explicitExpire: undefined,
+        explicitStale: undefined,
+        hmrRefreshHash: undefined,
+        isHmrRefresh: false,
+        serverComponentsHmrCache: undefined,
+        forceRevalidate: false,
+        outerOwnerStack: undefined,
+        pendingNestedCacheMetadata: new Set(),
+        fallbackRootParamsPrerender: null,
+        rootParams: {},
+        readRootParamNames: new Set(),
+        dynamicNestedCacheError: undefined,
+      },
+      run,
+    ),
+  );
+
+  for (const notify of close) {
+    notify();
+  }
+
+  while (pending.length > 0) {
+    await Promise.all(pending.splice(0));
+  }
+
+  if (failures.length > 0) {
+    throw new AggregateError(failures, "Failed public release task");
+  }
+});
+
+function releaseCache() {
+  const unit = workUnitAsyncStorage.getStore();
+
+  if (unit?.type !== "cache") {
+    throw new Error("Missing release cache");
+  }
+
+  return unit;
+}
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Release rendering counts request header reads and varies the admission stamp without a running Next server.
 vi.mock("next/headers", () => ({
@@ -82,22 +243,6 @@ vi.mock("next/headers", () => ({
 
     return state.headers;
   },
-}));
-
-vi.mock("@asym/api/cms/public", () => ({
-  readPublicRelease,
-  readPublicSite,
-  readPublicWorkerFrame: async () => null,
-  readPublicProjectFrame: async () => null,
-}));
-
-vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
-  acceptedGivingTargets: async () => new Set(),
-  givableOrganizationFunds: async () => [],
-}));
-
-vi.mock("@asym/api/donate/public-organization-funds", () => ({
-  listPublicOrganizationFundsForHost: async () => [],
 }));
 
 async function loadPage() {
@@ -144,6 +289,7 @@ const ABOUT = {
                 text(" and "),
                 {
                   type: "link",
+                  // oxlint-disable-next-line no-script-url -- AL-2728: The released rich-text link must lose its literal script URL and retain its text.
                   fields: { linkType: "custom", url: "javascript:alert(1)" },
                   children: [text("a link that must not run")],
                 },
@@ -217,6 +363,8 @@ async function liveHeaders(extra: Record<string, string> = {}) {
 }
 
 beforeEach(async () => {
+  vi.stubGlobal("fetch", transport);
+  vi.stubEnv("__NEXT_USE_CACHE", "1");
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
   vi.stubEnv("FRONT_STAMP_KEY", "test-site-chrome-signing-key-32b");
   state.headers = await liveHeaders();
@@ -230,6 +378,13 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (
+    transport.mock.settledResults.some((result) => result.type !== "fulfilled")
+  ) {
+    throw new Error("Unexpected release transport failure");
+  }
 });
 
 describe("the public page refuses before any read", () => {
@@ -242,6 +397,8 @@ describe("the public page refuses before any read", () => {
     });
     expect(state.headerReads).toBe(0);
     expect(readPublicRelease).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+    expect(releaseCache().explicitExpire).toBeUndefined();
   });
 
   it.each<[string, string[]]>([
@@ -267,6 +424,8 @@ describe("the public page refuses before any read", () => {
       });
       expect(state.headerReads).toBe(0);
       expect(readPublicRelease).not.toHaveBeenCalled();
+      expect(transport).not.toHaveBeenCalled();
+      expect(releaseCache().explicitExpire).toBeUndefined();
     },
   );
 
@@ -347,6 +506,8 @@ describe("the public page refuses before any read", () => {
       digest: "NEXT_HTTP_ERROR_FALLBACK;404",
     });
     expect(readPublicRelease).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+    expect(releaseCache().explicitExpire).toBeUndefined();
   });
 });
 
@@ -360,7 +521,8 @@ describe("the public page reads its release by host, path and release ID", () =>
   ])("%s", async (_label, cmsSlug, path) => {
     const page = await loadPage();
     await page.default(propsFor(cmsSlug));
-    expect(readPublicRelease).toHaveBeenCalledWith(HOST, path, R1, S1, GEN);
+    expect(readPublicRelease).toHaveBeenCalledWith(HOST, path, R1);
+    expect(releaseCache().tags).toContain(`public-cms:site:${S1}:gen:${GEN}`);
   });
 
   it("takes the host the proxy admitted, trimmed, and no forwarded host", async () => {
@@ -370,13 +532,8 @@ describe("the public page reads its release by host, path and release ID", () =>
     });
     const page = await loadPage();
     await page.default(propsFor(["about-us"]));
-    expect(readPublicRelease).toHaveBeenCalledWith(
-      HOST,
-      "/about-us",
-      R1,
-      S1,
-      GEN,
-    );
+    expect(readPublicRelease).toHaveBeenCalledWith(HOST, "/about-us", R1);
+    expect(releaseCache().tags).toContain(`public-cms:site:${S1}:gen:${GEN}`);
   });
 
   it("is not found when admission no longer answers that release", async () => {
@@ -408,13 +565,8 @@ describe("the public page reads its release by host, path and release ID", () =>
       },
       twitter: { card: "summary", title, description: ABOUT.description },
     });
-    expect(readPublicRelease).toHaveBeenCalledWith(
-      HOST,
-      "/about-us",
-      R1,
-      S1,
-      GEN,
-    );
+    expect(readPublicRelease).toHaveBeenCalledWith(HOST, "/about-us", R1);
+    expect(releaseCache().tags).toContain(`public-cms:site:${S1}:gen:${GEN}`);
     expect(readPublicSite).toHaveBeenCalledWith(HOST);
   });
 
@@ -485,8 +637,9 @@ describe("the public page reads its release by host, path and release ID", () =>
     async (_label, values, reachesProofCheck) => {
       state.headers = new Headers(values);
 
-      const chrome =
-        await import("../../../apps/donor/app/(public)/site-chrome");
+      const chrome = (
+        await import("../../../apps/donor/app/(public)/site-chrome")
+      ).createSiteChrome(verifySiteChromeProofSpy);
 
       const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
       const footerHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
@@ -527,7 +680,10 @@ describe("the public page reads its release by host, path and release ID", () =>
     expect(otherHostStamp).not.toBeNull();
     expect(otherPathStamp).not.toBeNull();
     expect(matchingStamp).not.toBeNull();
-    const chrome = await import("../../../apps/donor/app/(public)/site-chrome");
+
+    const chrome = (
+      await import("../../../apps/donor/app/(public)/site-chrome")
+    ).createSiteChrome(verifySiteChromeProofSpy);
 
     for (const stamp of [otherHostStamp, otherPathStamp]) {
       if (!stamp) {
@@ -582,7 +738,7 @@ describe("the public page reads its release by host, path and release ID", () =>
     expect(validHeaderHtml).toContain(SITE.name);
   });
 
-  it.each<[string, unknown]>([
+  it.each<[string, ReleaseFixture["site"]]>([
     [
       "a Site whose name cannot be shown",
       {
@@ -681,6 +837,7 @@ describe("the public page draws the release through the block registry", () => {
       /<a href="https:\/\/example\.org\/partners" target="_blank" rel="noopener noreferrer">our partner network<\/a>/,
     );
     expect(html).toContain("a link that must not run");
+    // oxlint-disable-next-line no-script-url -- AL-2728: The release markup must contain no script scheme, even in non-link text.
     expect(html).not.toContain("javascript:");
     expect(html).not.toContain('href="#"');
   });

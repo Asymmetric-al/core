@@ -302,6 +302,7 @@ describe("stored links", () => {
   }
 
   it.each([
+    // oxlint-disable-next-line no-script-url -- AL-2728: Both public block actions must drop the literal script URL.
     ["a javascript: URL", "javascript:alert(1)"],
     ["a javascript: URL with spacing and case", "  JavaScript:alert(1)"],
     ["a protocol-relative URL", "//evil.example/give"],

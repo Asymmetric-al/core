@@ -7,7 +7,7 @@ import {
   requirePayloadRuntimeSession,
 } from "../../../apps/admin/src/cms/payload-database-config";
 import {
-  readAdminPayloadPoolVerdict,
+  createAdminPayloadPoolVerdict,
   readPayloadPoolVerdict,
 } from "../../../apps/admin/src/cms/payload-pool-verdict";
 
@@ -20,9 +20,8 @@ import type { PayloadSessionPool } from "../../../apps/admin/src/cms/payload-poo
 const getPayloadClient =
   vi.fn<() => Promise<{ db: { pool?: PayloadSessionPool } }>>();
 
-vi.mock("../../../apps/admin/src/cms/get-payload", () => ({
-  getPayloadClient: () => getPayloadClient(),
-}));
+const readAdminPayloadPoolVerdict =
+  createAdminPayloadPoolVerdict(getPayloadClient);
 
 function session(answer: PayloadDatabaseSessionClient["query"]) {
   return {

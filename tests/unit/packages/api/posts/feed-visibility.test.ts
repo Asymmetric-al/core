@@ -1,161 +1,179 @@
-import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
+import type { Caller } from "../file-route-fixture";
+import { getAdminClient } from "@asym/database/supabase/admin";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  callerTransport,
+  checkTransport,
+  hasMethod,
+  observeSessionMethods,
+  tenant,
+  userId,
+} from "../file-route-fixture";
 import { NextRequest } from "next/server";
-import { afterAll, beforeEach, describe, expect, it, test, vi } from "vitest";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import {
+  assert,
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+
 import { GET, POST } from "../../../../../packages/api/src/posts/index";
 import { FEED_POST_SELECT } from "../../../../../packages/api/src/posts/select";
 import type { Json } from "@asym/database/types";
 
-const s = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-service-key");
+});
+
+const s = {
   sessionRows: [] as Record<string, Json>[],
   authorRows: [] as Record<string, Json>[],
   sessionCalls: [] as [string, ...unknown[]][],
-  adminCalls: [] as [string, ...unknown[]][],
-  interactionClients: [] as unknown[],
   authorError: null as { message: string } | null,
-}));
+};
 
-function recorder(
-  calls: [string, ...unknown[]][],
-  rows: () => Record<string, Json>[],
-  error: () => { message: string } | null = () => null,
-) {
-  class FeedQuery extends SupabaseQuery<{
-    data: Record<string, Json>[] | null;
-    error: { message: string } | null;
-  }> {
-    private record(name: string, args: unknown[]) {
-      calls.push([name, ...args]);
+const caller: Caller = {
+  token: "feed-fixture",
+  userId,
+  profileId: "profile-1",
+  role: "donor",
+};
 
-      return this;
-    }
-    select(...args: unknown[]) {
-      return this.record("select", args);
-    }
-    eq(...args: unknown[]) {
-      return this.record("eq", args);
-    }
-    or(...args: unknown[]) {
-      return this.record("or", args);
-    }
-    in(...args: unknown[]) {
-      return this.record("in", args);
-    }
-    order(...args: unknown[]) {
-      return this.record("order", args);
-    }
-    range(...args: unknown[]) {
-      return this.record("range", args);
-    }
-    async single() {
-      return { data: rows()[0] ?? null, error: error() };
-    }
-    protected async result() {
-      const failure = error();
+function observeFeed() {
+  const { client } = getAdminClient();
 
-      return failure
-        ? { data: null, error: failure }
-        : { data: rows(), error: null };
-    }
+  if (!client) {
+    throw new Error("Expected a configured admin client");
   }
 
-  const query = new FeedQuery();
+  const probe = createFakeSupabaseClient(async () => {
+    throw new Error("Unexpected observer request");
+  });
+
+  const table = probe.from("posts");
+  const query = table.select("id");
+  const tablePrototype = Reflect.getPrototypeOf(table);
+  const filterPrototype = Reflect.getPrototypeOf(query);
+
+  if (
+    !hasMethod(tablePrototype, table, "select") ||
+    !hasMethod(filterPrototype, query, "or")
+  ) {
+    throw new Error("Missing feed query methods");
+  }
 
   return {
-    rpc(fn: string, args: unknown) {
-      calls.push(["rpc", fn, args]);
-
-      if (fn === "get_user_post_interactions") {
-        s.interactionClients.push(this);
-
-        return Promise.resolve({ data: [], error: null });
-      }
-
-      if (fn === "feed_post_authors") {
-        const result = s.authorError
-          ? { data: null, error: s.authorError }
-          : { data: s.authorRows, error: null };
-
-        return Promise.resolve(result);
-      }
-
-      const answer = { data: "post-new", error: null };
-
-      return Object.assign(Promise.resolve(answer), {
-        select: () => ({
-          maybeSingle: async () => ({ data: { id: "worker-1" }, error: null }),
-        }),
-      });
-    },
-    from: (table: string) => {
-      calls.push(["from", table]);
-
-      return query;
-    },
+    adminFrom: vi.spyOn(client, "from"),
+    adminRpc: vi.spyOn(client, "rpc"),
+    select: vi.spyOn(tablePrototype, "select"),
+    or: vi.spyOn(filterPrototype, "or"),
+    ...observeSessionMethods(),
   };
 }
 
-const sessionClient = recorder(s.sessionCalls, () => s.sessionRows);
+const observed = observeFeed();
 
-const adminClient = recorder(
-  s.adminCalls,
-  () => s.authorRows,
-  () => s.authorError,
-);
+const transport = callerTransport(caller, async (input, init) => {
+  const req = new Request(input, init);
+  const { pathname, searchParams } = new URL(req.url);
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: s.getAuthContext,
-  requireAuth: vi.fn(),
-}));
+  if (req.method === "GET" && pathname === "/rest/v1/posts") {
+    const columns = searchParams.get("select");
 
-vi.hoisted(() => {
-  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "feed-fixture");
+    if (columns !== FEED_POST_SELECT.replaceAll(" ", "")) {
+      throw new Error("Unexpected post projection");
+    }
+
+    s.sessionCalls.push(["from", "posts"]);
+
+    for (const [name, value] of searchParams) {
+      if (value.startsWith("eq.")) {
+        s.sessionCalls.push(["eq", name, value.slice(3)]);
+      } else if (!["select", "order", "offset", "limit"].includes(name)) {
+        throw new Error(`Unexpected feed filter ${name}`);
+      }
+    }
+
+    return Response.json(
+      req.headers.get("accept") === "application/vnd.pgrst.object+json"
+        ? (s.sessionRows[0] ?? null)
+        : s.sessionRows,
+    );
+  }
+
+  if (req.method !== "POST" || !pathname.startsWith("/rest/v1/rpc/")) {
+    throw new Error("Unexpected feed request");
+  }
+
+  const name = pathname.slice("/rest/v1/rpc/".length);
+  const args: unknown = await req.json();
+  s.sessionCalls.push(["rpc", name, args]);
+
+  switch (name) {
+    case "missionary_own_workspace_record": {
+      assert.strictEqual(searchParams.get("select"), "id");
+
+      return Response.json([{ id: "worker-1" }]);
+    }
+
+    case "get_user_post_interactions": {
+      assert.deepEqual(args, {
+        p_user_id: userId,
+        p_post_ids: s.sessionRows.map((row) => row.id),
+      });
+
+      return Response.json([]);
+    }
+
+    case "feed_post_authors": {
+      return s.authorError
+        ? Response.json(s.authorError, { status: 400 })
+        : Response.json(s.authorRows);
+    }
+
+    case "save_ministry_update": {
+      return Response.json("post-new");
+    }
+
+    default: {
+      throw new Error(`Unexpected feed command ${name}`);
+    }
+  }
 });
-
-afterAll(() => vi.unstubAllEnvs());
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Feed reads must start no service-client queries. Record from() and rpc() even for unexecuted builders.
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => adminClient,
-}));
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Feed tests compare the exact caller client used for interactions and verify query-builder calls, including the absence of or().
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => sessionClient,
-}));
 
 function request(search: string) {
   return new NextRequest(`https://donor.example.test/api/posts${search}`, {
-    headers: { authorization: "Bearer feed-fixture" },
+    headers: {
+      authorization: "Bearer feed-fixture",
+      "x-asym-role-class": caller.role,
+    },
   });
 }
 
-const signedIn = (role: "donor" | "missionary" | "staff") => ({
-  userId: "user-1",
-  profileId: "profile-1",
-  tenantId: "tenant-1",
-  assignmentId: "assignment-1",
-  assignment: {
-    assignmentId: "assignment-1",
-    membershipRole: role,
-    tenantId: "tenant-1",
-    userId: "user-1",
-  },
-  role,
-  isAuthenticated: true,
-  memberships: membershipsForRole(role, "tenant-1"),
-});
-
 beforeEach(() => {
+  vi.stubGlobal("fetch", transport);
   s.sessionCalls.length = 0;
-  s.adminCalls.length = 0;
-  s.interactionClients.length = 0;
   s.sessionRows = [];
   s.authorRows = [];
   s.authorError = null;
-  s.getAuthContext.mockResolvedValue(signedIn("donor"));
+  caller.role = "donor";
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  checkTransport(transport);
+  assert.strictEqual(observed.adminFrom.mock.invocationCallOrder.length, 0);
+  assert.strictEqual(observed.adminRpc.mock.invocationCallOrder.length, 0);
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull request 1, invariants 2, 5 and 11)", () => {
@@ -163,12 +181,13 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
     const response = await GET(request("?status=published&limit=5"));
 
     expect(response.status).toBe(200);
-    expect(s.sessionCalls).toContainEqual(["from", "posts"]);
-    expect(s.sessionCalls).toContainEqual(["select", FEED_POST_SELECT]);
-    expect(s.sessionCalls).toContainEqual(["eq", "tenant_id", "tenant-1"]);
+    expect(observed.reads).toHaveBeenCalledExactlyOnceWith("posts");
+    expect(observed.select).toHaveBeenCalledWith(FEED_POST_SELECT);
+    expect(s.sessionCalls).toContainEqual(["eq", "tenant_id", tenant]);
     expect(s.sessionCalls).toContainEqual(["eq", "status", "published"]);
-    expect(s.sessionCalls.some(([name]) => name === "or")).toBe(false);
-    expect(s.adminCalls).toEqual([]);
+    expect(observed.or).not.toHaveBeenCalled();
+    expect(observed.adminFrom).not.toHaveBeenCalled();
+    expect(observed.adminRpc).not.toHaveBeenCalled();
   });
 
   it("names the authors of the rows the caller read, and only those, through caller-token feed_post_authors with zero admin calls; a withheld worker's update carries no name or photo", async () => {
@@ -194,7 +213,8 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
 
     const body: unknown = await response.json();
 
-    expect(s.adminCalls).toEqual([]);
+    expect(observed.adminFrom).not.toHaveBeenCalled();
+    expect(observed.adminRpc).not.toHaveBeenCalled();
     expect(s.sessionCalls).toContainEqual([
       "rpc",
       "feed_post_authors",
@@ -215,18 +235,27 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
         author: null,
       }),
     ]);
-    expect(s.interactionClients).toEqual([sessionClient]);
+    expect(observed.reads).toHaveBeenCalledExactlyOnceWith("posts");
+    const sessionClient = observed.reads.mock.contexts[0];
+
+    expect(observed.commands).toHaveBeenCalledTimes(2);
+    expect(observed.commands).toHaveBeenNthCalledWith(
+      2,
+      "get_user_post_interactions",
+      { p_user_id: userId, p_post_ids: ["post-1", "post-2"] },
+    );
+    assert.strictEqual(observed.commands.mock.contexts[1], sessionClient);
   });
 
   it("reads one update by its id under the same organization, status and author checks, so a page can confirm what it saved (WP7 1b fix round, V1)", async () => {
     const id = "0b9c2d3e-4f50-4a61-8b72-93a4b5c6d7e8";
-    s.getAuthContext.mockResolvedValue(signedIn("missionary"));
+    caller.role = "missionary";
     const response = await GET(request(`?status=draft&id=${id}&limit=1`));
     expect(response.status).toBe(200);
     expect(s.sessionCalls).toContainEqual(["eq", "id", id]);
-    expect(s.sessionCalls).toContainEqual(["eq", "tenant_id", "tenant-1"]);
+    expect(s.sessionCalls).toContainEqual(["eq", "tenant_id", tenant]);
     expect(s.sessionCalls).toContainEqual(["eq", "status", "draft"]);
-    expect(s.sessionCalls).toContainEqual(["eq", "author_user_id", "user-1"]);
+    expect(s.sessionCalls).toContainEqual(["eq", "author_user_id", userId]);
 
     s.sessionCalls.length = 0;
     const refused = await GET(request("?status=draft&id=not-an-id"));
@@ -235,11 +264,11 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
   });
 
   it("reads a missionary's drafts as their own only, and refuses drafts to anyone else", async () => {
-    s.getAuthContext.mockResolvedValue(signedIn("missionary"));
+    caller.role = "missionary";
     await GET(request("?status=draft"));
-    expect(s.sessionCalls).toContainEqual(["eq", "author_user_id", "user-1"]);
+    expect(s.sessionCalls).toContainEqual(["eq", "author_user_id", userId]);
 
-    s.getAuthContext.mockResolvedValue(signedIn("donor"));
+    caller.role = "donor";
     const refused = await GET(request("?status=draft"));
     expect(refused.status).toBe(403);
   });
@@ -263,7 +292,7 @@ describe("AL-2680 fix round S5: the feed names its columns, and a reviewer's rea
     s.sessionRows = [
       {
         id: "post-1",
-        author_user_id: "user-1",
+        author_user_id: userId,
         review_state: "rejected",
         review_reason: "Names a village",
         worker_withheld: false,
@@ -276,21 +305,21 @@ describe("AL-2680 fix round S5: the feed names its columns, and a reviewer's rea
         worker_withheld: false,
       },
     ];
-    s.getAuthContext.mockResolvedValue(signedIn("missionary"));
+    caller.role = "missionary";
 
     const own: unknown = await (await GET(request("?status=published"))).json();
 
     expect(own).toHaveProperty(
       "posts.0",
       expect.objectContaining({
-        author_user_id: "user-1",
+        author_user_id: userId,
         review_reason: "Names a village",
       }),
     );
     expect(own).not.toHaveProperty("posts.1.author_user_id");
     expect(own).toHaveProperty("posts.1.review_reason", null);
 
-    s.getAuthContext.mockResolvedValue(signedIn("staff"));
+    caller.role = "staff";
 
     const staff: unknown = await (
       await GET(request("?status=published"))
@@ -304,7 +333,7 @@ describe("AL-2680 fix round S5: the feed names its columns, and a reviewer's rea
 describe("AL-2680 fix round A1: a submitted update is created once the command returned its id", () => {
   it("answers 201 with the update when naming its author fails, and logs the failure", async () => {
     const log = vi.spyOn(console, "error").mockReturnValue(undefined);
-    s.getAuthContext.mockResolvedValue(signedIn("missionary"));
+    caller.role = "missionary";
     s.sessionRows = [{ id: "post-new", worker_withheld: false }];
     s.authorError = { message: "author lookup detail" };
 
@@ -314,6 +343,7 @@ describe("AL-2680 fix round A1: a submitted update is created once the command r
         headers: {
           "content-type": "application/json",
           authorization: "Bearer feed-fixture",
+          "x-asym-role-class": caller.role,
         },
         body: JSON.stringify({
           content: JSON.stringify({
@@ -368,7 +398,7 @@ test("stores only supported legacy formatting and applies the same policy to row
     '<p title="a<b<c" style="color:red">News <strong>today</strong><video></video></p>';
 
   const expected = "<p>News <strong>today</strong></p>";
-  s.getAuthContext.mockResolvedValue(signedIn("missionary"));
+  caller.role = "missionary";
 
   const response = await POST(
     new NextRequest("https://missionary.example.test/api/posts", {
@@ -376,6 +406,7 @@ test("stores only supported legacy formatting and applies the same policy to row
       headers: {
         "content-type": "application/json",
         authorization: "Bearer feed-fixture",
+        "x-asym-role-class": caller.role,
       },
       body: JSON.stringify({ content }),
     }),

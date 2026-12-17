@@ -1,37 +1,12 @@
+import { BasePayload } from "../../../apps/admin/node_modules/payload/dist/index.js";
 import { assert, describe, expect, it, vi } from "vitest";
 
 type PresentationStep =
   typeof import("../../../apps/admin/src/cms/site-presentation-step.ts");
 
-type ServicePort =
-  typeof import("../../../apps/admin/src/cms/ports/service-port.ts");
-
-const h = vi.hoisted(() => ({
-  ensure:
-    vi.fn<
-      (
-        payload: { marker?: string },
-        args: Parameters<PresentationStep["ensureSitePresentation"]>[1],
-      ) => Promise<{ id: string }>
-    >(),
-  direct: vi.fn<ServicePort["createSitePresentation"]>(),
-}));
-
-vi.mock(
-  "../../../apps/admin/src/cms/site-presentation-step.ts",
-  async (original) => ({
-    ...(await original<PresentationStep>()),
-    ensureSitePresentation: h.ensure,
-  }),
-);
-
-vi.mock(
-  "../../../apps/admin/src/cms/ports/service-port.ts",
-  async (original) => ({
-    ...(await original<ServicePort>()),
-    createSitePresentation: h.direct,
-  }),
-);
+const h = {
+  ensure: vi.fn<PresentationStep["ensureSitePresentation"]>(),
+};
 
 const TENANT_A = "00000000-0000-0000-0000-000000000001";
 const TENANT_B = "00000000-0000-0000-0000-000000000002";
@@ -48,15 +23,18 @@ describe("AL-2679 WP6 rest: the local and CI fixtures present the seed's Sites",
     const { seedCmsFixtures } =
       await import("../../../scripts/cms/lib/cms-fixtures.mjs");
 
-    const payload = { marker: "payload" };
+    const payload = new BasePayload();
+    const directLookup = vi.spyOn(payload, "find");
+    const direct = vi.spyOn(payload, "create");
 
     const sites = [
       { id: SITE_1, tenantId: TENANT_A, isDefault: false, mediaId: NOT_A_SITE },
       { id: SITE_2, tenantId: TENANT_B, isDefault: false, mediaId: NOT_A_SITE },
     ];
 
-    const summary = await seedCmsFixtures(payload, sites);
-    expect(h.direct).not.toHaveBeenCalled();
+    const summary = await seedCmsFixtures(payload, sites, h.ensure);
+    expect(directLookup).not.toHaveBeenCalled();
+    expect(direct).not.toHaveBeenCalled();
     expect(h.ensure).toHaveBeenCalledTimes(2);
 
     for (const [index, site] of sites.entries()) {
@@ -85,14 +63,18 @@ describe("AL-2679 WP6 rest: the local and CI fixtures present the seed's Sites",
     const { seedCmsFixtures } =
       await import("../../../scripts/cms/lib/cms-fixtures.mjs");
 
-    await seedCmsFixtures({}, [
-      {
-        id: SITE_1.toUpperCase(),
-        tenantId: TENANT_A,
-        isDefault: false,
-        mediaId: NOT_A_SITE,
-      },
-    ]);
+    await seedCmsFixtures(
+      new BasePayload(),
+      [
+        {
+          id: SITE_1.toUpperCase(),
+          tenantId: TENANT_A,
+          isDefault: false,
+          mediaId: NOT_A_SITE,
+        },
+      ],
+      h.ensure,
+    );
     const firstCall = h.ensure.mock.calls[0];
     assert.isDefined(firstCall);
     const [, args] = firstCall;

@@ -1,24 +1,11 @@
 // @vitest-environment jsdom
-import type { JSDOM } from "jsdom";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { useState, useSyncExternalStore } from "react";
-import {
-  afterEach,
-  assert,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-declare const jsdom: JSDOM;
-
-vi.mock("react", async (importOriginal) => {
-  const react = await importOriginal<typeof import("react")>();
-
-  return { ...react, useSyncExternalStore: vi.fn(react.useSyncExternalStore) };
-});
+declare const jsdom: {
+  readonly cookieJar: { setCookieSync: (cookie: string, url: string) => void };
+};
 
 const reloadDocument = vi.fn();
 
@@ -43,11 +30,13 @@ function signalFor(value: string | null) {
   }
 }
 
-const fetchMock = vi.fn(async () => Response.json({}));
+const fetchMock = vi.fn<typeof fetch>(async () => {
+  throw new Error("A retired document must not send a request");
+});
+
 let errors: unknown[][] = [];
 
 beforeEach(() => {
-  vi.mocked(useSyncExternalStore).mockClear();
   reloadDocument.mockReset();
   vi.stubGlobal("location", {
     origin: document.location.origin,
@@ -80,6 +69,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
   signalFor(null);
   window.history.replaceState(null, "", "/");
+
+  if (fetchMock.mock.calls.length > 0) {
+    throw new Error("Unexpected fetch from a retired document");
+  }
 });
 
 describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's scope", () => {
@@ -113,11 +106,8 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
       expect(reads.at(-1)).toEqual(SCOPE);
       expect(screen.getByText("gifts of the first person")).toBeTruthy();
 
-      const firstCall = vi.mocked(useSyncExternalStore).mock.calls[0];
-      assert.isDefined(firstCall);
-      const [subscribe] = firstCall;
       const listener = vi.fn<() => void>();
-      const unsubscribe = subscribe(listener);
+      const unsubscribe = mod.subscribeRetired(listener);
       signalFor(null);
       act(rerender);
       expect(reads.at(-1)).toBeNull();

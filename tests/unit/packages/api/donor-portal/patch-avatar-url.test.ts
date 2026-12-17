@@ -1,3 +1,10 @@
+import { readFileSync } from "node:fs";
+import { z } from "zod";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "../admin/organization-funds-fixture";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import type { Json } from "@asym/database/types";
@@ -13,20 +20,20 @@ import {
 } from "vitest";
 import { PATCH } from "../../../../../packages/api/src/donor-portal";
 import { checkProfileImageUrl } from "../../../../../packages/api/src/profile/image-url";
-import type * as ImageUrl from "../../../../../packages/api/src/profile/image-url";
 
 type Row = Record<string, Json>;
 
-const m = vi.hoisted(() => ({
-  ctx: {} as Row,
+const m = {
   stored: { profile: null as string | null, donor: null as string | null },
   writes: [] as { table: string; values: Row }[],
   writeErrors: {} as Record<string, { message: string } | null>,
-  sessionRpc: vi.fn(),
+  sessionRpc: vi.fn<(name: string, args: Row) => void>(),
+  refuseAvatar: false,
+  storageUnset: false,
   getAdminClient: vi.fn(() => {
     throw new Error("Avatar changes must use the caller's session");
   }),
-}));
+};
 
 aroundEach(async (run) => {
   await runWithOperationResources(
@@ -34,52 +41,6 @@ aroundEach(async (run) => {
     run,
   );
 });
-
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: async () => m.ctx,
-  requestScopeOf: (ctx: Row) => ({
-    tenantId: ctx.tenantId,
-    userId: ctx.userId,
-  }),
-  requireAuth: () => undefined,
-  requireRole: () => undefined,
-  // AL-2675: the gates that replaced requireRole, stubbed alike.
-  requireCapability: () => undefined,
-  requireTenantAdministrator: () => undefined,
-  requireRoleClass: () => undefined,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: async () => ({ rpc: m.sessionRpc }),
-  }),
-);
-
-vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
-  resolveDonorPortalContext: async () => ({
-    profile: { id: "p-1", avatar_url: m.stored.profile },
-    donor: { id: "d-1", avatar_url: m.stored.donor },
-    loginId: U,
-  }),
-  readCurrentDonorAvatarState: async () => ({ state: "none", url: null }),
-  getDonorPortalSnapshot: async () => ({}),
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/profile/image-url",
-  async (importOriginal) => {
-    const actual = await importOriginal<typeof ImageUrl>();
-
-    return {
-      ...actual,
-      checkProfileImageUrl: vi.fn(actual.checkProfileImageUrl),
-    };
-  },
-);
 
 const ORIGIN = "https://proj.supabase.co";
 const T = "aaaaaaaa-0000-4000-8000-00000000000a";
@@ -89,15 +50,133 @@ const CUSTODY = `/api/media/${ASSET}`;
 const P = `${ORIGIN}/storage/v1/object/public/profiles`;
 const OWN = `${P}/avatars/${T}/${U}/x.webp`;
 
+const caller = {
+  ...administrator,
+  userId: U,
+  tenantId: T,
+  profileId: "p-1",
+  role: "donor",
+  staffRole: null,
+  isTenantAdmin: false,
+} as const;
+
+const failures: unknown[] = [];
+const row = z.record(z.string(), z.json());
+
+function readTable(url: URL) {
+  const params = url.searchParams;
+
+  if (url.pathname === "/rest/v1/profiles" && params.get("id") === "eq.p-1") {
+    if (m.storageUnset) {
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
+    }
+
+    return { id: "p-1", user_id: U, avatar_url: m.stored.profile };
+  }
+
+  if (
+    url.pathname === "/rest/v1/account_links" &&
+    params.get("tenant_id") === `eq.${T}` &&
+    params.get("user_id") === `eq.${U}`
+  ) {
+    return [{ party_id: "party-1" }];
+  }
+
+  if (
+    url.pathname === "/rest/v1/donors" &&
+    params.get("tenant_id") === `eq.${T}` &&
+    params.get("party_id") === "eq.party-1"
+  ) {
+    return [{ id: "d-1", tenant_id: T, avatar_url: m.stored.donor }];
+  }
+
+  if (
+    url.pathname === "/rest/v1/field_policies" ||
+    url.pathname === "/rest/v1/donor_feed_preferences"
+  ) {
+    return [];
+  }
+
+  throw new Error(`Unexpected avatar read ${url.pathname}`);
+}
+
+async function portalRequest(url: URL, request: Request) {
+  if (request.method === "GET") {
+    return Response.json(readTable(url));
+  }
+
+  if (
+    request.method !== "POST" ||
+    !url.pathname.startsWith("/rest/v1/rpc/") ||
+    url.search
+  ) {
+    throw new Error(`Unexpected avatar request ${url.pathname}`);
+  }
+
+  const name = url.pathname.slice("/rest/v1/rpc/".length);
+  const args = row.parse(await request.json());
+
+  switch (name) {
+    case "donor_own_avatar_state": {
+      return Response.json([{ state: "none", asset_id: null }]);
+    }
+
+    case "donor_own_giving_years":
+    case "donor_own_pledges":
+    case "donor_own_gift_page": {
+      return Response.json([]);
+    }
+
+    case "donor_own_lifetime": {
+      return Response.json([{ given_cents: 0, gift_count: 0 }]);
+    }
+
+    default: {
+      m.sessionRpc(name, args);
+    }
+  }
+
+  if (name === "admit_donor_avatar_finalize") {
+    return m.refuseAvatar
+      ? Response.json({ code: "42501", message: "not owned" }, { status: 403 })
+      : Response.json(null);
+  }
+
+  if (name === "resolve_signed_in_media_access") {
+    return Response.json(true);
+  }
+
+  if (name !== "update_donor_portal_profile") {
+    throw new Error(`Unexpected avatar command ${name}`);
+  }
+
+  for (const [table, values] of [
+    ["profiles", args.p_profile_patch],
+    ["donors", args.p_donor_patch],
+  ] as const) {
+    const patchValues = row.parse(values ?? {});
+
+    if (Object.keys(patchValues).length > 0) {
+      m.writes.push({ table, values: patchValues });
+    }
+  }
+
+  const failure = m.writeErrors.profiles ?? m.writeErrors.donors;
+
+  return failure
+    ? Response.json(failure, { status: 400 })
+    : Response.json({ tenant_id: T, donor_id: "d-1", profile_id: "p-1" });
+}
+
 async function patch(body: Row) {
-  m.ctx = { userId: U, tenantId: T, profileId: "p-1", role: "donor" };
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
 
   const res = await PATCH(
     new NextRequest("https://app.test/api/donor/portal", {
       method: "PATCH",
       headers: {
         "content-type": "application/json",
-        authorization: "Bearer test-token",
+        ...callerHeaders(caller, "test-token"),
       },
       body: JSON.stringify(body),
     }),
@@ -105,6 +184,9 @@ async function patch(body: Row) {
 
   const payload: unknown = await res.json();
   expect(m.getAdminClient).not.toHaveBeenCalled();
+  expect(process.env.NEXT_PUBLIC_SUPABASE_URL).toBe(
+    m.storageUnset ? undefined : ORIGIN,
+  );
 
   return { status: res.status, body: payload };
 }
@@ -113,53 +195,27 @@ const avatarWrites = () =>
   m.writes.filter((w) => "avatar_url" in w.values).map((w) => w.table);
 
 beforeEach(() => {
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
-  vi.mocked(checkProfileImageUrl).mockClear();
-  m.sessionRpc.mockReset();
-  m.sessionRpc.mockImplementation(
-    async (
-      name: string,
-      args?: { p_profile_patch?: Row | null; p_donor_patch?: Row | null },
-    ) => {
-      if (name === "admit_donor_avatar_finalize") {
-        return { data: null, error: null };
-      }
+  const serve = callerFetch(caller, portalRequest, "test-token");
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
 
-      if (name === "resolve_signed_in_media_access") {
-        return { data: true, error: null };
-      }
-
-      if (name === "update_donor_portal_profile") {
-        const pPatch = args?.p_profile_patch ?? {};
-        const dPatch = args?.p_donor_patch ?? {};
-
-        if (Object.keys(pPatch).length > 0) {
-          m.writes.push({ table: "profiles", values: pPatch });
+        if (new URL(request.url).origin !== ORIGIN) {
+          throw new Error("Unexpected avatar destination");
         }
 
-        if (Object.keys(dPatch).length > 0) {
-          m.writes.push({ table: "donors", values: dPatch });
-        }
-
-        if (m.writeErrors.profiles || m.writeErrors.donors) {
-          return {
-            data: null,
-            error: m.writeErrors.profiles ?? m.writeErrors.donors,
-          };
-        }
-
-        return {
-          data: { tenant_id: T, donor_id: "d-1", profile_id: "p-1" },
-          error: null,
-        };
+        return await serve(request);
+      } catch (error) {
+        failures.push(error);
+        throw error;
       }
-
-      return {
-        data: { avatar_url: CUSTODY },
-        error: null,
-      };
     },
   );
+  m.sessionRpc.mockClear();
+  m.refuseAvatar = false;
+  m.storageUnset = false;
   m.writes = [];
   m.writeErrors = {};
   m.stored = { profile: `${P}/avatars/${U}-123.webp`, donor: null };
@@ -167,12 +223,27 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  const rejected = failures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
 });
 
 describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
   it("attaches a canonical custody avatar inside the one update_donor_portal_profile call without direct table avatar writes", async () => {
+    using urls = vi.spyOn(globalThis, "URL");
     const r = await patch({ avatarUrl: CUSTODY });
+    expect(urls).not.toHaveBeenCalledWith(CUSTODY);
     expect(r.status).toBe(200);
+    expect(r.body).toHaveProperty("saved", true);
+    expect(r.body).toHaveProperty("portal", expect.any(Object));
+    expect(m.sessionRpc.mock.calls.map(([name]) => name)).toEqual([
+      "admit_donor_avatar_finalize",
+      "resolve_signed_in_media_access",
+      "update_donor_portal_profile",
+    ]);
     expect(m.sessionRpc).toHaveBeenCalledWith("update_donor_portal_profile", {
       p_tenant_id: T,
       p_profile_patch: {},
@@ -182,7 +253,26 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
       "set_donor_avatar",
       expect.anything(),
     );
-    expect(checkProfileImageUrl).not.toHaveBeenCalled();
+
+    const route = readFileSync(
+      new URL(
+        "../../../../../packages/api/src/donor-portal/index.ts",
+        import.meta.url,
+      ),
+      "utf-8",
+    );
+
+    expect(route).not.toContain("checkProfileImageUrl");
+    expect(route).not.toContain("profile/image-url");
+    expect(() =>
+      checkProfileImageUrl(CUSTODY, {
+        purpose: "avatars",
+        tenantId: T,
+        userId: U,
+        stored: [m.stored.profile, m.stored.donor],
+      }),
+    ).toThrow("Image URL must be an uploaded avatar");
+    expect(urls).toHaveBeenCalledWith(CUSTODY);
     expect(avatarWrites()).toEqual([]);
   });
 
@@ -213,6 +303,14 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
       const r = await patch({ phone: "555-0100", avatarUrl: X });
       expect(r.status).toBe(200);
       expect(m.writes.length).toBeGreaterThan(0);
+      expect(m.sessionRpc).toHaveBeenCalledExactlyOnceWith(
+        "update_donor_portal_profile",
+        {
+          p_tenant_id: T,
+          p_profile_patch: { phone: "555-0100" },
+          p_donor_patch: { phone: "555-0100" },
+        },
+      );
       expect(avatarWrites()).toEqual([]);
       expect(m.sessionRpc).not.toHaveBeenCalledWith(
         "set_donor_avatar",
@@ -222,17 +320,20 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
   );
 
   it("rejects legacy public URL even when NEXT_PUBLIC_SUPABASE_URL is unset; null still clears inside update_donor_portal_profile", async () => {
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
+    m.storageUnset = true;
     const r = await patch({ firstName: "Changed", avatarUrl: OWN });
     expect(r.status).toBe(400);
     expect(m.writes).toEqual([]);
     expect(m.sessionRpc).not.toHaveBeenCalled();
     expect((await patch({ avatarUrl: null })).status).toBe(200);
-    expect(m.sessionRpc).toHaveBeenCalledWith("update_donor_portal_profile", {
-      p_tenant_id: T,
-      p_profile_patch: {},
-      p_donor_patch: { avatar_asset_id: null },
-    });
+    expect(m.sessionRpc).toHaveBeenCalledExactlyOnceWith(
+      "update_donor_portal_profile",
+      {
+        p_tenant_id: T,
+        p_profile_patch: {},
+        p_donor_patch: { avatar_asset_id: null },
+      },
+    );
     expect(m.sessionRpc).not.toHaveBeenCalledWith(
       "set_donor_avatar",
       expect.anything(),
@@ -241,13 +342,7 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
   });
 
   it("returns 400 without mutating profiles or donors when avatar pre-verification refuses ownership or readiness", async () => {
-    m.sessionRpc.mockImplementation(async (name: string) => {
-      if (name === "admit_donor_avatar_finalize") {
-        return { data: null, error: { code: "42501", message: "not owned" } };
-      }
-
-      return { data: null, error: null };
-    });
+    m.refuseAvatar = true;
 
     const r = await patch({
       firstName: "Changed",
@@ -256,6 +351,9 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
     });
 
     expect(r.status).toBe(400);
+    expect(m.sessionRpc.mock.calls).toEqual([
+      ["admit_donor_avatar_finalize", { p_tenant_id: T, p_asset_id: ASSET }],
+    ]);
     expect(m.writes).toEqual([]);
     expect(m.sessionRpc).not.toHaveBeenCalledWith(
       "set_donor_avatar",

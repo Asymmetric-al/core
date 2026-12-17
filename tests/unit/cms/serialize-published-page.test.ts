@@ -36,6 +36,7 @@ describe("serializePublishedPageLike (D-18: WP6 part 2b gives pages a family ins
           headline: "Give",
           copy: "Support the work",
           buttonLabel: "Give now",
+          // oxlint-disable-next-line no-script-url -- AL-2728: The published CTA must not keep this literal script address.
           buttonHref: "javascript:alert(1)",
           openInNewTab: true,
         },
