@@ -68,10 +68,6 @@ if (!localStorageDescriptor || "get" in localStorageDescriptor) {
 }
 
 beforeEach(() => {
-  if (typeof MouseEvent !== "undefined") {
-    globalThis.PointerEvent ??= MouseEvent as typeof PointerEvent;
-  }
-
   if (
     typeof Element !== "undefined" &&
     (Element.prototype.getAnimations === undefined ||
