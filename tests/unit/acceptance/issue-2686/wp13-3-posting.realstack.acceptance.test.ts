@@ -308,6 +308,51 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
+    it("waits for the database clock before claiming the next gift chunk", async () => {
+      const { w, targets } = await fresh();
+
+      const rows = Array.from({ length: 6 }, (_, i) =>
+        giftRow(SOURCE, `g-${i + 1}`, targets),
+      );
+
+      const sealed = await sealGiftFile(db, w.A.admin, SOURCE, rows);
+      ok(await commitSealed(db, w.A.admin, sealed));
+
+      const first = await applyUntilSettled(db, sealed.batchId, 1);
+      expect(first.ticks.map(ok)).toEqual([
+        { state: "committing", cursor: 5, problem: null },
+      ]);
+
+      const { rows: scheduled } = await db.query<{
+        due: string;
+        attempt: number;
+      }>(
+        `UPDATE private.import_batches
+            SET next_at = clock_timestamp() + interval '750 milliseconds'
+          WHERE tenant_id = $1 AND id = $2 AND state = 'committing' AND phase = 'apply'
+            AND cursor = 5 AND lease_until IS NULL AND problem IS NULL
+          RETURNING next_at::text AS due, attempt::int`,
+        [w.A.tenant, sealed.batchId],
+      );
+
+      expect(scheduled).toHaveLength(1);
+
+      const last = await applyUntilSettled(db, sealed.batchId, 1);
+      expect(last.ticks.map(ok)).toEqual([
+        { state: "committed", cursor: 6, problem: null },
+      ]);
+
+      const { rows: settled } = await db.query(
+        `SELECT committed_at >= $3::timestamptz AS on_time, attempt::int, failures
+           FROM private.import_batches WHERE tenant_id = $1 AND id = $2`,
+        [w.A.tenant, sealed.batchId, scheduled[0]!.due],
+      );
+
+      expect(settled).toEqual([
+        { on_time: true, attempt: scheduled[0]!.attempt + 1, failures: 0 },
+      ]);
+    });
+
     async function peerDonor(
       side: ImportWorld["A"],
       donor: string,
