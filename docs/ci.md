@@ -230,22 +230,21 @@ production-targeting push always select full mode:
 10. `verify:down-sql-ownership`
 11. `verify:migration-expand-only`
 12. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
-13. `lint` (typed Oxlint + `lint:residual` + `lint:query` + `lint:ui`)
-14. `verify:lint-pending` (no-growth and clean-entry check against `tooling/quality/pending.json`)
-15. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
-16. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
-17. `verify:data-boundary`
-18. `verify:cms-public-sole-entry`
-19. `verify:cms-override-inventory`
-20. `verify:workspace-contract`
-21. `verify:bun-lock-drift`
-22. `verify:eslint`
-23. `verify:shadcn-config`
-24. `typecheck`
-25. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
-26. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
-27. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
-28. `test:oracles` (the oracle laws with the fixed seed), as its own stage
+13. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
+14. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
+15. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
+16. `verify:data-boundary`
+17. `verify:cms-public-sole-entry`
+18. `verify:cms-override-inventory`
+19. `verify:workspace-contract`
+20. `verify:bun-lock-drift`
+21. `verify:eslint`
+22. `verify:shadcn-config`
+23. `typecheck`
+24. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
+25. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
+26. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
+27. `test:oracles` (the oracle laws with the fixed seed), as its own stage
 
 The shadcn upstream review (`bun run verify:shadcn-diff`) is not a preflight
 stage or a GitHub check. It compares every installed component with the public
@@ -273,7 +272,7 @@ without the network:
    (scoped)
 4. `openspec:validate`, `verify:openspec-deltas`, `verify:oracles` (scoped)
 5. Repository lint (`bun run lint`, uncached from the root, as pull-request CI runs it)
-6. `verify:lint-pending`, `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
+6. `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
    `verify:cms-public-sole-entry`, `verify:cms-override-inventory`, `verify:workspace-contract` (scoped);
    `verify:bun-lock-drift`, `verify:shadcn-config`
 7. Typecheck of the affected workspaces (`turbo run typecheck --affected`)
@@ -492,9 +491,9 @@ bun run openspec:validate
 
 ### `lint`
 
-- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, followed by `lint:residual`, `lint:query`, and `lint:ui`), then `bun run verify:lint-pending` (refusing new or widened pending scopes and requiring clean-entry deletion against `LINT_PENDING_BASE`), then `bun run verify:comments` (the comment ratchet: comments are banned in first-party TypeScript and JavaScript, so no file under `apps/`, `packages/`, `scripts/`, `tests/`, `tooling/` or the repository root may hold more comments than it does on the base branch, and `tooling/eslint-config/comment-baseline.json` must match the tree), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
+- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, followed by `lint:residual`, `lint:query`, and `lint:ui`), then `bun run verify:comments` (the comment ratchet: comments are banned in first-party TypeScript and JavaScript, so no file under `apps/`, `packages/`, `scripts/`, `tests/`, `tooling/` or the repository root may hold more comments than it does on the base branch, and `tooling/eslint-config/comment-baseline.json` must match the tree), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
 - _Why it exists:_ Enforces consistent code quality and prevents architecture, workspace, and ESLint config drift.
-- _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:lint-pending`, `bun run verify:comments` (after deleting comments, `bun run verify:comments -- --write` lowers the baseline), `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
+- _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:comments` (after deleting comments, `bun run verify:comments -- --write` lowers the baseline), `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
 
 ### `typecheck`
 

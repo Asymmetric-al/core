@@ -177,6 +177,23 @@ test.each([
 const cleanSummary =
   "Found 0 warnings and 0 errors.\nFinished in 1ms on 1 file with 1 rule using 1 thread.\n";
 
+test("refuses fixes when a protected assertion cannot be matched to a target", () => {
+  fakeOxlint(
+    1,
+    jsonReport([
+      {
+        ...fakeFinding,
+        filename: "elsewhere.test.ts",
+        code: "vitest(prefer-expect-resolves)",
+      },
+    ]),
+  );
+
+  const result = run("--fix", "--format", "json", "sample.js");
+  expect(result.status).toBe(2);
+  expect(result.stderr).toContain("elsewhere.test.ts");
+});
+
 test("rejects a rule diagnostic without a source label", () => {
   fakeOxlint(1, jsonReport([{ ...fakeFinding, labels: [] }]));
   expect(run("--format", "json", "sample.js").status).toBe(2);

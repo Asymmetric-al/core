@@ -120,62 +120,42 @@ imported content as data and SHALL fail without writing when the formatter is un
 
 ### Requirement: No Baseline Remains
 
-Rules that are not yet enforced during a migration SHALL be listed in one
-pending list that names an owning task for each entry. A migration SHALL NOT be
-reported complete while the list has an entry or while any suppression file or
-count baseline it introduced remains. A permanent exception SHALL be narrow and
-SHALL state its semantic reason.
+The root lint policy SHALL apply every rule to its declared scope. A change
+SHALL NOT reintroduce a pending list, a suppression file or a count allowance
+for migration findings. Permanent exceptions SHALL remain narrow and state
+their semantic reason. The existing shadcn ledger belongs to the UI bridge.
 
-#### Scenario: An entry is removed
+#### Scenario: A rule was formerly deferred in a workspace
 
-- **WHEN** a change removes an entry from the pending list
-- **THEN** a seeded violation of that rule fails through the root policy
-
-#### Scenario: Completion is claimed with pending rules
-
-- **WHEN** the pending list still has an entry
-- **THEN** the migration is reported as unfinished and the entry is named
+- **WHEN** the rule's seeded violation runs in that workspace through the root policy
+- **THEN** the rule reports the violation and its corrected example passes
 
 ### Requirement: Unenforced Paths Do Not Grow
 
-The paths on which a policy rule is not enforced SHALL NOT grow. A pending
-entry SHALL NOT cover a path where the repository already enforces its rule. A
-change SHALL NOT add an entry or widen one, with one exception.
+The paths on which a policy rule is not enforced SHALL NOT grow. A rule
+found off without a stated exception SHALL be turned on and its findings
+repaired. A change SHALL NOT restore a retired one-time exception.
 
-#### Scenario: A change adds a rule to the pending list
+#### Scenario: A change silently disables a rule
 
-- **WHEN** a change adds an entry to the pending list or widens an entry's
-  scope, and the verification does not admit that rule, workspace and owning
-  task as a one-time listing within its measured count
-- **THEN** the pending-list verification fails
+- **WHEN** a policy change leaves a previously checked path outside a rule's scope
+- **THEN** the corresponding seeded case fails or review rejects the change
 
-#### Scenario: An entry covers a path where its rule is enforced
+### Requirement: Typed Lint Reports Unused Directives
 
-- **WHEN** a pending entry's files can share a file with a path where the
-  repository enforces that entry's rule
-- **THEN** the root config refuses to load and the pending-list verification
-  fails
+A disable directive SHALL name a rule, an issue and the invariant it protects.
+The typed run SHALL fail on unused Oxlint directives. The untyped edit check
+SHALL leave that decision to the typed run.
 
-### Requirement: The One Exception Lists A Rule Found Off Once
+#### Scenario: An unused directive appears alongside a rule finding
 
-A policy rule found off on some paths with no entry and no stated exception
-SHALL be turned on there. Each of its remaining findings SHALL be repaired or
-listed once, in an entry that names its owning task, is capped at its measured
-count and is admitted by name by the pending-list verification. An entry
-admitted this way that is later deleted SHALL NOT be added again.
+- **WHEN** typed lint reports a stale directive without a rule code and a normal rule finding
+- **THEN** the launcher returns the findings status and reports both source locations
 
-#### Scenario: A rule is found off without an entry
+#### Scenario: A directive suppresses a type-aware rule
 
-- **WHEN** a policy rule is found off on some paths with no pending entry and no
-  stated exception
-- **THEN** the rule is turned on there, and each remaining finding is repaired
-  or listed in a one-time entry that names its owning task, is capped at its
-  measured count and covers no path where the repository enforces the rule
-
-#### Scenario: A deleted one-time entry is added again
-
-- **WHEN** a change adds back a one-time entry that an earlier change deleted
-- **THEN** the pending-list verification fails
+- **WHEN** the typed rule needs the directive and the untyped run cannot evaluate the rule
+- **THEN** neither run reports the directive as unused
 
 ### Requirement: Repairs Preserve Behavior
 
@@ -190,6 +170,11 @@ reviewed by a reviewer other than its author.
 
 - **WHEN** a repair edits code that compares an amount, filters by tenant or checks a permission
 - **THEN** a test fails for the wrong amount, tenant or permission before the repair is accepted
+
+#### Scenario: An assertion carries a failure message
+
+- **WHEN** the manual fixer sees a promise assertion whose conversion could discard the message
+- **THEN** it preserves the assertion and reports the rule for manual repair
 
 #### Scenario: A repair loosens a test
 

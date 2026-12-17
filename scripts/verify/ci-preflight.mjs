@@ -44,7 +44,7 @@ const AFFECTED_FILTERS = [
  * runtime -> format -> skills:verify -> verify:phase25-spec -> verify:phase27-spec -> verify:phase28-spec
  * -> openspec:validate -> verify:openspec-deltas -> verify:oracles -> verify:down-sql-ownership
  * -> verify:migration-expand-only -> verify:supabase-client-inventory -> lint (typed Oxlint and the
- * ESLint bridges) -> verify:lint-pending -> verify:comments
+ * ESLint bridges) -> verify:comments
  * -> verify:service-role-clients -> verify:data-boundary
  * -> verify:cms-public-sole-entry -> verify:cms-override-inventory
  * -> verify:workspace-contract -> verify:bun-lock-drift
@@ -108,10 +108,6 @@ const stages = [
   {
     id: "lint",
     script: "lint",
-  },
-  {
-    id: "verify-lint-pending",
-    script: "verify:lint-pending",
   },
   {
     id: "verify-comments",
@@ -270,17 +266,6 @@ const STAGE_INPUTS = {
     "supabase/migrations/",
     "scripts/verify/down-sql-ownership.mjs",
     "scripts/lib/sql-signature.mjs",
-  ],
-  "verify-lint-pending": [
-    "oxlint.config.mts",
-    "tooling/",
-    "scripts/",
-    "apps/",
-    "packages/",
-    "tests/",
-    ".oss-scanner/",
-    /(?:^|\/)tsconfig[^/]*\.json$/,
-    /^[^/]+\.(?:[cm]?[jt]s|[jt]sx)$/,
   ],
   "verify-migration-expand-only": [
     "supabase/migrations/",

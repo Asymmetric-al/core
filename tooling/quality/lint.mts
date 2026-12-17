@@ -475,7 +475,7 @@ function classifyOutput(stdout: string, json: boolean) {
         "diagnostics" in report
       )
     ) {
-      return 2;
+      return { status: 2, diagnostics: [] };
     }
 
     if (
@@ -489,13 +489,65 @@ function classifyOutput(stdout: string, json: boolean) {
       !report.diagnostics.every(sourceDiagnostic) ||
       (report.number_of_files === 0 && report.diagnostics.length > 0)
     ) {
-      return 2;
+      return { status: 2, diagnostics: [] };
     }
 
-    return report.diagnostics.length ? 1 : 0;
+    return {
+      status: report.diagnostics.length ? 1 : 0,
+      diagnostics: report.diagnostics,
+    };
   }
 
-  return classifyText(stdout);
+  return { status: classifyText(stdout), diagnostics: [] };
+}
+
+function runOxlint(args: string[], env: NodeJS.ProcessEnv, json: boolean) {
+  const result = spawnSync(bin("oxlint"), args, {
+    cwd: root,
+    env,
+    shell: false,
+    maxBuffer: constants.MAX_STRING_LENGTH,
+  });
+
+  const print = () => {
+    if (Buffer.isBuffer(result.stdout) && result.stdout.length > 0) {
+      process.stdout.write(result.stdout);
+    }
+
+    if (Buffer.isBuffer(result.stderr) && result.stderr.length > 0) {
+      process.stderr.write(result.stderr);
+    }
+  };
+
+  try {
+    if (result.error) {
+      throw result.error;
+    }
+
+    if (result.signal) {
+      throw new Error(`Oxlint terminated by ${result.signal}`);
+    }
+
+    const { status, diagnostics } = classifyOutput(
+      result.stdout.toString(),
+      json,
+    );
+
+    if (status === 2 || result.stderr.length > 0) {
+      throw new Error(
+        "Oxlint returned an unclassified diagnostic or invalid report",
+      );
+    }
+
+    if (result.status !== status) {
+      throw new Error(`Oxlint failed (exit ${result.status})`);
+    }
+
+    return { status, diagnostics, print };
+  } catch (error) {
+    print();
+    throw error;
+  }
 }
 
 export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
@@ -573,62 +625,79 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
     ];
 
     if (typed) {
-      args.push("--type-aware");
+      args.push(
+        "--type-aware",
+        "--report-unused-disable-directives-severity=error",
+      );
     }
+
+    const targets = paths.length ? paths : ["."];
+
+    // Always name the format: under GitHub Actions Oxlint otherwise switches to its `github`
+    // reporter, which drops the tool-failure text classified below.
+    const lint = (files: string[], format: "json" | "default", write = false) =>
+      runOxlint(
+        [
+          ...args,
+          ...(write ? ["--fix"] : []),
+          "--format",
+          format,
+          ...(paths.length ? ["--no-error-on-unmatched-pattern"] : []),
+          "--",
+          ...files,
+        ],
+        env,
+        format === "json",
+      );
 
     // --fix is a manual command for a trusted checkout. Its scope checks guard against mistakes, not a
     // hostile tree: a path swapped for a link after the check still reaches Oxlint. Hooks and CI never pass --fix.
     if (fix) {
-      checkFixScope(paths.length ? paths : ["."]);
-      args.push("--fix");
+      checkFixScope(targets);
+      const preview = lint(targets, "json");
+
+      const manual = preview.diagnostics
+        .filter(({ code }) => code === "vitest(prefer-expect-resolves)")
+        .map(({ filename }) =>
+          path.normalize(filename).split(path.sep).join("/"),
+        );
+
+      if (manual.length) {
+        const covers = (name: string, file: string) =>
+          name === "." || file === name || file.startsWith(`${name}/`);
+
+        const unmatched = manual.find(
+          (file) => !targets.some((name) => covers(name, file)),
+        );
+
+        if (unmatched !== undefined) {
+          preview.print();
+
+          throw new Error(
+            `Cannot match protected assertion to a fix target: ${unmatched}`,
+          );
+        }
+
+        const safe = targets.filter(
+          (name) => !manual.some((file) => covers(name, file)),
+        );
+
+        if (safe.length) {
+          lint(safe, "json", true);
+        } else if (json) {
+          preview.print();
+
+          return preview.status;
+        }
+
+        fix = false;
+      }
     }
 
-    // Always name the format: under GitHub Actions Oxlint otherwise switches to its `github`
-    // reporter, which drops the tool-failure text classified below.
-    args.push("--format", json ? "json" : "default");
+    const result = lint(targets, json ? "json" : "default", fix);
+    result.print();
 
-    if (paths.length) {
-      args.push("--no-error-on-unmatched-pattern");
-    }
-
-    args.push("--", ...(paths.length ? paths : ["."]));
-
-    const result = spawnSync(bin("oxlint"), args, {
-      cwd: root,
-      env,
-      shell: false,
-      maxBuffer: constants.MAX_STRING_LENGTH,
-    });
-
-    if (Buffer.isBuffer(result.stdout) && result.stdout.length > 0) {
-      process.stdout.write(result.stdout);
-    }
-
-    if (Buffer.isBuffer(result.stderr) && result.stderr.length > 0) {
-      process.stderr.write(result.stderr);
-    }
-
-    if (result.error) {
-      throw result.error;
-    }
-
-    if (result.signal) {
-      throw new Error(`Oxlint terminated by ${result.signal}`);
-    }
-
-    const classification = classifyOutput(result.stdout.toString(), json);
-
-    if (classification === 2 || result.stderr.length > 0) {
-      throw new Error(
-        "Oxlint returned an unclassified diagnostic or invalid report",
-      );
-    }
-
-    if (result.status === classification) {
-      return classification;
-    }
-
-    throw new Error(`Oxlint failed (exit ${result.status})`);
+    return result.status;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
 

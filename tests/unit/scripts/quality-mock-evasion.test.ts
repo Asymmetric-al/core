@@ -149,7 +149,9 @@ test("uses denied vi mock methods", async () => {
 
       expect(byFile("tests/unit/mk1-evasion-alias.test.ts")).toEqual([
         "core-testing(no-mock-evasion)",
+        "anti-slop(no-module-mocking)",
         "core-testing(no-mock-evasion)",
+        "anti-slop(no-module-mocking)",
         "core-testing(no-mock-evasion)",
         "core-testing(no-mock-evasion)",
         "core-testing(no-mock-evasion)",
@@ -234,11 +236,11 @@ test("allows legitimate spies and namespace usage", () => {
             `import * as subject from "./subject";
 import { expect, test, vi } from "vitest";
 
-function helper(vi: { mock(target: string): void }) {
+function helper(vi: { mock: (target: string) => void }) {
   vi.mock("./shadowed");
 }
 
-function spyShadowed(subject: { run(): number }) {
+function spyShadowed(subject: { run: () => number }) {
   return vi.spyOn(subject, "run");
 }
 

@@ -14,6 +14,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  invoke,
   policyFiles,
   removeFixture,
   root,
@@ -36,7 +37,6 @@ function createFixFixture() {
     ...policyFiles,
     "tooling/quality/lint.mts",
     "tooling/quality/fix.mts",
-    "tooling/quality/pending.json",
     "oxfmt.config.mts",
     "scripts/lib/format-options.mts",
     ".prettierignore",
@@ -141,6 +141,56 @@ describe("tooling/quality/fix.mts", () => {
       );
 
       expect(recheck.status).toBe(0);
+    },
+  );
+
+  it(
+    "preserves a Vitest failure message and still fixes a safe sibling",
+    { timeout },
+    () => {
+      const directory = createFixFixture();
+      const risky = "tests/unit/checkout [probe].test.ts";
+      const sibling = "tests/unit/twin.test.ts";
+
+      const source = [
+        'import { expect, test } from "vitest";',
+        "",
+        'test("reports the context", async () => {',
+        "  const promise = Promise.resolve(2);",
+        '  const context = "calculation";',
+        "  expect(await promise, context).not.toBe(3);",
+        "});",
+        "",
+      ].join("\n");
+
+      mkdirSync(path.join(directory, "tests/unit"), { recursive: true });
+      writeFileSync(path.join(directory, risky), source);
+
+      const typed = invoke(
+        ["--typed", "--fix", "--format", "json", "tests/unit"],
+        directory,
+        path.join(directory, "tooling/quality/lint.mts"),
+      );
+
+      expect(typed.status, typed.output).toBe(1);
+      expect(JSON.parse(typed.stdout)).toMatchObject({
+        diagnostics: [{ code: "vitest(prefer-expect-resolves)" }],
+      });
+      expect(readFileSync(path.join(directory, risky), "utf-8")).toBe(source);
+
+      writeFileSync(
+        path.join(directory, sibling),
+        'export let message = "vitest(prefer-expect-resolves)";\n',
+      );
+      const result = runFix(directory, [risky, sibling]);
+      expect(result.status, result.stderr + result.stdout).toBe(1);
+      expect(
+        result.stdout.match(/vitest\(prefer-expect-resolves\)/g),
+      ).toHaveLength(1);
+      expect(readFileSync(path.join(directory, risky), "utf-8")).toBe(source);
+      expect(readFileSync(path.join(directory, sibling), "utf-8")).toBe(
+        'export const message = "vitest(prefer-expect-resolves)";\n',
+      );
     },
   );
 
