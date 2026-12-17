@@ -435,6 +435,10 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
         };
       }
 
+      if (fn === "staff_receipt_delivery_states") {
+        return { data: [], error: null };
+      }
+
       throw new Error(`Unexpected contribution RPC ${fn}`);
     });
 
@@ -493,6 +497,19 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
       p_tenant_id: tenantId,
       p_donation_ids: [donationId],
     });
+    expect(
+      sessionRpc.mock.calls.filter(
+        ([name]) => name === "staff_receipt_delivery_states",
+      ),
+    ).toEqual([
+      [
+        "staff_receipt_delivery_states",
+        {
+          p_contribution_ids: [donationId],
+          p_include_attempts: true,
+        },
+      ],
+    ]);
     expect(serviceClient).not.toHaveBeenCalled();
   });
 
