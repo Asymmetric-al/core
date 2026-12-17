@@ -32,7 +32,8 @@
 -- moment the migration holds it, without a scan or rewrite. The tables include the large
 -- tables public.donors, public.parties, public.posted_gifts,
 -- public.posted_gift_lines, public.gift_receipt_facts, public.staged_gifts,
--- public.donations, public.donation_saga_outbox, public.notification_queue and
+-- public.donations, public.recurring_groups, public.donation_saga_outbox,
+-- public.notification_queue and
 -- public.contribution_operation_audit_events. lock_timeout is 5s, so a busy
 -- table fails the migration instead of queueing writers behind it. CREATE OR
 -- REPLACE FUNCTION, ALTER FUNCTION OWNER and GRANT take catalog locks only.
@@ -54,7 +55,14 @@
 --          SELECT pg_catalog.count(*) FROM pg_catalog.pg_trigger AS t
 --           WHERE t.tgname LIKE 'import\_person\_touch\_%'
 --             AND NOT t.tgisinternal
---        ) = 59
+--        ) = 60
+--    AND EXISTS (
+--          SELECT 1 FROM pg_catalog.pg_trigger AS t
+--           WHERE t.tgrelid = 'public.recurring_groups'::regclass
+--             AND t.tgname = 'import_person_touch_donor_id'
+--             AND t.tgfoid = 'private.import_person_touch()'::regprocedure
+--             AND t.tgenabled = 'O'
+--        )
 --    AND (
 --          SELECT pg_catalog.strpos(p.prosrc, 'import_archived_at') FROM pg_catalog.pg_proc AS p
 --           WHERE p.oid = 'public.unreviewed_worker_security_levels()'::regprocedure
@@ -129,6 +137,7 @@
 -- DROP TRIGGER IF EXISTS import_person_touch_missionary_id ON public.donation_saga_outbox;
 -- DROP TRIGGER IF EXISTS import_person_touch_missionary_id ON public.posted_gift_lines;
 -- DROP TRIGGER IF EXISTS import_person_touch_donor_id ON public.donations;
+-- DROP TRIGGER IF EXISTS import_person_touch_donor_id ON public.recurring_groups;
 -- DROP TRIGGER IF EXISTS import_person_touch_donor_id ON public.follows;
 -- DROP TRIGGER IF EXISTS import_person_touch_donor_id ON public.donor_feed_preferences;
 -- DROP TRIGGER IF EXISTS import_person_touch_donor_id ON public.donor_activities;
@@ -1080,6 +1089,13 @@ CREATE OR REPLACE TRIGGER import_person_touch_missionary_id
 
 CREATE OR REPLACE TRIGGER import_person_touch_donor_id
   AFTER INSERT OR DELETE OR UPDATE OF donor_id ON public.donations
+  FOR EACH ROW
+  EXECUTE FUNCTION private.import_person_touch('donor', 'donor_id', 'latch');
+
+-- A monthly payment can bind a donor before staff resolve its allocation.
+-- Such a donor is already in use even if there is no donation row yet.
+CREATE OR REPLACE TRIGGER import_person_touch_donor_id
+  AFTER INSERT OR DELETE OR UPDATE OF donor_id ON public.recurring_groups
   FOR EACH ROW
   EXECUTE FUNCTION private.import_person_touch('donor', 'donor_id', 'latch');
 
