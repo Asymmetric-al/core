@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import {
   FRONT_ORIGIN_HEADER,
@@ -15,6 +16,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
@@ -290,5 +292,14 @@ describe.each([
       expect(response.headers.get("location")).toBeNull();
       expect(parseAddress).toHaveBeenCalledExactlyOnceWith(`/${TA}/x`);
     });
+  },
+);
+
+test.each(["apps/admin/proxy.ts", "apps/missionary/proxy.ts"])(
+  "%s declares the request as its only parameter, with no default a caller could replace",
+  (entry) => {
+    expect(readFileSync(entry, "utf-8")).toMatch(
+      /export async function proxy\(request: NextRequest\) \{/,
+    );
   },
 );

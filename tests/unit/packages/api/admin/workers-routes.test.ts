@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { serviceClient } from "./staff-clients";
 import { staffRequests } from "./staff-requests";
 import { getCurrentScope } from "@sentry/nextjs";
@@ -29,7 +31,10 @@ import {
   POST_REVEAL as revealIdentity,
 } from "../../../../../packages/api/src/admin/workers/commands";
 import { inviteEnvelopeSchema } from "../../../../../packages/api/src/admin/workers/envelopes";
-import { inviteNotPermitted } from "../../../../../packages/api/src/admin/workers/contract";
+import {
+  INVITE_CAPABILITIES,
+  inviteNotPermitted,
+} from "../../../../../packages/api/src/admin/workers/contract";
 import {
   GET,
   GET_LEGAL_ENTITIES,
@@ -1708,6 +1713,23 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
     expect(refused.status).toBe(403);
     expect(from).not.toHaveBeenCalled();
+  });
+
+  it("checks each invite capability under its own name, so holding one cannot pass for the other", () => {
+    const source = readFileSync(
+      "packages/api/src/admin/workers/commands.ts",
+      "utf-8",
+    );
+
+    const checked = [
+      ...source.matchAll(
+        /"([\w.]+)":\s*hasContextCapability\(\s*auth,\s*"([\w.]+)",?\s*\)/g,
+      ),
+    ].map((match) => [match[1], match[2]]);
+
+    expect(checked).toEqual(
+      INVITE_CAPABILITIES.map((capability) => [capability, capability]),
+    );
   });
 
   it("W5 (fix round of 2869): the invite route asks for both capabilities before it reads the worker: a staff row holding neither gets 403 naming both (proposed text), never 409 for a worker with a login, and nothing is read or called (red: it passes on Restrict publication alone and answers in that permission's words)", async () => {

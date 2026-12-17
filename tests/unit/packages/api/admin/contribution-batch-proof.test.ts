@@ -88,7 +88,7 @@ test("requires each HTTP entry to the contribution action or batch engine to use
 
   for (const file of readdirSync("packages/api/src", { recursive: true })
     .map(String)
-    .filter((name) => name.endsWith("route.ts"))) {
+    .filter((name) => name.endsWith(".ts"))) {
     const source = readFileSync(path.join("packages/api/src", file), "utf-8");
 
     if (!/executeContributionAction|request_receipt_resends/.test(source)) {
