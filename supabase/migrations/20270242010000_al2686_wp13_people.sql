@@ -70,8 +70,9 @@
 -- Guard reach: tests/unit/acceptance/issue-2250/guard-reach/al-2686-wp13-people.json.
 --
 -- Down: roll back the application first, then any later WP13 lane that calls
--- these owners, and let no import batch be committing or reversing; then run as
--- the migrating postgres role:
+-- these owners, and let no import batch be committing or reversing. Keep the
+-- donor status check because archived donors retain their email after the
+-- Party archive column is removed. Run as the migrating postgres role:
 -- Down begins
 -- BEGIN;
 -- SET LOCAL lock_timeout = '5s';
@@ -94,11 +95,10 @@
 --             v_via := 'archived_donor';
 --           ELSIF v_donor_id IS NOT NULL THEN
 --             v_via := 'email_match';$before$;
---   v_after CONSTANT TEXT := $after$            v_via := 'another_login';
---           ELSIF v_donor_id IS NOT NULL THEN
---             v_via := 'email_match';$after$;
+--   v_after CONSTANT TEXT := pg_catalog.replace(v_before,
+--     E'\n               AND p.import_archived_at IS NULL', '');
 -- BEGIN
---   IF pg_catalog.cardinality(pg_catalog.string_to_array(v_definition, v_before)) <> 2 THEN
+--   IF v_after = v_before OR pg_catalog.cardinality(pg_catalog.string_to_array(v_definition, v_before)) <> 2 THEN
 --     RAISE EXCEPTION 'Expected exactly one email match branch in tenant_guard.money_apply_payment_event';
 --   END IF;
 --   EXECUTE pg_catalog.replace(v_definition, v_before, v_after);
@@ -790,7 +790,7 @@ ALTER FUNCTION tenant_guard.archive_import_person(UUID, UUID, BIGINT) OWNER TO p
 DO $guest$
 DECLARE
   v_definition TEXT := pg_catalog.pg_get_functiondef('tenant_guard.money_apply_payment_event(uuid)'::regprocedure);
-  v_before CONSTANT TEXT := $before$            v_via := 'another_login';
+  v_before TEXT := $before$            v_via := 'another_login';
           ELSIF v_donor_id IS NOT NULL THEN
             v_via := 'email_match';$before$;
   v_after CONSTANT TEXT := $after$            v_via := 'another_login';
@@ -809,7 +809,15 @@ DECLARE
             v_via := 'archived_donor';
           ELSIF v_donor_id IS NOT NULL THEN
             v_via := 'email_match';$after$;
+  v_fallback CONSTANT TEXT := pg_catalog.replace(v_after,
+    E'\n               AND p.import_archived_at IS NULL', '');
 BEGIN
+  IF v_fallback = v_after THEN
+    RAISE EXCEPTION 'Expected the Party archive check on the matched donor';
+  END IF;
+  IF pg_catalog.strpos(v_definition, v_fallback) > 0 THEN
+    v_before := v_fallback;
+  END IF;
   IF pg_catalog.cardinality(pg_catalog.string_to_array(v_definition, v_before)) <> 2 THEN
     RAISE EXCEPTION 'Expected exactly one email match branch in tenant_guard.money_apply_payment_event';
   END IF;
