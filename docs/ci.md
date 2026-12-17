@@ -230,21 +230,22 @@ production-targeting push always select full mode:
 10. `verify:down-sql-ownership`
 11. `verify:migration-expand-only`
 12. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
-13. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
-14. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
-15. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
-16. `verify:data-boundary`
-17. `verify:cms-public-sole-entry`
-18. `verify:cms-override-inventory`
-19. `verify:workspace-contract`
-20. `verify:bun-lock-drift`
-21. `verify:eslint`
-22. `verify:shadcn-config`
-23. `typecheck`
-24. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
-25. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
-26. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
-27. `test:oracles` (the oracle laws with the fixed seed), as its own stage
+13. `verify:module-mocks` (design L6: reads the direct `vi` and `jest` module mocks and namespace spies in the unit, oracle and API contract test files and the setup files Vitest loads, and fails on any that is not a mock of an external boundary; aliased and computed forms are refused by `core-testing/no-mock-evasion`)
+14. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
+15. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
+16. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
+17. `verify:data-boundary`
+18. `verify:cms-public-sole-entry`
+19. `verify:cms-override-inventory`
+20. `verify:workspace-contract`
+21. `verify:bun-lock-drift`
+22. `verify:eslint`
+23. `verify:shadcn-config`
+24. `typecheck`
+25. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
+26. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
+27. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
+28. `test:oracles` (the oracle laws with the fixed seed), as its own stage
 
 The shadcn upstream review (`bun run verify:shadcn-diff`) is not a preflight
 stage or a GitHub check. It compares every installed component with the public
@@ -271,11 +272,12 @@ without the network:
 3. `verify:phase25-spec`, `verify:phase27-spec`, `verify:phase28-spec`
    (scoped)
 4. `openspec:validate`, `verify:openspec-deltas`, `verify:oracles` (scoped)
-5. Repository lint (`bun run lint`, uncached from the root, as pull-request CI runs it)
-6. `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
+5. `verify:module-mocks`
+6. Repository lint (`bun run lint`, uncached from the root, as pull-request CI runs it)
+7. `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
    `verify:cms-public-sole-entry`, `verify:cms-override-inventory`, `verify:workspace-contract` (scoped);
    `verify:bun-lock-drift`, `verify:shadcn-config`
-7. Typecheck of the affected workspaces (`turbo run typecheck --affected`)
+8. Typecheck of the affected workspaces (`turbo run typecheck --affected`)
 
 The scoped verifiers' input lists are in `scripts/verify/ci-preflight.mjs`
 (`STAGE_INPUTS`, taken from a trace of the files each one reads, plus shared
@@ -449,13 +451,18 @@ bun run openspec:validate
   `bun run verify:oracles` (each oracle law still cites accepted text that
   holds its quoted clause, each oracle has its companion file, and each gap
   ledger is well formed; it runs no law), `bun run verify:down-sql-ownership`,
-  `bun run verify:migration-expand-only -- --require-base` and
+  `bun run verify:migration-expand-only -- --require-base`,
   `bun run verify:supabase-client-inventory` (every Supabase client factory,
   wrapper and call site in `apps/`, `packages/`, `scripts/` and `tests/`
   matches
   `openspec/changes/adopt-ultracite-quality-toolchain/records/supabase-client-inventory.json`;
   regenerate it with `node scripts/verify/supabase-client-inventory.mts --write`
-  and review the diff). On a pull request and in the merge
+  and review the diff) and `bun run verify:module-mocks` (design L6: it reads
+  the direct `vi` and `jest` module mocks and namespace spies in the unit,
+  oracle and API contract test files and the setup files Vitest loads, and
+  fails on any that is not a mock of an external boundary; aliased and
+  computed forms are refused by `core-testing/no-mock-evasion`). On a pull
+  request and in the merge
   queue the step sets `ORACLE_REVIEW_BASE`, and the check prints a notice on
   the run for each law whose cited file the change edits, so the reviewer
   reads that law again. A notice is not a failure. Locally,
