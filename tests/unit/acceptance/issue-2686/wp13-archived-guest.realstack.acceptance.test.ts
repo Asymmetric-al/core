@@ -14,6 +14,7 @@ import {
   deactivateTestBatches,
   issueImportUploadRpc,
   readImportBatchRpc,
+  resetRole,
   reverseImportChunkRpc,
   reverseImportRpc,
   stageImportChunkRpc,
@@ -44,6 +45,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
 describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   const email = uniqueEmail();
+  const monthlyEmail = uniqueEmail();
+  const group = randomUUID();
 
   const contact = {
     email: ` ${email.toUpperCase()} `,
@@ -52,6 +55,49 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
   };
 
   let fx: Fixture;
+
+  async function bindMonthlyGift() {
+    const { tenant, entity, binding, account } = fx.A;
+
+    await db.query(
+      `INSERT INTO public.recurring_groups
+         (id, tenant_id, legal_entity_id, binding_id, provider_account_id, livemode,
+          currency, cadence, cover_fees, pm_class, is_anonymous, surface, key_digest,
+          req_digest, needs_proof, commitment_status, commitment_revision)
+       VALUES ($1, $2, $3, $4, $5, false, 'usd', 'monthly', false, 'card', false,
+               'website', $6, $7, false, 'pending', 1)`,
+      [group, tenant, entity, binding, account, randomUUID(), randomUUID()],
+    );
+    await db.query(
+      `INSERT INTO public.recurring_intake_contacts
+         (group_id, tenant_id, email, first_name, last_name, email_confirmed)
+       VALUES ($1, $2, $3, 'Ann', 'Lee', false)`,
+      [group, tenant, monthlyEmail],
+    );
+
+    const line = await db.query(
+      `INSERT INTO public.recurring_lines
+         (tenant_id, group_id, legal_entity_id, line_num, missionary_id, is_fee_cover, status)
+       SELECT b.tenant_id, $2, $3, 1, b.target_id, false, 'active'
+         FROM private.import_bindings b
+        WHERE b.tenant_id = $1 AND b.source = 'legacy-crm' AND b.external_id = 'recipient'`,
+      [tenant, group, entity],
+    );
+
+    expect(line.rowCount).toBe(1);
+
+    const match = await db.query<{
+      giver: { via: string; needs_proof: boolean };
+    }>("SELECT private.recurring_giver($1, $2, NULL) AS giver", [
+      tenant,
+      group,
+    ]);
+
+    expect(match.rows[0]!.giver).toMatchObject({
+      via: "email_match",
+      needs_proof: true,
+    });
+  }
 
   beforeAll(async () => {
     await connectImportSuite(db);
@@ -82,7 +128,22 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
 
     ok(await startImportDryRunRpc(db, admin, { p_batch_id: id }));
     const claim = await claimFor(db, "validate", id);
-    const bytes = Buffer.from(`${JSON.stringify(row)}\n`);
+
+    const people = [
+      row,
+      { ...row, external_id: "monthly", email: monthlyEmail },
+      {
+        kind: "worker",
+        source: row.source,
+        external_id: "recipient",
+        legal_name: "Monthly recipient",
+      },
+    ];
+
+    const bytes = Buffer.from(
+      people.map((entry) => `${JSON.stringify(entry)}\n`).join(""),
+    );
+
     ok(
       await stageImportChunkRpc(
         db,
@@ -112,6 +173,8 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
     );
 
     expect(applied.state).toBe("committed");
+    await resetRole(db);
+    await bindMonthlyGift();
     ok(
       await reverseImportRpc(db, admin, {
         p_batch_id: id,
@@ -152,6 +215,47 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
 
     return rows[0];
   }
+
+  it("preserves the donor and worker on a monthly gift before an invoice in review is posted", async () => {
+    const { rows } = await db.query<{
+      external_id: string;
+      touched: boolean;
+      archived: boolean;
+      result: string;
+      donor_status: string | null;
+    }>(
+      `SELECT b.external_id, b.touched_at IS NOT NULL AS touched,
+              p.import_archived_at IS NOT NULL AS archived, o.result, d.status AS donor_status
+         FROM private.import_bindings b
+         JOIN public.parties p ON p.tenant_id = b.tenant_id AND p.id = b.party_id
+         JOIN private.import_outcomes o ON o.tenant_id = b.tenant_id
+          AND o.batch_id = b.batch_id AND o.row_no = b.row_no AND o.phase = 'reverse'
+         JOIN public.recurring_groups g ON g.tenant_id = b.tenant_id AND g.id = $2
+         JOIN public.recurring_lines l ON l.tenant_id = g.tenant_id AND l.group_id = g.id
+         LEFT JOIN public.donors d ON d.tenant_id = b.tenant_id AND d.id = b.target_id
+        WHERE b.tenant_id = $1 AND b.source = 'legacy-crm'
+          AND (g.donor_id = b.target_id OR l.missionary_id = b.target_id)
+        ORDER BY b.external_id`,
+      [fx.A.tenant, group],
+    );
+
+    expect(rows).toEqual([
+      {
+        external_id: "monthly",
+        touched: true,
+        archived: false,
+        result: "skipped",
+        donor_status: "active",
+      },
+      {
+        external_id: "recipient",
+        touched: true,
+        archived: false,
+        result: "skipped",
+        donor_status: null,
+      },
+    ]);
+  });
 
   it("records the payment once and leaves an exact archived match unassigned for staff review", () =>
     inTx(db, async () => {
