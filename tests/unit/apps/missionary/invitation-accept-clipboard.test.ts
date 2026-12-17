@@ -1,12 +1,7 @@
+import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../../../../apps/missionary/app/api/invitations/accept/route";
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    throw new Error("service-key client used");
-  },
-}));
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000000b3";
@@ -34,6 +29,7 @@ function accept(headers: Record<string, string> = {}) {
 const unexpected: string[] = [];
 
 beforeEach(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -82,6 +78,16 @@ afterEach(() => {
 });
 
 describe("an invitation accepted through the missionary mount", () => {
+  it("the caller session handles acceptance without acquiring a service client", () => {
+    const handler = readFileSync(
+      "packages/api/src/invitations/accept.ts",
+      "utf-8",
+    );
+
+    expect(handler).not.toMatch(/getAdminClient|supabase\/admin/);
+    expect(handler).toContain("createRequestSessionClient(");
+  });
+
   it("on, marks the shared origin's clipboard for the first admin page to empty", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");

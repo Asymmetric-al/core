@@ -12,7 +12,14 @@ import { cn } from "@asym/ui/lib/utils";
 import type { PublicWorkerUpdate } from "@asym/api/cms/public";
 import type { ReactNode } from "react";
 
+const publicReaders = {
+  readPublicWorkerFrame,
+  readPublicProjectFrame,
+  acceptedGivingTargets,
+};
+
 type FrameProps = {
+  readers?: typeof publicReaders;
   host: string;
   path: string;
   releaseId: string;
@@ -126,14 +133,15 @@ export async function WorkerFrame({
   path,
   releaseId,
   pageTitle,
+  readers = publicReaders,
 }: FrameProps) {
-  const frame = await readPublicWorkerFrame(host, path, releaseId);
+  const frame = await readers.readPublicWorkerFrame(host, path, releaseId);
 
   if (!frame) {
     return null;
   }
 
-  const accepted = await acceptedGivingTargets(host, [
+  const accepted = await readers.acceptedGivingTargets(host, [
     { missionary_id: frame.workerId },
   ]);
 
@@ -163,14 +171,19 @@ export async function WorkerFrame({
   );
 }
 
-export async function ProjectFrame({ host, path, releaseId }: FrameProps) {
-  const frame = await readPublicProjectFrame(host, path, releaseId);
+export async function ProjectFrame({
+  host,
+  path,
+  releaseId,
+  readers = publicReaders,
+}: FrameProps) {
+  const frame = await readers.readPublicProjectFrame(host, path, releaseId);
 
   if (!frame) {
     return null;
   }
 
-  const accepted = await acceptedGivingTargets(host, [
+  const accepted = await readers.acceptedGivingTargets(host, [
     { fund_id: frame.fundId },
   ]);
 

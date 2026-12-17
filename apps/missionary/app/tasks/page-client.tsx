@@ -437,6 +437,7 @@ function TasksFilterBar({
 }
 
 type TasksContentProps = {
+  board: React.ComponentType<React.ComponentProps<typeof TaskKanbanBoard>>;
   hasRefinements: boolean;
   hasTasks: boolean;
   clearRefinements: () => void;
@@ -484,6 +485,7 @@ function DeferredTasksNote({
 }
 
 function TasksContent({
+  board: Board,
   hasTasks,
   hasRefinements,
   clearRefinements,
@@ -588,7 +590,7 @@ function TasksContent({
           }
           showDeferredInList={showDeferredInList}
         />
-        <TaskKanbanBoard
+        <Board
           tasks={displayedTasks}
           onMoveTask={moveTask}
           onEditTask={handleEdit}
@@ -724,7 +726,7 @@ function DeleteTaskDialog({
   );
 }
 
-function useTasksPageController() {
+function useTasksPageController(source: ReturnType<typeof useTasks>) {
   const {
     tasks,
     loading,
@@ -738,7 +740,7 @@ function useTasksPageController() {
     deleteTask,
     moveTask: moveTaskInFullColumn,
     refresh,
-  } = useTasks();
+  } = source;
 
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletePending, setDeletePending] = useState(false);
@@ -1191,7 +1193,13 @@ function useTasksPageController() {
   };
 }
 
-function TasksPageView() {
+export function TasksPageView({
+  source,
+  board = TaskKanbanBoard,
+}: {
+  source: ReturnType<typeof useTasks>;
+  board?: React.ComponentType<React.ComponentProps<typeof TaskKanbanBoard>>;
+}) {
   const searchRef = React.useRef<HTMLInputElement>(null);
 
   const {
@@ -1239,7 +1247,7 @@ function TasksPageView() {
     handleDeleteOpenChange,
     handleDeleteConfirm,
     markNotSetUp,
-  } = useTasksPageController();
+  } = useTasksPageController(source);
 
   const [rendered, setRendered] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -1318,6 +1326,7 @@ function TasksPageView() {
                 />
 
                 <TasksContent
+                  board={board}
                   hasTasks={hasTasks}
                   hasRefinements={
                     Boolean(searchTerm) ||
@@ -1367,5 +1376,7 @@ function TasksPageView() {
 }
 
 export default function TasksPage() {
-  return <TasksPageView />;
+  const source = useTasks();
+
+  return <TasksPageView source={source} />;
 }

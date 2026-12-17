@@ -8,9 +8,14 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, assert, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, assert, expect, test, vi } from "vitest";
 
-const view = vi.hoisted(() => ({
+import { useState } from "react";
+import { FeedView, serveFeed } from "./worker-feed-fixture";
+
+beforeEach(serveFeed);
+
+const view = {
   canWrite: true,
   editingPostId: null as string | null,
   selectedMedia: [] as { url: string; type: "image" }[],
@@ -28,75 +33,31 @@ const view = vi.hoisted(() => ({
   } | null,
   refreshHeldUpdate: vi.fn(),
   pendingEdit: null as { id: string; title: string } | null,
-}));
+};
 
-vi.mock(
-  "../../../../../../apps/missionary/app/feed/use-worker-feed-page-view",
-  async () => {
-    const { useState } = await import("react");
+function WorkerFeed() {
+  const [editingPostId, setEditingPostId] = useState(view.editingPostId);
 
-    return {
-      useWorkerFeedPageView: () => {
-        const [editingPostId, setEditingPostId] = useState(view.editingPostId);
-
-        return {
-          canRead: true,
-          canWrite: view.canWrite,
-          hasUnsavedWriting: true,
-          postType: "Update",
-          setPostType: view.setPostType,
-          postTitle: "Clinic opening",
-          setPostTitle: view.setPostTitle,
-          postContent: view.postContent,
-          setPostContent: vi.fn(),
-          activeTab: "published",
-          setActiveTab: vi.fn(),
-          editingPostId,
-          postPrivacy: "public",
-          setPostPrivacy: view.setPostPrivacy,
-          selectedMedia: view.selectedMedia,
-          setSelectedMedia: view.setSelectedMedia,
-          lastSaved: null,
-          isLoading: false,
-          isSaving: false,
-          isUploading: false,
-          isLoadingRequests: false,
-          isLoadingDrafts: false,
-          isDeleting: false,
-          deleteError: null,
-          posts: [],
-          drafts: [],
-          pendingRequests: [],
-          feedError: null,
-          draftsError: false,
-          requestsError: false,
-          pendingEdit: view.pendingEdit,
-          pendingDelete: null,
-          reloadPosts: vi.fn(),
-          reloadDrafts: vi.fn(),
-          reloadRequests: vi.fn(),
-          requestEditPost: vi.fn(),
-          requestDeletePost: vi.fn(),
-          cancelEditPost: vi.fn(),
-          confirmEditPost: vi.fn(),
-          cancelDeletePost: vi.fn(),
-          confirmDeletePost: vi.fn(),
-          cancelEditing: () => {
-            view.cancelEditing();
-            setEditingPostId(null);
-          },
-          handlePost: view.handlePost,
-          handleResolveRequest: vi.fn(),
-          saveHold: view.saveHold,
-          refreshHeldUpdate: view.refreshHeldUpdate,
-        };
-      },
-    };
-  },
-);
-
-const { default: WorkerFeed } =
-  await import("../../../../../../apps/missionary/app/feed/worker-feed-page-client");
+  return (
+    <FeedView
+      project={(feed) => ({
+        ...feed,
+        ...view,
+        editingPostId,
+        hasUnsavedWriting: true,
+        postTitle: "Clinic opening",
+        saveHold: view.saveHold
+          ? { ...view.saveHold, changed: view.saveHold.changed ?? false }
+          : null,
+        cancelEditing: () => {
+          view.cancelEditing();
+          feed.cancelEditing();
+          setEditingPostId(null);
+        },
+      })}
+    />
+  );
+}
 
 afterEach(() => {
   cleanup();

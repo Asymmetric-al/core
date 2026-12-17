@@ -12,32 +12,36 @@ import {
 import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
-
+import { useTasks } from "@asym/lib/hooks";
+import { TasksPageView } from "../../../../../../apps/missionary/app/tasks/page-client";
+import { serveTasks, taskList } from "./task-requests";
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
-// jsdom has no matchMedia; the page picks its first view from screen width.
-const media = vi.hoisted(() => ({ phone: false }));
+const tasks = {
+  data: new Array<Task>(),
+  deleteTask: vi.fn<ReturnType<typeof useTasks>["deleteTask"]>(),
+  completeTask: vi.fn<ReturnType<typeof useTasks>["completeTask"]>(),
+  reopenTask: vi.fn<ReturnType<typeof useTasks>["reopenTask"]>(),
+  moveTask: vi.fn<ReturnType<typeof useTasks>["moveTask"]>(),
+};
 
-vi.stubGlobal("matchMedia", (query: string) => ({
-  matches: media.phone && query.includes("max-width"),
-  media: query,
-  onchange: null,
-  addEventListener() {},
-  removeEventListener() {},
-  addListener() {},
-  removeListener() {},
-  dispatchEvent: () => false,
-}));
+function TasksPage() {
+  const source = useTasks();
 
-const tasks = vi.hoisted(() => ({
-  data: [] as Task[],
-  deleteTask: vi.fn(),
-  refresh: vi.fn(),
-  completeTask: vi.fn(),
-  reopenTask: vi.fn(),
-  moveTask: vi.fn(),
-}));
+  return (
+    <TasksPageView
+      source={{
+        ...source,
+        deleteTask: tasks.deleteTask,
+        completeTask: tasks.completeTask,
+        reopenTask: tasks.reopenTask,
+        moveTask: tasks.moveTask,
+        tasks: tasks.data,
+        filteredTasks: tasks.data,
+      }}
+    />
+  );
+}
 
 const task: Task = {
   id: "task-delete-fixture",
@@ -51,25 +55,9 @@ const task: Task = {
   updated_at: "2026-10-05T00:00:00Z",
 };
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: null }),
-  useTasks: () => ({
-    ...tasks,
-    loading: false,
-    error: null,
-    filteredTasks: tasks.data,
-    stats: {
-      notStarted: tasks.data.length,
-      inProgress: 0,
-      completed: 0,
-      overdue: 0,
-      dueToday: 0,
-    },
-  }),
-}));
-
 beforeEach(() => {
   tasks.data = [task];
+  serveTasks(() => taskList(tasks.data));
   tasks.deleteTask.mockReset().mockResolvedValue(true);
 });
 
@@ -100,7 +88,9 @@ async function openDeleteConfirmation() {
 
 test("keeps the same task confirmation open with an error when deletion returns false", async () => {
   tasks.deleteTask.mockResolvedValue(false);
-  render(<TasksPage />);
+  await act(async () => {
+    render(<TasksPage />);
+  });
   const { dialog } = await openDeleteConfirmation();
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete task" }));
@@ -125,7 +115,9 @@ test.each(["false", "rejection", "throw"])(
       });
     }
 
-    render(<TasksPage />);
+    await act(async () => {
+      render(<TasksPage />);
+    });
     const { dialog } = await openDeleteConfirmation();
 
     fireEvent.click(
@@ -159,7 +151,9 @@ test("keeps one pending deletion focused and prevents Cancel or Escape from aban
         finish = resolve;
       }),
   );
-  render(<TasksPage />);
+  await act(async () => {
+    render(<TasksPage />);
+  });
   const { dialog } = await openDeleteConfirmation();
   const confirm = within(dialog).getByRole("button", { name: "Delete task" });
   await waitFor(() =>
@@ -198,7 +192,9 @@ test("keeps one pending deletion focused and prevents Cancel or Escape from aban
 test.each(["Cancel", "Escape"])(
   "%s preserves the task without deletion and restores its actions trigger",
   async (action) => {
-    render(<TasksPage />);
+    await act(async () => {
+      render(<TasksPage />);
+    });
     const { dialog, trigger } = await openDeleteConfirmation();
     const cancel = within(dialog).getByRole("button", { name: "Cancel" });
     await waitFor(() => expect(document.activeElement).toBe(cancel));
@@ -227,7 +223,7 @@ test("closes only after successful deletion and focuses Add Task after the row i
         finish = resolve;
       }),
   );
-  const view = render(<TasksPage />);
+  const view = await act(async () => render(<TasksPage />));
   const { dialog } = await openDeleteConfirmation();
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete task" }));
   expect(screen.getByRole("alertdialog")).toBe(dialog);
@@ -254,7 +250,7 @@ test("closes only after successful deletion and focuses Add Task after the row i
 });
 
 test("recovers focus when refreshed task data removes the row from the active filter", async () => {
-  const view = render(<TasksPage />);
+  const view = await act(async () => render(<TasksPage />));
   const { dialog, trigger } = await openDeleteConfirmation();
   tasks.data = [{ ...task, status: "completed" }];
   view.rerender(<TasksPage />);

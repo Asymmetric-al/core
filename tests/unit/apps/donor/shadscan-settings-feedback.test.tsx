@@ -11,7 +11,12 @@ import {
 import { beforeEach, afterEach, assert, expect, test, vi } from "vitest";
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 
-import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { z } from "zod";
+import Settings from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 
 const fixture = vi.hoisted(() => {
   type GivingPreferences = {
@@ -25,46 +30,116 @@ const fixture = vi.hoisted(() => {
   });
 
   return {
-    snapshotError: null as Error | null,
-    pending: false,
-
     mutateAsync: vi.fn(),
     givingPreferences: givingPreferences(),
   };
 });
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({
-    isLoading: false,
-    error: fixture.snapshotError,
-    data: {
-      profile: {
-        displayName: "Fixture Donor",
-        email: "fixture@example.test",
-        phone: null,
-        avatarUrl: null,
-      },
-      donor: {
-        doNotEmail: false,
-        givingPreferences: fixture.givingPreferences,
-        address: {
-          street: "12 Elm St",
-          street2: "",
-          city: "Portland",
-          state: "OR",
-          zip: "97201",
-          country: "",
-        },
+const client = new QueryClient({
+  defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+});
+
+const key = ["donor", "portal"];
+const unexpected: string[] = [];
+
+function snapshot() {
+  return {
+    profile: {
+      displayName: "Fixture Donor",
+      email: "fixture@example.test",
+      phone: null,
+      avatarUrl: null,
+    },
+    donor: {
+      id: "donor",
+      status: "active",
+      joinedDate: null,
+      preferredContact: "email",
+      receiptEmailFrequency: "immediate",
+      defaultUpdateFrequency: null,
+      preferredLanguage: "en",
+      doNotContact: false,
+      stripeCustomerConfigured: false,
+      doNotEmail: false,
+      givingPreferences: fixture.givingPreferences,
+      address: {
+        street: "12 Elm St",
+        street2: "",
+        city: "Portland",
+        state: "OR",
+        zip: "97201",
+        country: "",
       },
     },
-  }),
-  useUpdateDonorPortal: () => ({
-    isPending: fixture.pending,
-    mutateAsync: fixture.mutateAsync,
-  }),
-}));
+  };
+}
+
+function DonorSettingsPage() {
+  return (
+    <QueryClientProvider client={client}>
+      <Settings />
+    </QueryClientProvider>
+  );
+}
+
+async function saveSettings(path: string, init?: RequestInit) {
+  const body = z.string().safeParse(init?.body);
+
+  if (
+    path === "/api/donor/portal" &&
+    init?.method === "PATCH" &&
+    body.success
+  ) {
+    const patch = z
+      .string()
+      .transform((value, context) => {
+        try {
+          const data: unknown = JSON.parse(value);
+
+          return data;
+        } catch {
+          context.addIssue({
+            code: "custom",
+            message: "Invalid settings payload",
+          });
+
+          return z.NEVER;
+        }
+      })
+      .pipe(z.record(z.string(), z.json()))
+      .safeParse(body.data);
+
+    if (patch.success) {
+      try {
+        await fixture.mutateAsync(patch.data);
+
+        return Response.json({ saved: true, portal: snapshot() });
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          ["Older save failed", "Latest save failed", "Forbidden"].includes(
+            error.message,
+          )
+        ) {
+          return Response.json(
+            { error: error.message },
+            { status: error.message === "Forbidden" ? 403 : 500 },
+          );
+        }
+
+        unexpected.push("Unexpected save error");
+        throw error;
+      }
+    }
+  }
+
+  unexpected.push(`${init?.method} ${path}`);
+  throw new Error("Unexpected settings request");
+}
 
 beforeEach(() => {
+  client.setQueryData(key, snapshot());
+  vi.stubGlobal("fetch", saveSettings);
   vi.stubGlobal("innerWidth", 800);
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
@@ -78,8 +153,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   cleanup();
   vi.resetAllMocks();
-  fixture.snapshotError = null;
-  fixture.pending = false;
+  client.clear();
+  assert.deepEqual(unexpected.splice(0), []);
 
   fixture.givingPreferences = {
     causes: ["water"],
@@ -154,7 +229,9 @@ test("keeps profile edits made while an earlier revision saves", async () => {
   fireEvent.change(screen.getByRole("textbox", { name: "First name" }), {
     target: { value: "Newer name" },
   });
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   await act(async () => finish());
+  await waitFor(() => expect(client.isMutating()).toBe(0));
   const unload = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(unload);
   expect(unload.defaultPrevented).toBe(true);
@@ -174,7 +251,7 @@ test("announces profile saving and completion while keeping the save action disa
   );
   const view = render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  fixture.pending = true;
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   view.rerender(<DonorSettingsPage />);
   expect(screen.getByRole("status").textContent).toBe("Saving…");
   const save = screen.getByRole("button", { name: "Saving…" });
@@ -185,7 +262,7 @@ test("announces profile saving and completion while keeping the save action disa
   await act(async () => {
     complete();
   });
-  fixture.pending = false;
+  await waitFor(() => expect(client.isMutating()).toBe(0));
   view.rerender(<DonorSettingsPage />);
   expect(screen.getByRole("status").textContent).toBe("Saved.");
 });
@@ -248,7 +325,7 @@ test("keeps focus with the save action while the profile saves", async () => {
 
   save.focus();
   fireEvent.click(save);
-  fixture.pending = true;
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   view.rerender(<DonorSettingsPage />);
   expect(save.disabled).toBe(true);
   // Focus parks on the form, so it needs a name to announce.
@@ -258,15 +335,20 @@ test("keeps focus with the save action while the profile saves", async () => {
   await act(async () => {
     complete();
   });
-  fixture.pending = false;
+  await waitFor(() => expect(client.isMutating()).toBe(0));
   view.rerender(<DonorSettingsPage />);
   expect(save.disabled).toBe(false);
   expect(document.activeElement).toBe(save);
 });
 
-test("does not save from Enter while a profile save is pending", () => {
-  fixture.pending = true;
+test("does not save from Enter while a profile save is pending", async () => {
+  const pending = Promise.withResolvers<undefined>();
+  fixture.mutateAsync.mockReturnValueOnce(pending.promise);
   render(<DonorSettingsPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
+  const enterSave = vi.fn();
+  fixture.mutateAsync.mockImplementation(enterSave);
 
   const firstName = screen.getByRole<HTMLInputElement>("textbox", {
     name: "First name",
@@ -276,7 +358,10 @@ test("does not save from Enter while a profile save is pending", () => {
   pressEnterIn(firstName);
   assert.isNotNull(firstName.form);
   fireEvent.submit(firstName.form);
-  expect(fixture.mutateAsync).not.toHaveBeenCalled();
+  await act(async () => pending.resolve(undefined));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(enterSave).not.toHaveBeenCalled();
+  expect(fixture.mutateAsync).toHaveBeenCalledOnce();
 });
 
 test.each([false, true])(
@@ -318,6 +403,7 @@ test.each([false, true])(
 test("starts the name switch off until the donor chooses to be named", async () => {
   fixture.mutateAsync.mockResolvedValue(undefined);
   fixture.givingPreferences = { causes: ["water"] };
+  client.setQueryData(key, snapshot());
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
 
@@ -398,6 +484,7 @@ test("ignores an older switch failure while the latest choice is saving", async 
   expect(within(panel).queryByRole("alert")).toBeNull();
   expect(news.getAttribute("aria-checked")).toBe("true");
   await act(async () => failures[1](new Error("Latest save failed")));
+  await within(panel).findByRole("alert");
   expect(within(panel).getByRole("alert").textContent).toContain(
     "Couldn’t save that change",
   );
@@ -431,7 +518,7 @@ test("preserves privacy save order when the donor leaves and reopens the tab", a
   // The last choice must join the existing queue, even after a tab round trip.
   expect(fixture.mutateAsync).toHaveBeenCalledOnce();
   await act(async () => finish[0]());
-  expect(fixture.mutateAsync).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(2));
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({
     givingPreferences: {
       causes: ["water"],
@@ -439,7 +526,7 @@ test("preserves privacy save order when the donor leaves and reopens the tab", a
     },
   });
   await act(async () => finish[1]());
-  expect(fixture.mutateAsync).toHaveBeenCalledTimes(3);
+  await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(3));
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({
     givingPreferences: {
       causes: ["water"],
@@ -511,14 +598,19 @@ test("purges private retained fields after a snapshot read denial", async () => 
   fireEvent.change(screen.getByRole("textbox", { name: "First name" }), {
     target: { value: "Private name" },
   });
-  fixture.snapshotError = Object.assign(new Error("Forbidden"), {
-    status: 403,
-  });
+  const query = client.getQueryCache().find({ queryKey: key });
+  assert.isDefined(query);
+  act(() =>
+    query.setState({
+      status: "error",
+      error: Object.assign(new Error("Forbidden"), { status: 403 }),
+    }),
+  );
   view.rerender(<DonorSettingsPage />);
   await waitFor(() =>
     expect(screen.getByRole("status").textContent).toMatch(/unavailable/i),
   );
-  fixture.snapshotError = null;
+  client.setQueryData(key, snapshot());
   view.rerender(<p>Away</p>);
   view.rerender(<DonorSettingsPage />);
   expect(screen.queryByDisplayValue("Private name")).toBeNull();

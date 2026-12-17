@@ -10,76 +10,29 @@ import {
   within,
 } from "@testing-library/react";
 import { checkPattern } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
-import { afterEach, assert, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, assert, expect, test, vi } from "vitest";
 
-const composer = vi.hoisted(() => ({ setPostType: vi.fn() }));
+import WorkerFeedPage from "../../../../../../apps/missionary/app/feed/worker-feed-page-client";
+import { DraftTestProvider } from "../../../../fixtures/retained-drafts";
+import { FeedView, serveFeed } from "./worker-feed-fixture";
 
-// The page's state lives in this hook; a small stateful stand-in keeps the
-// real controls wired to state without loading the feed's data layer.
-vi.mock(
-  "../../../../../../apps/missionary/app/feed/use-worker-feed-page-view",
-  async () => {
-    const { useState } = await import("react");
+const composer = { setPostType: vi.fn() };
 
-    return {
-      useWorkerFeedPageView: () => {
-        const [postType, setPostType] = useState("Update");
-        const [activeTab, setActiveTab] = useState("published");
+beforeEach(serveFeed);
 
-        return {
-          canRead: true,
-          canWrite: true,
-          hasUnsavedWriting: false,
-          postType,
-          setPostType: (next: string) => {
-            composer.setPostType(next);
-            setPostType(next);
-          },
-          postTitle: "",
-          setPostTitle: vi.fn(),
-          postContent: "",
-          setPostContent: vi.fn(),
-          activeTab,
-          setActiveTab,
-          editingPostId: null,
-          postPrivacy: "public",
-          setPostPrivacy: vi.fn(),
-          selectedMedia: [],
-          setSelectedMedia: vi.fn(),
-          lastSaved: null,
-          isLoading: false,
-          isSaving: false,
-          isUploading: false,
-          isLoadingRequests: false,
-          isLoadingDrafts: false,
-          posts: [],
-          drafts: [],
-          pendingRequests: [],
-          feedError: null,
-          draftsError: false,
-          requestsError: false,
-          pendingEdit: null,
-          pendingDelete: null,
-          reloadPosts: vi.fn(),
-          reloadDrafts: vi.fn(),
-          reloadRequests: vi.fn(),
-          requestEditPost: vi.fn(),
-          requestDeletePost: vi.fn(),
-          cancelEditPost: vi.fn(),
-          confirmEditPost: vi.fn(),
-          cancelDeletePost: vi.fn(),
-          confirmDeletePost: vi.fn(),
-          cancelEditing: vi.fn(),
-          handlePost: vi.fn(),
-          handleResolveRequest: vi.fn(),
-        };
-      },
-    };
-  },
-);
-
-const { default: WorkerFeed } =
-  await import("../../../../../../apps/missionary/app/feed/worker-feed-page-client");
+function WorkerFeed() {
+  return (
+    <FeedView
+      project={(feed) => ({
+        ...feed,
+        setPostType: (value) => {
+          composer.setPostType(value);
+          feed.setPostType(value);
+        },
+      })}
+    />
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -193,4 +146,20 @@ test("keeps the filled and outline button look on the type chips", async () => {
     expect(chip.className).not.toMatch(/data-pressed:|hover:bg-muted/);
     expect(chip.className).toMatch(/\bh-8\b/);
   }
+});
+
+test("the page's real draft controls update the selected post type", async () => {
+  render(
+    <DraftTestProvider>
+      <WorkerFeedPage />
+    </DraftTestProvider>,
+  );
+  await screen.findByRole(
+    "textbox",
+    { name: "Ministry post content" },
+    { timeout: 5000 },
+  );
+  const story = screen.getByRole("button", { name: "Story" });
+  fireEvent.click(story);
+  expect(story.getAttribute("aria-pressed")).toBe("true");
 });

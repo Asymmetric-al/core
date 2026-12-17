@@ -1,41 +1,17 @@
+import "next/dist/server/node-environment-baseline";
 import { DocumentScopeProvider } from "@asym/database/document-scope";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { renderToReadableStream } from "react-dom/server";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 
 import AccountClaimPage from "../../../../apps/donor/app/auth/claim/page";
 
-const scope = {
-  userId: "giver",
-  tenantId: "organization",
-  assignmentId: "donor-assignment",
-  addressPrefix: "",
-  sessionSignal: undefined,
-};
+import { portalRequest, USER, TENANT, ROW } from "./portal-request";
 
-const h = vi.hoisted(() => ({
-  state: vi.fn(),
-  auth: vi.fn(),
-  destination: vi.fn(),
-}));
+const scope = { userId: USER, tenantId: TENANT, assignmentId: ROW };
+const portal = portalRequest();
 
-vi.mock("@asym/api/auth/account-claim", () => ({
-  readClaimPageState: h.state,
-}));
-
-vi.mock("@asym/api/auth/donor-portal-admission", () => ({
-  donorPortalLinkRedirect: h.destination,
-}));
-
-vi.mock("@asym/auth/context", () => ({ getAuthContext: h.auth }));
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Claim rendering has no Next request store, so the missing-site case supplies empty headers.
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The streamed claim page awaits connection(), which requires a live Next request.
-vi.mock("next/server", () => ({ connection: async () => undefined }));
-
-async function renderPage() {
+async function renderClaim() {
   const errors: unknown[] = [];
 
   const stream = await renderToReadableStream(
@@ -55,34 +31,27 @@ async function renderPage() {
   return { errors, markup };
 }
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  h.state.mockResolvedValue("linked");
-  h.auth.mockResolvedValue({
-    isAuthenticated: true,
-    userId: "giver",
-    tenantId: scope.tenantId,
-    assignment: {
-      tenantId: scope.tenantId,
-      assignmentId: scope.assignmentId,
-      membershipRole: "donor",
-    },
-  });
-});
+function renderPage() {
+  return portal.inPortal(renderClaim);
+}
+
+beforeEach(portal.begin);
+
+afterEach(portal.end);
 
 test("offers account switching when the entry site is missing", async () => {
-  h.state.mockResolvedValue("no_site");
+  portal.state.entry = false;
   const { errors, markup } = await renderPage();
   expect(errors).toEqual([]);
   expect(markup).toContain("Switch account");
-  expect(h.destination).not.toHaveBeenCalled();
+  expect(portal.seen.links).not.toHaveBeenCalled();
 });
 
 test("shows the scoped giving link after portal admission", async () => {
-  h.destination.mockResolvedValue(null);
+  portal.state.destination = null;
   const { errors, markup } = await renderPage();
   expect(errors).toEqual([]);
-  expect(h.destination).toHaveBeenCalledWith(scope);
+  expect(portal.seen.links).toHaveBeenCalledWith(scope);
   expect(markup).toContain('href="/selected/donor-dashboard"');
   expect(markup).toContain("Go to your giving");
   expect(errors.some(isRedirectError)).toBe(false);
@@ -91,9 +60,9 @@ test("shows the scoped giving link after portal admission", async () => {
 test.each(["/auth/claim", "/no-access"])(
   "refuses the linked page when admission returns %s",
   async (path) => {
-    h.destination.mockResolvedValue(path);
+    portal.state.destination = path;
     const { errors, markup } = await renderPage();
-    expect(h.destination).toHaveBeenCalledWith(scope);
+    expect(portal.seen.links).toHaveBeenCalledWith(scope);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toBeInstanceOf(Error);
     expect(errors[0]).toMatchObject({

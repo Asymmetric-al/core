@@ -49,6 +49,7 @@ import { FormField, MotionCard } from "./profile-primitives";
 import type { ProfileData, ValidationErrors } from "./profile-model";
 
 export type ProfileFormColumnProps = {
+  photoUploader?: typeof ImageUpload;
   formId?: string;
   profile: ProfileData;
   validationErrors: ValidationErrors;
@@ -68,6 +69,7 @@ export type ProfileFormColumnProps = {
 };
 
 export function ProfileFormColumn({
+  photoUploader: PhotoUploader = ImageUpload,
   formId,
   profile,
   validationErrors,
@@ -345,7 +347,7 @@ export function ProfileFormColumn({
               <p className="text-xs text-muted-foreground max-w-55">
                 Choose a photo and crop it to a square before uploading.
               </p>
-              <ImageUpload
+              <PhotoUploader
                 value={profile.avatarUrl}
                 onChange={(url) => {
                   updateProfile("avatarUrl", url);
@@ -367,7 +369,7 @@ export function ProfileFormColumn({
                   <Upload aria-hidden data-icon="inline-start" />
                   {profile.avatarUrl ? "Change photo" : "Upload photo"}
                 </Button>
-              </ImageUpload>
+              </PhotoUploader>
             </div>
           </motion.div>
         </CardContent>

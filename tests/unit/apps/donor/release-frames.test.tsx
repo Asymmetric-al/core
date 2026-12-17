@@ -7,6 +7,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -35,15 +36,15 @@ interface FrameState {
   asked: unknown[][];
 }
 
-const state = vi.hoisted((): FrameState => ({
+const state: FrameState = {
   worker: null,
   project: null,
   accepted: new Set<string>(),
   reads: [],
   asked: [],
-}));
+};
 
-vi.mock("@asym/api/cms/public", () => ({
+const readers = {
   readPublicWorkerFrame: async (...args: unknown[]) => {
     state.reads.push(["worker", ...args]);
 
@@ -54,20 +55,19 @@ vi.mock("@asym/api/cms/public", () => ({
 
     return state.project;
   },
-}));
 
-vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
   acceptedGivingTargets: async (...args: unknown[]) => {
     state.asked.push(args);
 
     return state.accepted;
   },
-}));
+};
 
 const { WorkerFrame, ProjectFrame } =
   await import("../../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/release-frames");
 
 const PROPS = {
+  readers,
   host: HOST,
   path: "/w-ok",
   releaseId: R1,
@@ -320,4 +320,28 @@ describe("AL-2680 WP7 4e: the project frame", () => {
     await expect(ProjectFrame(PROJECT)).resolves.toBeNull();
     expect(state.asked).toEqual([]);
   });
+});
+
+test("the default frame reader asks for this host and release and renders nothing on refusal", async () => {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      calls.push(`${request.method} ${request.url} ${await request.text()}`);
+
+      return Response.json([]);
+    },
+  );
+  await expect(
+    WorkerFrame({
+      host: HOST,
+      path: PROPS.path,
+      releaseId: R1,
+      pageTitle: PROPS.pageTitle,
+    }),
+  ).resolves.toBeNull();
+  expect(calls).toEqual([
+    `POST http://127.0.0.1:54321/rest/v1/rpc/read_public_worker_frame ${JSON.stringify({ p_host: HOST, p_path: PROPS.path, p_release_id: R1 })}`,
+  ]);
 });

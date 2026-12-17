@@ -11,11 +11,24 @@ import {
 } from "@testing-library/react";
 import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
-import type * as RealFeedPostsModule from "../../../../packages/database/hooks/donor-feed-posts";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import type { DonorFeedPost } from "@asym/database/hooks";
+import UpdatesPage, {
+  DonorFeedView,
+  toFeedPost,
+} from "../../../../apps/donor/app/(dashboard)/donor-dashboard/feed/page-client";
+
+type FeedRow = DonorFeedPost & {
+  missionary_id?: string | null;
+  author_name?: string;
+};
 
 const feed = vi.hoisted(() => ({
   /** The loaded updates; undefined while nothing is cached. */
-  data: undefined as unknown[] | undefined,
+  data: undefined as FeedRow[] | undefined,
   error: null as Error | null,
   isLoading: false,
   isFetching: false,
@@ -29,42 +42,37 @@ const feed = vi.hoisted(() => ({
   realNames: false,
 }));
 
-vi.mock("@asym/database/hooks", async () => ({
-  // Like the real hook, which flattens the cached pages on every render and
-  // hides them once access is denied, for which a first load and a page load
-  // are fetches too, and which is pending while nothing has loaded or failed.
-  useDonorFeedPostPages: () => ({
+function DonorFeedPage() {
+  const rows = feed.accessDenied ? [] : [...(feed.data ?? [])];
+
+  const feedQuery = {
     ...feed,
-    data: feed.accessDenied ? [] : [...(feed.data ?? [])],
+    data: rows,
     isPending: feed.data === undefined && !feed.error,
     isFetching: feed.isFetching || feed.isLoading || feed.isLoadingMore,
-  }),
-  postAuthorName: await (async () => {
-    const real = await vi.importActual<typeof RealFeedPostsModule>(
-      "../../../../packages/database/hooks/donor-feed-posts",
-    );
+  };
 
-    return (
-      post: Parameters<typeof real.postAuthorName>[0] & {
-        author_name?: string;
-      },
-    ) =>
-      feed.realNames ? real.postAuthorName(post) : (post.author_name ?? "Anna");
-  })(),
-  formatPostRelativeTime: () => "Today",
-  postTitle: (post: { title: string }) => post.title,
-  postReadTime: () => "1 min read",
-  postCategory: (post: { post_type?: string }) => post.post_type,
-  postImages: (post: { images?: string[] }) => post.images ?? [],
-}));
+  const posts = rows.map((row) => {
+    const post = toFeedPost(row);
+
+    return {
+      ...post,
+      workerName: feed.realNames
+        ? post.workerName
+        : (row.author_name ?? "Anna"),
+      title: row.title ?? undefined,
+      readTime: "1 min read",
+      time: "Today",
+    };
+  });
+
+  return <DonorFeedView feedQuery={feedQuery} posts={posts} />;
+}
 
 const reactions =
   vi.fn<(path: string, init?: RequestInit) => Promise<Response>>();
 
 const unexpected: string[] = [];
-
-const { default: DonorFeedPage } =
-  await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/feed/page-client");
 
 function Observer() {
   return {
@@ -139,7 +147,7 @@ test.each(["error", "empty", "post"])(
           id: "post-anna",
           title: "Field update",
           ministry_assignment_id: "missionary-anna",
-          author: { avatar_url: "" },
+          author: { id: "profile-anna", avatar_url: "" },
           created_at: "2026-10-03T00:00:00.000Z",
           content: "Field news",
           like_count: 0,
@@ -168,10 +176,10 @@ test.each(["error", "empty", "post"])(
   },
 );
 
-function twoPosts() {
+function twoPosts(): [FeedRow, FeedRow] {
   const shared = {
     ministry_assignment_id: "missionary-anna",
-    author: { avatar_url: "" },
+    author: { id: "profile-anna", avatar_url: "" },
     created_at: "2026-10-03T00:00:00.000Z",
     prayer_count: 3,
     comment_count: 4,
@@ -213,7 +221,7 @@ test("shows supported feed capabilities without unfinished actions or mock shari
   expect(screen.getByText("Other news")).toBeTruthy();
 });
 
-function mixedPosts() {
+function mixedPosts(): [FeedRow, FeedRow, FeedRow] {
   const [anna, other] = twoPosts();
 
   return [
@@ -342,17 +350,15 @@ test("offers a missionary filter only when updates come from more than one", () 
   expect(screen.getByRole("combobox", { name: "Missionary" })).toBeTruthy();
 });
 
-test("shows every photo in an update, not only the first", () => {
-  const [anna] = twoPosts();
-  feed.data = [
-    {
-      ...anna,
-      images: [
-        "https://images.unsplash.com/photo-a",
-        "https://images.unsplash.com/photo-b",
-      ],
-    },
-  ];
+const firstPhoto = "/api/media/0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
+const secondPhoto = "/api/media/58a31c2a-67ac-44b1-bde7-e7227a86e6ba";
+
+const photos = [
+  { type: "image", url: firstPhoto },
+  { type: "image", url: secondPhoto },
+];
+
+function prepareCarousel() {
   // Embla (the carousel) reads media queries and observes its size.
   vi.stubGlobal("ResizeObserver", Observer);
   vi.stubGlobal("matchMedia", () => ({
@@ -362,6 +368,12 @@ test("shows every photo in an update, not only the first", () => {
     addEventListener() {},
     removeEventListener() {},
   }));
+}
+
+test("shows every photo in an update, not only the first", () => {
+  const [anna] = twoPosts();
+  feed.data = [{ ...anna, media: photos }];
+  prepareCarousel();
   render(<DonorFeedPage />);
   expect(
     screen.getByRole("region", { name: "Photos from Field update" }),
@@ -372,7 +384,7 @@ test("shows every photo in an update, not only the first", () => {
 
 test("puts an update’s photo between its title and its text", () => {
   const [anna] = twoPosts();
-  feed.data = [{ ...anna, images: ["https://images.unsplash.com/photo-a"] }];
+  feed.data = [{ ...anna, media: [{ type: "image", url: firstPhoto }] }];
   render(<DonorFeedPage />);
   const title = screen.getByRole("heading", { name: "Field update" });
   const photo = screen.getByAltText("Field update");
@@ -385,11 +397,10 @@ test("puts an update’s photo between its title and its text", () => {
 
 test("WP7 2a: loads an update's custody photo from its own address, unoptimized, so the reader's own session reads it", () => {
   const [anna] = twoPosts();
-  const address = "/api/media/0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
-  feed.data = [{ ...anna, images: [address] }];
+  feed.data = [{ ...anna, media: [{ type: "image", url: firstPhoto }] }];
   render(<DonorFeedPage />);
   expect(screen.getByAltText<HTMLImageElement>("Field update").src).toBe(
-    new URL(address, document.baseURI).href,
+    new URL(firstPhoto, document.baseURI).href,
   );
 });
 
@@ -1557,4 +1568,50 @@ test("WP7 2b: renders a worker custody author photo and withholds legacy author 
   ];
   render(<DonorFeedPage />);
   await waitFor(() => expect(loadedSources).toEqual([custody]));
+});
+
+test("the Updates page loads a real feed page and renders the public name", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  prepareCarousel();
+  const [post] = twoPosts();
+  reactions.mockImplementation(async (path, init) => {
+    if (
+      path === "/api/posts?status=published&limit=20" &&
+      (init?.method ?? "GET") === "GET"
+    ) {
+      return Response.json({
+        posts: [{ ...post, media: photos, post_author_public_name: "Anna" }],
+      });
+    }
+
+    unexpected.push(path);
+    throw new Error("Unexpected updates request");
+  });
+
+  try {
+    render(
+      <QueryClientProvider client={client}>
+        <UpdatesPage />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("heading", { name: "Field update" });
+    expect(screen.getByText("Anna")).toBeTruthy();
+
+    const carousel = screen.getByRole("region", {
+      name: "Photos from Field update",
+    });
+
+    const images = within(carousel).getAllByRole<HTMLImageElement>("img");
+    expect(images.map((image) => [image.alt, image.src])).toEqual([
+      ["Field update (1 of 2)", new URL(firstPhoto, document.baseURI).href],
+      ["Field update (2 of 2)", new URL(secondPhoto, document.baseURI).href],
+    ]);
+    expect(reactions).toHaveBeenCalledOnce();
+  } finally {
+    cleanup();
+    client.clear();
+  }
 });

@@ -240,7 +240,7 @@ function PostCard({ post }: { post: Post }) {
   );
 }
 
-function toFeedPost(post: DonorFeedPost): Post {
+export function toFeedPost(post: DonorFeedPost): Post {
   return {
     id: post.id,
     workerId: post.ministry_assignment_id ?? ORGANIZATION,
@@ -403,20 +403,19 @@ function FeedFilters({
   );
 }
 
-export default function DonorFeedPage() {
+export function DonorFeedView({
+  feedQuery,
+  posts,
+}: {
+  feedQuery: ReturnType<typeof useDonorFeedPostPages>;
+  posts: Post[];
+}) {
   const [category, setCategory] = useState(ALL);
 
   // The chosen missionary keeps their name, for when a refresh takes their
   // updates out of the loaded pages.
   const [author, setAuthor] = useState<{ id: string; name: string } | null>(
     null,
-  );
-
-  const feedQuery = useDonorFeedPostPages();
-
-  const posts = useMemo<Post[]>(
-    () => (feedQuery.data ?? []).map(toFeedPost),
-    [feedQuery.data],
   );
 
   // Filters come from the updates themselves, so only a choice that a
@@ -707,4 +706,15 @@ export default function DonorFeedPage() {
       <div className="flex w-full flex-col gap-6">{feedContent}</div>
     </div>
   );
+}
+
+export default function DonorFeedPage() {
+  const feedQuery = useDonorFeedPostPages();
+
+  const posts = useMemo<Post[]>(
+    () => (feedQuery.data ?? []).map(toFeedPost),
+    [feedQuery.data],
+  );
+
+  return <DonorFeedView feedQuery={feedQuery} posts={posts} />;
 }

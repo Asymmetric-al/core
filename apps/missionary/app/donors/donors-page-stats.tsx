@@ -92,9 +92,11 @@ function StatCard({
   return content;
 }
 
-export function DonorsPageStats() {
-  const view = useDonorsPageViewFields();
-
+export function PartnerStats({
+  view,
+}: {
+  view: ReturnType<typeof useDonorsPageViewFields>;
+}) {
   const {
     all: donorRows,
     hasMore: hasMoreDonors,
@@ -191,4 +193,10 @@ export function DonorsPageStats() {
       />
     </div>
   );
+}
+
+export function DonorsPageStats() {
+  const view = useDonorsPageViewFields();
+
+  return <PartnerStats view={view} />;
 }

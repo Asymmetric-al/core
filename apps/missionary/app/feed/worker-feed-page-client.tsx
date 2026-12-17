@@ -817,9 +817,12 @@ function WorkerFeedContent({
   );
 }
 
-function WorkerFeedPageView() {
+export function WorkerFeedPageView({
+  vm,
+}: {
+  vm: ReturnType<typeof useWorkerFeedPageView>;
+}) {
   const checkingAccount = useRetainedDraftSessionPending();
-  const vm = useWorkerFeedPageView();
 
   const {
     composerHeadingRef,
@@ -864,5 +867,7 @@ function WorkerFeedPageView() {
 }
 
 export default function WorkerFeed() {
-  return <WorkerFeedPageView />;
+  const vm = useWorkerFeedPageView();
+
+  return <WorkerFeedPageView vm={vm} />;
 }

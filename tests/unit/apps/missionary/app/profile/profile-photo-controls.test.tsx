@@ -6,22 +6,20 @@ import { afterEach, expect, test, vi } from "vitest";
 import { initialProfile } from "../../../../../../apps/missionary/app/profile/profile-model";
 import { ProfileFormColumn } from "../../../../../../apps/missionary/app/profile/profile-form-column";
 
-const uploads = vi.hoisted(() => ({ submitters: [] as unknown[] }));
+import { ImageUpload } from "../../../../../../packages/ui/components/primitives/image-upload";
+import { uploadUpdateImage } from "@asym/ui/ministry-image-upload";
 
-// The upload dialog needs storage; record each uploader and render its trigger.
-vi.mock("@asym/ui/components/primitives/image-upload", () => ({
-  ImageUpload: ({
-    children,
-    uploadFile,
-  }: {
-    children: React.ReactNode;
-    uploadFile?: unknown;
-  }) => {
-    uploads.submitters.push(uploadFile);
+const uploads = {
+  submitters: new Array<
+    React.ComponentProps<typeof ImageUpload>["uploadFile"]
+  >(),
+};
 
-    return children;
-  },
-}));
+function PhotoUploader(props: React.ComponentProps<typeof ImageUpload>) {
+  uploads.submitters.push(props.uploadFile);
+
+  return <ImageUpload {...props} />;
+}
 
 afterEach(() => {
   cleanup();
@@ -42,6 +40,7 @@ function show(
 ) {
   render(
     <ProfileFormColumn
+      photoUploader={avatarUrl ? PhotoUploader : undefined}
       profile={{
         ...initialProfile,
         avatarUrl,
@@ -65,6 +64,7 @@ function show(
 test("offers one clear way to change the profile picture", () => {
   show("/api/media/11111111-1111-4111-8111-111111111111");
   expect(uploads.submitters).toEqual([expect.any(Function)]);
+  expect(uploads.submitters).toEqual([uploadUpdateImage]);
   expect(
     screen.getByRole("textbox", { name: "Public display name" }),
   ).toBeTruthy();

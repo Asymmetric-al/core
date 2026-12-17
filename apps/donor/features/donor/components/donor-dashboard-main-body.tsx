@@ -299,7 +299,7 @@ function RecentUpdatesCard({
   retry,
   errorView,
 }: {
-  feedQuery: ReturnType<typeof useDonorFeedPosts>;
+  feedQuery: Updates;
   loading: boolean;
   showAllLink: boolean;
   retry: Omit<ReturnType<typeof useLoadRetry>, "failureView">;
@@ -445,10 +445,14 @@ function NeedsAttention({ alerts }: { alerts: OverviewAlert[] }) {
   );
 }
 
-export function DonorDashboardMainBody() {
+type Updates = Omit<ReturnType<typeof useDonorFeedPosts>, "refetch"> & {
+  refetch: () => Promise<{ isError: boolean }>;
+};
+
+export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
   const portalQuery = useDonorPortalSnapshot();
   const walletQuery = useDonorWallet();
-  const feedQuery = useDonorFeedPosts({ limit: 5 });
+
   const withinRouteVt = useWithinViewTransitionRouteLayer();
   const dayKey = useCalendarNow("day");
   const today = dayKey === null ? null : calendarStart(dayKey);
@@ -709,4 +713,10 @@ export function DonorDashboardMainBody() {
       </div>
     </div>
   );
+}
+
+export function DonorDashboardMainBody() {
+  const feedQuery = useDonorFeedPosts({ limit: 5 });
+
+  return <DonorDashboardView feedQuery={feedQuery} />;
 }

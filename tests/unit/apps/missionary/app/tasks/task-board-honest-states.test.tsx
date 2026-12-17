@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
+  renderHook,
   fireEvent,
   render,
   screen,
@@ -11,7 +13,11 @@ import {
 import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
+import { useTasks } from "@asym/lib/hooks";
+import { serveTasks, taskList } from "./task-requests";
+import TasksPage, {
+  TasksPageView,
+} from "../../../../../../apps/missionary/app/tasks/page-client";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
@@ -30,36 +36,18 @@ function makeTask(overrides: Partial<Task>): Task {
   };
 }
 
-const state = vi.hoisted(() => ({
-  tasks: new Array<
-    Omit<Task, "status"> & { status: Task["status"] | "pending" }
-  >(),
-  error: null as string | null,
-  overdue: 0,
-  dueToday: 0,
-  loading: false,
-}));
+const state = { tasks: new Array<Task>(), error: null as string | null };
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: null }),
-  useTasks: () => ({
-    refresh: vi.fn(),
-    completeTask: vi.fn(),
-    reopenTask: vi.fn(),
-    deleteTask: vi.fn(),
-    moveTask: vi.fn(),
-    loading: state.loading,
-    error: state.error,
-    filteredTasks: state.tasks,
-    stats: {
-      notStarted: state.tasks.filter((t) => t.status === "not_started").length,
-      inProgress: state.tasks.filter((t) => t.status === "in_progress").length,
-      completed: state.tasks.filter((t) => t.status === "completed").length,
-      overdue: state.overdue,
-      dueToday: state.dueToday,
-    },
-  }),
-}));
+async function showPage() {
+  serveTasks(() =>
+    state.error
+      ? Response.json({ error: state.error }, { status: 500 })
+      : taskList(state.tasks),
+  );
+  await act(async () => {
+    render(<TasksPage />);
+  });
+}
 
 /** Opens the list and picks one of its filter tabs. */
 function showListTab(name: string) {
@@ -83,9 +71,6 @@ beforeEach(() => {
   }));
   state.tasks = [makeTask({})];
   state.error = null;
-  state.overdue = 0;
-  state.dueToday = 0;
-  state.loading = false;
 });
 
 afterEach(cleanup);
@@ -97,7 +82,7 @@ test.each(["List view", "Board view"])(
       makeTask({}),
       makeTask({ id: "task-2", title: "Send thank-you", status: "completed" }),
     ];
-    render(<TasksPage />);
+    await showPage();
     fireEvent.click(screen.getByRole("button", { name: view }));
 
     if (view === "List view") {
@@ -128,21 +113,37 @@ test.each(["List view", "Board view"])(
   },
 );
 
-test("keeps the board rendering when a task has a status it has no column for", () => {
-  state.tasks = [
-    makeTask({}),
-    { ...makeTask({ id: "task-2", title: "Legacy" }), status: "pending" },
-  ];
-  render(<TasksPage />);
+test("keeps the board rendering when a task has a status it has no column for", async () => {
+  serveTasks(() => taskList(state.tasks));
+  const { result } = await act(async () => renderHook(() => useTasks()));
+
+  const legacy: Task = {
+    ...makeTask({ id: "task-2", title: "Legacy" }),
+    // @ts-expect-error AL-2728: A legacy pending row has no board column in the current TaskStatus union.
+    status: "pending",
+  };
+
+  const rows = [...result.current.tasks, legacy];
+  render(
+    <TasksPageView
+      source={{ ...result.current, tasks: rows, filteredTasks: rows }}
+    />,
+  );
   expect(screen.getByRole("heading", { name: "To do 1" })).toBeTruthy();
 });
 
 // The summary figures only report; the board keeps its columns and no
 // figure pretends to be a filter.
-test("shows the summary as plain figures on the board", () => {
-  state.overdue = 1;
-  state.dueToday = 1;
-  render(<TasksPage />);
+test("shows the summary as plain figures on the board", async () => {
+  state.tasks = [
+    makeTask({ due_date: "2020-01-01" }),
+    makeTask({
+      id: "today",
+      title: "Visit",
+      due_date: new Date().toISOString(),
+    }),
+  ];
+  await showPage();
   expect(
     screen.getByRole("button", { name: "Board view", pressed: true }),
   ).toBeTruthy();
@@ -167,7 +168,7 @@ test("tells the user about deferred tasks the board does not show", async () => 
       due_date: "2026-02-10T12:00:00",
     }),
   ];
-  render(<TasksPage />);
+  await showPage();
   expect(
     screen.getByText("1 deferred task isn’t shown on the board."),
   ).toBeTruthy();
@@ -199,29 +200,14 @@ test("tells the user about deferred tasks the board does not show", async () => 
   ).toBe("0");
 });
 
-test("does not show zero task counts while the first load is in progress", () => {
-  // The loading skeleton reads matchMedia and ResizeObserver, which jsdom lacks.
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    addListener: () => {},
-    removeListener: () => {},
-    dispatchEvent: () => false,
-  }));
-  state.tasks = [];
-  state.loading = true;
-  render(<TasksPage />);
+test("does not show zero task counts while the first load is in progress", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const read = vi.fn(() => pending.promise);
+  serveTasks(read);
+  await act(async () => {
+    render(<TasksPage />);
+  });
+  expect(read).toHaveBeenCalledOnce();
 
   for (const label of ["Open", "Done", "Overdue", "Due today"]) {
     const term = screen.getByText(label, { selector: "dt" });
@@ -229,14 +215,13 @@ test("does not show zero task counts while the first load is in progress", () =>
     expect(term.nextElementSibling?.textContent).toBe("");
   }
 
-  vi.unstubAllGlobals();
+  await act(async () => pending.resolve(taskList([])));
 });
 
 // The Due Today count leaves out deferred tasks; the Due today tab must too.
 test("shows a Due today list that matches the summary count", async () => {
   const today = new Date();
   const dueToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}T12:00:00`;
-  state.dueToday = 1;
   state.tasks = [
     makeTask({ title: "Call today", due_date: dueToday }),
     makeTask({
@@ -246,7 +231,7 @@ test("shows a Due today list that matches the summary count", async () => {
       due_date: dueToday,
     }),
   ];
-  render(<TasksPage />);
+  await showPage();
   expect(
     screen.getByText("Due today", { selector: "dt" }).nextElementSibling
       ?.textContent,
@@ -260,10 +245,10 @@ test("shows a Due today list that matches the summary count", async () => {
   ).toBeNull();
 });
 
-test("does not show zero task counts when tasks failed to load", () => {
+test("does not show zero task counts when tasks failed to load", async () => {
   state.tasks = [];
   state.error = "Could not load tasks.";
-  render(<TasksPage />);
+  await showPage();
   expect(screen.getByRole("alert")).toBeTruthy();
 
   for (const label of ["Open", "Done", "Overdue", "Due today"]) {
@@ -274,12 +259,12 @@ test("does not show zero task counts when tasks failed to load", () => {
 
 // The board's deferred note sits above the columns so it is seen without
 // scrolling past every card.
-test("shows the deferred note before the board columns", () => {
+test("shows the deferred note before the board columns", async () => {
   state.tasks = [
     makeTask({}),
     makeTask({ id: "task-3", title: "Paused visit", status: "deferred" }),
   ];
-  render(<TasksPage />);
+  await showPage();
   const note = screen.getByText("1 deferred task isn’t shown on the board.");
   const column = screen.getByRole("heading", { name: "To do 1" });
   expect(
@@ -290,12 +275,11 @@ test("shows the deferred note before the board columns", () => {
 // Overdue has its own tab, so it is not named a second time as a chip, and
 // Clear all is not offered for a tab choice.
 test("filters overdue work from its tab without a duplicate chip", async () => {
-  state.overdue = 1;
   state.tasks = [
     makeTask({ title: "Late call", due_date: "2026-02-10" }),
     makeTask({ id: "task-5", title: "Someday call" }),
   ];
-  render(<TasksPage />);
+  await showPage();
   showListTab("Overdue");
 
   await expect(
@@ -331,7 +315,7 @@ test("names the partner chip in list rows by the partner's name", async () => {
       },
     }),
   ];
-  render(<TasksPage />);
+  await showPage();
   fireEvent.click(screen.getByRole("button", { name: "List view" }));
   const link = await screen.findByRole("link", { name: "Avery Lopez" });
   expect(link.getAttribute("href")).toBe("/donors?selected=donor-1");

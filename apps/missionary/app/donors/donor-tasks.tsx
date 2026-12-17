@@ -291,17 +291,20 @@ function CompletedDonorTasks({
   );
 }
 
-export function DonorTasks({
-  donorId,
-  donorName,
-  onNotSetUp,
-  paused = false,
-}: {
+type DonorTasksProps = {
   donorId: string;
   donorName: string;
   onNotSetUp?: () => void;
   paused?: boolean;
-}) {
+};
+
+export function DonorTasksView({
+  donorId,
+  donorName,
+  onNotSetUp,
+  paused = false,
+  source,
+}: DonorTasksProps & { source: ReturnType<typeof useTasks> }) {
   const {
     filteredTasks,
     loading,
@@ -310,7 +313,7 @@ export function DonorTasks({
     reopenTask,
     deleteTask,
     refresh,
-  } = useTasks({ donorId, askAgain: !paused });
+  } = source;
 
   React.useEffect(() => {
     if (notSetUp) {
@@ -642,4 +645,10 @@ export function DonorTasks({
       </AlertDialog>
     </div>
   );
+}
+
+export function DonorTasks(props: DonorTasksProps) {
+  const source = useTasks({ donorId: props.donorId, askAgain: !props.paused });
+
+  return <DonorTasksView {...props} source={source} />;
 }

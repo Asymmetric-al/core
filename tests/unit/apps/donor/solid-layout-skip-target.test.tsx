@@ -1,59 +1,115 @@
 // @vitest-environment jsdom
+import "next/dist/server/node-environment-baseline";
+import { webcrypto } from "node:crypto";
 import { siteConfig } from "@asym/config/site-client";
-import { renderToStaticMarkup } from "react-dom/server";
-import { assert, expect, test, vi } from "vitest";
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
+import { assert, afterEach, expect, test, vi } from "vitest";
 
 import PublicLayout from "../../../../apps/donor/app/(public)/layout";
 
+import { createAuthRequests } from "../../auth/next-auth-request";
+import { signSiteChromeProof } from "@asym/auth/release-admission";
+import {
+  SITE_ID_HEADER,
+  SITE_CHROME_STAMP_HEADER,
+  NAME_GENERATION_HEADER,
+  PATHNAME_HEADER,
+} from "@asym/auth/request-headers";
+
 const SITE_NAME = "Harbor Light Mission";
 
-const header = vi.hoisted(() => ({ streamed: false }));
+const unexpected: string[] = [];
+const requests = createAuthRequests();
+const host = "harbor.example.org";
+const siteId = "00000000-0000-4000-8000-0000000000a1";
 
-vi.mock("../../../../apps/donor/app/(public)/site-chrome", async () => {
-  const { use } = await import("react");
-  const { SiteNavbar } = await import("@asym/ui/components/public/navbar");
-  const neverResolves = new Promise<never>(() => {});
-
-  return {
-    SiteHeader: function SiteHeader() {
-      if (!header.streamed) {
-        use(neverResolves);
-      }
-
-      return (
-        <SiteNavbar
-          site={{
-            name: SITE_NAME,
-            menu: [{ label: "Where we serve", href: "/about-us" }],
-          }}
-        />
-      );
-    },
-    SiteFooterBrand: () => null,
-    SiteFooterCredit: () => null,
-  };
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  await requests.settle();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Hold the footer portal request pending in both static skip-link renders without a Next request store.
-vi.mock("next/headers", () => ({
-  headers: () => new Promise<Headers>(() => {}),
-}));
+async function renderLayout(streamed: boolean) {
+  vi.stubGlobal("crypto", webcrypto);
+  vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
+  vi.stubEnv("FRONT_STAMP_KEY_ADMIN", "fixture-only-for-test-chrome-signing");
+  const proof = await signSiteChromeProof(host, "/about-us");
+  assert.isNotNull(proof);
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
 
-function renderLayout() {
-  const container = document.createElement("div");
-  container.innerHTML = renderToStaticMarkup(
+      if (
+        request.method === "POST" &&
+        (await request.text()) === JSON.stringify({ p_host: host })
+      ) {
+        if (
+          request.url === "http://127.0.0.1:54321/rest/v1/rpc/read_public_site"
+        ) {
+          return Response.json([
+            {
+              site_id: siteId,
+              generation: 1,
+              name: SITE_NAME,
+              navigation: {
+                items: [{ label: "Where we serve", href: "/about-us" }],
+              },
+              footer_credit: false,
+            },
+          ]);
+        }
+
+        if (
+          request.url ===
+          "http://127.0.0.1:54321/rest/v1/rpc/resolve_verified_host"
+        ) {
+          return Response.json([]);
+        }
+      }
+
+      unexpected.push(request.url);
+      throw new Error("Unexpected site read");
+    },
+  );
+
+  const request = new Request(`https://${host}/about-us`, {
+    headers: {
+      host,
+      [SITE_ID_HEADER]: siteId,
+      [SITE_CHROME_STAMP_HEADER]: proof,
+      [NAME_GENERATION_HEADER]: "1",
+      [PATHNAME_HEADER]: "/about-us",
+    },
+  });
+
+  const layout = (
     <PublicLayout>
       <p data-testid="route-child">Route content</p>
-    </PublicLayout>,
+    </PublicLayout>
   );
+
+  const container = document.createElement("div");
+
+  const response = await requests.inRequest(request, async () => {
+    if (!streamed) {
+      return new Response(renderToStaticMarkup(layout));
+    }
+
+    const stream = await renderToReadableStream(layout);
+    await stream.allReady;
+
+    return new Response(stream);
+  });
+
+  container.innerHTML = await response.text();
 
   return container;
 }
 
-function renderAndCheckMain(streamed: boolean) {
-  header.streamed = streamed;
-  const container = renderLayout();
-
+async function renderAndCheckMain(streamed: boolean) {
+  const container = await renderLayout(streamed);
   const mains = container.querySelectorAll("main");
   expect(mains).toHaveLength(1);
   const main = mains[0];
@@ -77,13 +133,13 @@ function renderAndCheckMain(streamed: boolean) {
   return container.querySelector("header")?.textContent ?? "";
 }
 
-test("the public layout, which holds the page's main since the (solid) layout left (AL-2680 4e part 2b), renders one focusable main around its page, and the skip link names that main in the same render, in its static shell", () => {
-  const headerText = renderAndCheckMain(false);
+test("the public layout, which holds the page's main since the (solid) layout left (AL-2680 4e part 2b), renders one focusable main around its page, and the skip link names that main in the same render, in its static shell", async () => {
+  const headerText = await renderAndCheckMain(false);
   expect(headerText).not.toContain(SITE_NAME);
   expect(headerText).not.toContain(siteConfig.name);
 });
 
-test("the public layout, which holds the page's main since the (solid) layout left (AL-2680 4e part 2b), renders one focusable main around its page, and the skip link names that main in the same render, once the Site's header streams in", () => {
-  const headerText = renderAndCheckMain(true);
+test("the public layout, which holds the page's main since the (solid) layout left (AL-2680 4e part 2b), renders one focusable main around its page, and the skip link names that main in the same render, once the Site's header streams in", async () => {
+  const headerText = await renderAndCheckMain(true);
   expect(headerText).toContain(SITE_NAME);
 });
