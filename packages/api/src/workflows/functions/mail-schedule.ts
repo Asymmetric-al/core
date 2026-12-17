@@ -64,9 +64,10 @@ export const mailSchedule = inngest.createFunction(
   async () => await mailScheduleHandler(),
 );
 
-function resendRef(data: unknown, eventId: string | undefined) {
-  const envelope = receiptResendEvent.safeParse(data);
-
+function resendRef(
+  envelope: z.ZodSafeParseResult<z.infer<typeof receiptResendEvent>>,
+  eventId: string | undefined,
+) {
   if (
     !envelope.success ||
     eventId !==
@@ -88,7 +89,7 @@ export async function processReceiptResend(
   eventId: string | undefined,
   deps: { client?: MailScheduleClient; mail?: MailDependencies } = {},
 ) {
-  const ref = resendRef(data, eventId);
+  const ref = resendRef(receiptResendEvent.safeParse(data), eventId);
   const client = deps.client ?? mailScheduleClient();
 
   const ledger = await client
@@ -182,7 +183,10 @@ export const receiptResendDispatch = inngest.createFunction(
       const original = event.data.event;
 
       if (original.name === CONTRIBUTION_RECEIPT_RESEND_EVENT) {
-        const ref = resendRef(original.data, original.id);
+        const ref = resendRef(
+          receiptResendEvent.safeParse(original.data),
+          original.id,
+        );
 
         await receiptRequestWork(
           mailScheduleClient(),

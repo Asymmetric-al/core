@@ -49,6 +49,8 @@ const pendingReasonSchema = z.enum([
   "template_unknown",
 ]);
 
+const printedProjectionSchema = z.string().optional();
+
 const positiveInt = z
   .union([z.number(), z.string().regex(/^\d+$/)])
   .transform(Number)
@@ -134,7 +136,7 @@ export function receiptFileWaitingReason(
 }
 
 function projectionPermitted(
-  printed: unknown,
+  printed: string | undefined,
   requiresProjectionCheck: boolean,
   expectedDigests: readonly string[],
 ): boolean {
@@ -142,7 +144,7 @@ function projectionPermitted(
     return !requiresProjectionCheck;
   }
 
-  return typeof printed === "string" && expectedDigests.includes(printed);
+  return expectedDigests.includes(printed);
 }
 
 function mapStaffProjectionRow(row: StaffProjectionRow): CurrentReceiptFile {
@@ -150,17 +152,21 @@ function mapStaffProjectionRow(row: StaffProjectionRow): CurrentReceiptFile {
     row.file_state === "unavailable" &&
     isUnavailableReason(row.pending_reason)
   ) {
+    const state: ReceiptFileState = {
+      state: "unavailable",
+      reason: row.pending_reason,
+    };
+
+    if (row.receipt_number !== null) {
+      state.receiptNumber = row.receipt_number;
+    }
+
+    if (row.facts_version !== null) {
+      state.factsVersion = row.facts_version;
+    }
+
     return {
-      state: {
-        state: "unavailable",
-        reason: row.pending_reason,
-        ...(row.receipt_number === null
-          ? {}
-          : { receiptNumber: row.receipt_number }),
-        ...(row.facts_version === null
-          ? {}
-          : { factsVersion: row.facts_version }),
-      },
+      state,
       factsId: row.facts_id,
       storageKey: null,
       sha256: null,
@@ -281,7 +287,7 @@ function throwNotDownloadable(current: CurrentReceiptFile): never {
 async function inspectStorageProjection(
   storageClient: ReceiptFileStoreClient,
   current: CurrentReceiptFile,
-): Promise<unknown> {
+): Promise<string | undefined> {
   if (!current.storageKey) {
     throwNotDownloadable(current);
   }
@@ -289,6 +295,8 @@ async function inspectStorageProjection(
   const { data, error } = await storageClient.storage
     .from(RECEIPT_FILE_BUCKET)
     .info(current.storageKey);
+
+  const missing = !data;
 
   if (error) {
     if (isNotStored(error)) {
@@ -298,15 +306,18 @@ async function inspectStorageProjection(
     throw new Error("Could not verify the stored receipt file.");
   }
 
-  if (!data) {
+  if (missing) {
     throw new Error("The stored receipt file is missing.");
   }
 
-  const printed: unknown = data.metadata?.receiptProjection;
+  const printed = printedProjectionSchema.safeParse(
+    data.metadata?.receiptProjection,
+  );
 
   if (
+    !printed.success ||
     !projectionPermitted(
-      printed,
+      printed.data,
       current.requiresProjectionCheck,
       current.expectedProjectionDigests,
     )
@@ -319,7 +330,7 @@ async function inspectStorageProjection(
     );
   }
 
-  return printed;
+  return printed.data;
 }
 
 function receiptFilename(state: Extract<ReceiptFileState, { state: "ready" }>) {
@@ -331,7 +342,7 @@ function receiptFilename(state: Extract<ReceiptFileState, { state: "ready" }>) {
 function assertReprovedCurrent(
   reproved: CurrentReceiptFile,
   initial: CurrentReceiptFile,
-  printed: unknown,
+  printed: string | undefined,
 ) {
   if (
     reproved.state.state !== "ready" ||

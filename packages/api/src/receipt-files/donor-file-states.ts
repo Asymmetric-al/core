@@ -42,30 +42,14 @@ function inGroups<T>(values: readonly T[]): T[][] {
 }
 
 function toPortalReceiptFile(row: ProjectionRow): DonorPortalReceiptFile {
-  switch (row.file_state) {
-    case "ready": {
-      return {
-        state: "ready",
-        url: `/api/donor/receipt-files/${row.posted_gift_id}`,
-      };
-    }
-
-    case "reissuing": {
-      return { state: "reissuing" };
-    }
-
-    case "pending": {
-      return { state: "pending" };
-    }
-
-    case "unavailable": {
-      return { state: "unavailable" };
-    }
-
-    case "not_due": {
-      return { state: "not_due" };
-    }
+  if (row.file_state === "ready") {
+    return {
+      state: "ready",
+      url: `/api/donor/receipt-files/${row.posted_gift_id}`,
+    };
   }
+
+  return { state: row.file_state };
 }
 
 export async function loadDonorReceiptFiles(

@@ -23,7 +23,7 @@ import {
 } from "../giving/receipts";
 import type { ReceiptTargetPins } from "../receipt-files/mail-attachment";
 import { ApiHttpError } from "../shared/http-errors";
-import { isRecord } from "../shared/json-coerce";
+import { isRecord, isText } from "../shared/json-coerce";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 import type { Json, ReceiptReissueDue } from "@asym/database/types";
@@ -87,6 +87,7 @@ const sweepResponseSchema = z.object({
 });
 
 const TARGET_KEY_PREFIX = "receipt-reissue/";
+const SERIALIZATION_FAILURE = "40001";
 
 export const MAIL_PART_LIMIT = 25;
 
@@ -163,16 +164,6 @@ async function storedTargetPins(
   };
 }
 
-function targetFailure(error: unknown): ReceiptTargetFailure {
-  return error instanceof ApiHttpError &&
-    error.code === "receipt_file_not_ready"
-    ? "receipt_file_not_ready"
-    : "receipt_preparation_failed";
-}
-
-const noLongerDue = (error: unknown) =>
-  isRecord(error) && error.code === "40001";
-
 function countDelivery(result: MailPartResult, outcome: MailOutcome) {
   if (outcome.called) {
     result.called += 1;
@@ -236,7 +227,7 @@ export async function receiptRequestWork(
     receiptRequestArgs(ref, failure),
   );
 
-  if (error || !isRecord(data) || typeof data.outcome !== "string") {
+  if (error || !isRecord(data) || !isText(data.outcome)) {
     throw new Error("receipt_request_unavailable");
   }
 
@@ -304,7 +295,7 @@ export async function deliverReceiptRequest(
 
     return outcome;
   } catch (error) {
-    if (noLongerDue(error)) {
+    if (isRecord(error) && error.code === SERIALIZATION_FAILURE) {
       if (target.resend_of) {
         await receiptRequestWork(client, ref, null);
       }
@@ -623,12 +614,17 @@ export async function runMailPart(input: {
 
         outcome = await deliverMail(client, submission, input.deps);
       } catch (error_) {
-        if (noLongerDue(error_)) {
+        if (isRecord(error_) && error_.code === SERIALIZATION_FAILURE) {
           result.skipped += 1;
           continue;
         }
 
-        await defer(targetFailure(error_));
+        await defer(
+          error_ instanceof ApiHttpError &&
+            error_.code === "receipt_file_not_ready"
+            ? "receipt_file_not_ready"
+            : "receipt_preparation_failed",
+        );
         continue;
       }
 

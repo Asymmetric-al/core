@@ -56,38 +56,40 @@ export function useQueuedReceiptRefetch() {
   const [watch, setWatch] = useState<QueuedReceiptWatch | null>(null);
 
   useEffect(() => {
-    if (!watch) {
-      return;
+    let cancelRefetch: (() => void) | undefined;
+
+    if (watch) {
+      const queryKey = contributionDetailQueryKey(watch.contributionId);
+
+      const timer = setTimeout(() => {
+        runDetached(
+          queryClient.refetchQueries({ queryKey, exact: true }).finally(() => {
+            const tries = watch.tries + 1;
+
+            const done =
+              tries >= QUEUED_RECEIPT_REFETCH_TRIES ||
+              deliverySettled(
+                queryClient.getQueryData<ViewerProjectedContributionDetail>(
+                  queryKey,
+                ),
+                watch.since,
+              );
+
+            setWatch((current) => {
+              if (current !== watch) {
+                return current;
+              }
+
+              return done ? null : { ...watch, tries };
+            });
+          }),
+        );
+      }, QUEUED_RECEIPT_REFETCH_MS);
+
+      cancelRefetch = () => clearTimeout(timer);
     }
 
-    const queryKey = contributionDetailQueryKey(watch.contributionId);
-
-    const timer = setTimeout(() => {
-      runDetached(
-        queryClient.refetchQueries({ queryKey, exact: true }).finally(() => {
-          const tries = watch.tries + 1;
-
-          const done =
-            tries >= QUEUED_RECEIPT_REFETCH_TRIES ||
-            deliverySettled(
-              queryClient.getQueryData<ViewerProjectedContributionDetail>(
-                queryKey,
-              ),
-              watch.since,
-            );
-
-          setWatch((current) => {
-            if (current !== watch) {
-              return current;
-            }
-
-            return done ? null : { ...watch, tries };
-          });
-        }),
-      );
-    }, QUEUED_RECEIPT_REFETCH_MS);
-
-    return () => clearTimeout(timer);
+    return cancelRefetch;
   }, [queryClient, watch]);
 
   return useCallback((contributionId: string, since: string | null) => {

@@ -11,7 +11,7 @@ import {
   evaluateEmailConsentRecord,
 } from "./consent";
 import type { EmailConsentRecord } from "./consent";
-import { asString, isRecord } from "../shared/json-coerce";
+import { asString, isRecord, isText } from "../shared/json-coerce";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { Json, JsonObject } from "@asym/database/types";
@@ -816,7 +816,7 @@ export async function deliverMail(
   } else if (
     !consent.allowed &&
     submission.purpose === "receipt" &&
-    typeof requestMetadata.restriction_reissue === "string"
+    isText(requestMetadata.restriction_reissue)
   ) {
     requestMetadata.receipt_facts_id ??= requestMetadata.restriction_reissue;
   }
@@ -1060,18 +1060,19 @@ export async function deliverMail(
 
   const key = asString(claim.submission_key) ?? submission.submissionKey;
 
-  if (submission.metadata?.receipt_target) {
+  const hasReceiptTarget = Boolean(submission.metadata?.receipt_target);
+
+  if (hasReceiptTarget) {
     const clock = await client.rpc("mail_receipt_clock", {});
 
-    const now =
-      typeof clock.data === "string" ? Date.parse(clock.data) : Number.NaN;
+    const clockTime = isText(clock.data) ? Date.parse(clock.data) : Number.NaN;
 
     const openedAt = requestedAt ? Date.parse(requestedAt) : Number.NaN;
 
     if (
       clock.error ||
-      !Number.isFinite(now - openedAt) ||
-      now - openedAt >= 23 * 60 * 60 * 1000
+      !Number.isFinite(clockTime - openedAt) ||
+      clockTime - openedAt >= 23 * 60 * 60 * 1000
     ) {
       const expired = await call(client, {
         fn: "mail_delivery_settle_anchored",

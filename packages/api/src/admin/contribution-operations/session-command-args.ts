@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { rpcArgs } from "@asym/database/types";
+import type { JsonObject } from "@asym/database/types";
 
 export const LIVE_SOURCE_SURFACES = [
   "contribution_hub",
@@ -20,6 +21,23 @@ export function requestReceiptResendArgs(input: {
   evidence?: Record<string, string> | null;
   replayOnly?: boolean;
 }) {
+  let evidence: JsonObject | null = input.evidence ?? null;
+
+  if (input.expectedFactsVersion !== undefined) {
+    evidence = {
+      ...evidence,
+      expectedFactsVersion: input.expectedFactsVersion,
+    };
+
+    if (input.copy !== undefined) {
+      evidence.copy = input.copy;
+    }
+
+    if (input.replayOnly) {
+      evidence.replayOnly = true;
+    }
+  }
+
   return rpcArgs("request_receipt_resend", {
     p_tenant_id: input.tenantId,
     p_donation_id: input.donationId,
@@ -27,15 +45,7 @@ export function requestReceiptResendArgs(input: {
     p_resend_of: input.resendOf,
     p_request_key: input.requestKey,
     p_source_surface: input.surface,
-    p_evidence:
-      input.expectedFactsVersion === undefined
-        ? (input.evidence ?? null)
-        : {
-            ...input.evidence,
-            expectedFactsVersion: input.expectedFactsVersion,
-            ...(input.copy === undefined ? {} : { copy: input.copy }),
-            ...(input.replayOnly ? { replayOnly: true } : {}),
-          },
+    p_evidence: evidence,
   });
 }
 

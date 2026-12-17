@@ -12,6 +12,7 @@ import {
   ensureJsonBody,
   toErrorResponse,
 } from "../../shared/http-errors";
+import { isText } from "../../shared/json-coerce";
 import { withOperation } from "../../shared/with-operation";
 import { dispatchWorkflowEvents } from "../../workflows/dispatch";
 import type { WorkflowDispatchInput } from "../../workflows/dispatch";
@@ -129,7 +130,7 @@ function commandRefusal(error: {
 }): ApiHttpError {
   const staff = staffRefusalError({
     code: error.code,
-    hint: typeof error.hint === "string" ? error.hint : undefined,
+    hint: isText(error.hint) ? error.hint : undefined,
   });
 
   if (staff) {

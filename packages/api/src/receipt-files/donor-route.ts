@@ -38,6 +38,8 @@ const UNAVAILABLE =
 
 const UNAVAILABLE_CODE = "receipt_file_unavailable";
 
+const printedProjectionSchema = z.string().optional();
+
 const positiveInt = z
   .union([z.number(), z.string().regex(/^\d+$/)])
   .transform(Number)
@@ -96,7 +98,7 @@ async function postedGiftIdOf(
 }
 
 function projectionPermitted(
-  printed: unknown,
+  printed: string | undefined,
   requiresProjectionCheck: boolean,
   expectedDigests: readonly string[],
 ): boolean {
@@ -104,7 +106,7 @@ function projectionPermitted(
     return !requiresProjectionCheck;
   }
 
-  return typeof printed === "string" && expectedDigests.includes(printed);
+  return expectedDigests.includes(printed);
 }
 
 async function loadDonorDownloadRow(
@@ -171,10 +173,12 @@ function requireReadyDonorDownload(
 async function inspectStorageProjection(
   storageClient: ReceiptFileStoreClient,
   target: ReadyDonorDownload,
-): Promise<unknown> {
+): Promise<string | undefined> {
   const { data, error } = await storageClient.storage
     .from(RECEIPT_FILE_BUCKET)
     .info(target.storageKey);
+
+  const missing = !data;
 
   if (error) {
     if (isNotStored(error)) {
@@ -184,15 +188,18 @@ async function inspectStorageProjection(
     throw new Error("Could not verify the stored receipt file.");
   }
 
-  if (!data) {
+  if (missing) {
     throw new Error("The stored receipt file is missing.");
   }
 
-  const printed: unknown = data.metadata?.receiptProjection;
+  const printed = printedProjectionSchema.safeParse(
+    data.metadata?.receiptProjection,
+  );
 
   if (
+    !printed.success ||
     !projectionPermitted(
-      printed,
+      printed.data,
       target.requiresProjectionCheck,
       target.expectedProjectionDigests,
     )
@@ -205,13 +212,13 @@ async function inspectStorageProjection(
     );
   }
 
-  return printed;
+  return printed.data;
 }
 
 function assertReprovedCurrent(
   reproved: ReadyDonorDownload,
   expected: ReadyDonorDownload,
-  printed: unknown,
+  printed: string | undefined,
 ) {
   if (
     reproved.factsId !== expected.factsId ||
