@@ -55,7 +55,7 @@ export function commandHttpError(
 }
 
 export async function runCommand<T>(
-  call: PromiseLike<{ data: unknown; error: CommandRpcError | null }>,
+  call: PromiseLike<{ data: T; error: CommandRpcError | null }>,
   messages: { notFound?: string; fallback: string },
 ): Promise<T> {
   const { data, error } = await call;
@@ -64,5 +64,5 @@ export async function runCommand<T>(
     throw commandHttpError(error, messages);
   }
 
-  return data as T;
+  return data;
 }

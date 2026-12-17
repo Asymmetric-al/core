@@ -6,20 +6,11 @@ import {
   WORKER_RECORD_NOT_SET_UP,
   WORKER_RECORD_NOT_SET_UP_MESSAGE,
 } from "@asym/database/worker-record-state";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-
-const mocks = vi.hoisted(() => ({
-  captureError: vi.fn(),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: mocks.captureError,
-}));
 
 import {
   ApiHttpError,
-  ApiOperatorRefusal,
   ApiResponseContractError,
   logApiError,
   reportOperationFailure,
@@ -30,10 +21,6 @@ import {
 } from "../../../../../packages/api/src/shared/http-errors";
 
 describe("toErrorResponse and toApiHttpError database error sanitization (AL-2671)", () => {
-  beforeEach(() => {
-    mocks.captureError.mockReset();
-  });
-
   it.each([
     {
       label: "foreign key violation (23503)",
@@ -196,8 +183,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
 
     const response = toErrorResponse(rlsError, rlsError.message);
     expect(response.status).toBe(403);
-    const body = await response.json();
-    expect(body).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "You do not have permission to perform this action.",
     });
 
@@ -239,8 +225,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
 
     const response = toErrorResponse(dbError);
     expect(response.status).toBe(403);
-    const body = await response.json();
-    expect(body).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "You do not have permission to perform this action.",
     });
   });
@@ -281,7 +266,10 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     });
 
     const operatorRefusalRes = toErrorResponse(
-      new ApiOperatorRefusal(503, "Platform operator verification is paused."),
+      new ApiResponseContractError(
+        503,
+        "Platform operator verification is paused.",
+      ),
     );
 
     expect(operatorRefusalRes.status).toBe(503);
@@ -307,7 +295,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     await expect(scopeRes.json()).resolves.toEqual({ error: "Unauthorized" });
 
     const parsed = z
-      .object({ email: z.string().email("Enter a valid email address.") })
+      .object({ email: z.email("Enter a valid email address.") })
       .safeParse({ email: "bad" });
 
     expect(parsed.success).toBe(false);
@@ -373,10 +361,6 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
 });
 
 describe("logApiError and reportOperationFailure structured log sanitization (AL-2671)", () => {
-  beforeEach(() => {
-    mocks.captureError.mockReset();
-  });
-
   it("logApiError logs only operation, safe error name, and validated error code without PostgreSQL details or raw error objects", () => {
     const consoleSpy = vi.spyOn(console, "error").mockReturnValue(undefined);
 
@@ -501,14 +485,25 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
         },
       );
 
-      await reportOperationFailure("withOperation", dbErr, "req-log-1", 500);
+      const captureError =
+        vi.fn<typeof import("@asym/lib/monitoring/sentry").captureError>();
+
+      await reportOperationFailure(
+        "withOperation",
+        dbErr,
+        "req-log-1",
+        500,
+        captureError,
+      );
+      expect(captureError).toHaveBeenCalledOnce();
+      expect(captureError.mock.calls[0]?.[0]).toBeInstanceOf(Error);
 
       const serialized = JSON.stringify([
         ...consoleSpy.mock.calls,
-        ...mocks.captureError.mock.calls.map(([err, ctx, tags]) => ({
-          name: err instanceof Error ? err.name : null,
-          message: err instanceof Error ? err.message : String(err),
-          stack: err instanceof Error ? err.stack : null,
+        ...captureError.mock.calls.map(([err, ctx, tags]) => ({
+          name: err.name,
+          message: err.message,
+          stack: err.stack,
           ctx,
           tags,
         })),

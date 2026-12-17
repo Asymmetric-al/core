@@ -188,6 +188,17 @@ describe("renderer qualification adapter contract", () => {
     expect(isPhase18RendererAdapterContract(cyclicArray)).toBe(false);
   });
 
+  it("rejects an inherited request even when the field count matches", () => {
+    const { request, ...rest } = PHASE_18_RENDERER_ADAPTER_CONTRACT;
+    const inherited = { ...rest, extra: request };
+    Object.setPrototypeOf(inherited, { request });
+
+    expect(Object.keys(inherited)).toHaveLength(
+      Object.keys(PHASE_18_RENDERER_ADAPTER_CONTRACT).length,
+    );
+    expect(isPhase18RendererAdapterContract(inherited)).toBe(false);
+  });
+
   it("compares only own string fields and ordered protocol arrays", () => {
     const contract = PHASE_18_RENDERER_ADAPTER_CONTRACT;
     const marker = Symbol("extra");

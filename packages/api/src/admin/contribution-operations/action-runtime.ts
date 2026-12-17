@@ -21,8 +21,14 @@ import {
   isProviderGranularContributionAction,
 } from "./permissions";
 import { ApiHttpError } from "../../shared/http-errors";
-import { asString, isObjectValue, isText } from "../../shared/json-coerce";
+import {
+  asString,
+  isObjectValue,
+  isRecord,
+  isText,
+} from "../../shared/json-coerce";
 
+import type { Json } from "@asym/database/types";
 import type {
   ContributionActionDependencies,
   ContributionActionPolicy,
@@ -63,7 +69,10 @@ export function requireDependency<
   return dependency;
 }
 
-export function requireNonEmptyString(value: unknown, key: string): string {
+export function requireNonEmptyString(
+  value: string | null | undefined,
+  key: string,
+): string {
   const trimmedValue = isText(value) ? value.trim() : "";
 
   if (trimmedValue.length === 0) {
@@ -77,7 +86,9 @@ export function requireStringPayload(
   payload: ContributionCommandExtras | undefined,
   key: string,
 ): string {
-  return requireNonEmptyString(payload?.[key], key);
+  const value = payload?.[key];
+
+  return requireNonEmptyString(isText(value) ? value : null, key);
 }
 
 function normalizeOptionalStringValue(
@@ -316,7 +327,8 @@ export async function loadCanonicalContribution<TContribution>(
 }
 
 interface ContributionWithStagedGift {
-  stagedGift: { id: unknown };
+  revision?: unknown;
+  stagedGift: { id: string };
 }
 
 function hasCanonicalStagedGift(
@@ -328,7 +340,9 @@ function hasCanonicalStagedGift(
 
   const { stagedGift } = contribution;
 
-  return isObjectValue(stagedGift) && "id" in stagedGift;
+  return (
+    isObjectValue(stagedGift) && "id" in stagedGift && isText(stagedGift.id)
+  );
 }
 
 export async function assertStagedGiftBelongsToContribution<TContribution>(
@@ -362,7 +376,7 @@ const STALE_REVISION_MESSAGE =
  */
 export function assertExpectedRevisionMatches(
   input: Pick<ExecuteContributionActionInput, "expectedRevision">,
-  contribution: unknown,
+  contribution: { revision?: unknown } | null | undefined,
 ) {
   if (
     !input.expectedRevision ||
@@ -372,7 +386,8 @@ export function assertExpectedRevisionMatches(
     return;
   }
 
-  const currentRevision = asString(contribution.revision);
+  const revision = contribution.revision;
+  const currentRevision = isText(revision) ? asString(revision) : null;
 
   if (currentRevision !== null && input.expectedRevision !== currentRevision) {
     throw new ApiHttpError(409, STALE_REVISION_MESSAGE);
@@ -453,7 +468,9 @@ export function requiresCorrectionApproval(
   });
 }
 
-export function stableSerialize(value: unknown): string {
+export function stableSerialize(
+  value: Json | ContributionCommandExtras | unknown[] | undefined,
+): string {
   if (value === undefined) {
     return '"__undefined__"';
   }
@@ -463,7 +480,17 @@ export function stableSerialize(value: unknown): string {
   }
 
   if (Array.isArray(value)) {
-    return `[${value.map(stableSerialize).join(",")}]`;
+    const items = value.map((item) => {
+      if (item === undefined) {
+        return '"__undefined__"';
+      }
+
+      return isRecord(item) || Array.isArray(item)
+        ? stableSerialize(item)
+        : JSON.stringify(item);
+    });
+
+    return `[${items.join(",")}]`;
   }
 
   const entries: [string, unknown][] = Object.entries(value);
@@ -471,10 +498,14 @@ export function stableSerialize(value: unknown): string {
   const serializedEntries = entries
     .filter(([, entryValue]) => entryValue !== undefined)
     .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
-    .map(
-      ([key, entryValue]) =>
-        `${JSON.stringify(key)}:${stableSerialize(entryValue)}`,
-    );
+    .map(([key, entryValue]) => {
+      const serialized =
+        isRecord(entryValue) || Array.isArray(entryValue)
+          ? stableSerialize(entryValue)
+          : JSON.stringify(entryValue);
+
+      return `${JSON.stringify(key)}:${serialized}`;
+    });
 
   return `{${serializedEntries.join(",")}}`;
 }

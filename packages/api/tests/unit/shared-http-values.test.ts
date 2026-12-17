@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
   ApiHttpError,
-  ApiOperatorRefusal,
   ApiResponseContractError,
   ensureJsonBody,
+  logApiError,
   readJsonBodyOrNull,
   respondToSessionOutage,
   toApiHttpError,
@@ -22,6 +22,9 @@ describe("untrusted HTTP values", () => {
       });
 
     await expect(ensureJsonBody(request("false"))).resolves.toBe(false);
+    await expect(
+      ensureJsonBody(request('{"__proto__":{"flag":true},"name":"Ada"}')),
+    ).resolves.toStrictEqual({ ["__proto__"]: { flag: true }, name: "Ada" });
     await expect(
       ensureJsonBody(request('[null, {"value":1e400}]')),
     ).resolves.toEqual([null, { value: Infinity }]);
@@ -96,7 +99,7 @@ describe("untrusted HTTP values", () => {
   it("distinguishes safe failures from hidden messages and omits blank metadata", async () => {
     const generic = new ApiHttpError(500, "private", undefined, "PRIVATE");
     const contract = new ApiResponseContractError(500, "Try again");
-    const refusal = new ApiOperatorRefusal(503, "Operator refused");
+    const refusal = new ApiResponseContractError(503, "Operator refused");
 
     expect(toApiHttpError(generic)).toBe(generic);
     await expect(
@@ -132,21 +135,52 @@ describe("untrusted HTTP values", () => {
     expect(() => respondToSessionOutage(generic)).toThrow(generic);
   });
 
-  it("preserves the shared diagnostic name, cause and optional fields on both safe error classes", () => {
+  it("preserves the diagnostic name, cause and optional fields for each HTTP error type", () => {
     const cause = new Error("internal");
     const headers = { "x-retry": "later" };
 
-    for (const Failure of [ApiOperatorRefusal, ApiResponseContractError]) {
+    for (const [Failure, name] of [
+      [ApiHttpError, "ApiHttpError"],
+      [ApiResponseContractError, "ApiResponseContractError"],
+    ] as const) {
       const error = new Failure(503, "Unavailable", headers, "PAUSED", {
         cause,
       });
 
       expect(error).toBeInstanceOf(ApiHttpError);
-      expect(error.name).toBe("ApiHttpError");
+      expect(error.name).toBe(name);
       expect(error.status).toBe(503);
       expect(error.code).toBe("PAUSED");
       expect(error.headers).toBe(headers);
       expect(error.cause).toBe(cause);
+    }
+  });
+
+  it("logs a response contract failure by type without exposing the message or cause", () => {
+    const log = vi.spyOn(console, "error").mockReturnValue(undefined);
+
+    try {
+      const cause = new Error("private details");
+
+      const error = new ApiResponseContractError(
+        502,
+        "Upload failed",
+        undefined,
+        undefined,
+        { cause },
+      );
+
+      logApiError("upload.image", error);
+      expect(log).toHaveBeenCalledExactlyOnceWith(
+        "[upload.image] Request failed",
+        {
+          operation: "upload.image",
+          name: "ApiResponseContractError",
+          code: null,
+        },
+      );
+    } finally {
+      log.mockRestore();
     }
   });
 });

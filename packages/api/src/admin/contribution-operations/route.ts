@@ -19,7 +19,7 @@ import {
   describeReceiptResendRefusal,
 } from "./catalog";
 import type { PostingCommandRefusalDescriptor } from "./catalog";
-import { parseContributionCommand } from "./command";
+import { contributionPayloadSchema, parseContributionCommand } from "./command";
 import type { ContributionDetail } from "./detail-read-model";
 import { loadCorrectionApprovalPolicy } from "./operations";
 import { resolveContributionCapabilities } from "./permissions";
@@ -45,7 +45,7 @@ import {
   ensureJsonBody,
   toErrorResponse,
 } from "../../shared/http-errors";
-import { asString, isRecord } from "../../shared/json-coerce";
+import { asString, isRecord, isText } from "../../shared/json-coerce";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import { withOperation } from "../../shared/with-operation";
 import { dispatchWorkflowEvent } from "../../workflows/dispatch";
@@ -72,13 +72,10 @@ const receiptEvidenceSchema = z
   })
   .strict();
 
-function isValidCurrentReceiptEmailSelection(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    z.guid().safeParse(value.adjustmentId).success &&
-    value.choice === "email"
-  );
-}
+const currentReceiptEmailSelection = z.object({
+  adjustmentId: z.guid(),
+  choice: z.literal("email"),
+});
 
 function isLiveAction(actionType: ContributionActionType): boolean {
   return (
@@ -99,7 +96,7 @@ export const actionRequestSchema = z
     expectedRevision: z.string().max(200).nullable().optional(),
     expectedStagedGiftUpdatedAt: z.string().max(100).nullable().optional(),
     idempotencyKey: z.string().max(200).nullable().optional(),
-    payload: z.record(z.string(), z.unknown()).default({}),
+    payload: contributionPayloadSchema.default({}),
     receiptEvidence: receiptEvidenceSchema.optional(),
   })
   .superRefine((body, ctx) => {
@@ -132,7 +129,8 @@ export const actionRequestSchema = z
         !z.guid().safeParse(body.idempotencyKey).success ||
         !z.guid().safeParse(body.payload.resendOf).success ||
         (body.payload.currentReceipt !== undefined &&
-          !isValidCurrentReceiptEmailSelection(body.payload.currentReceipt)))
+          !currentReceiptEmailSelection.safeParse(body.payload.currentReceipt)
+            .success))
     ) {
       ctx.addIssue({
         code: "custom",
@@ -141,8 +139,7 @@ export const actionRequestSchema = z
     }
   })
   .transform((body) =>
-    body.actionType === "resend_receipt" &&
-    typeof body.payload.resendOf === "string"
+    body.actionType === "resend_receipt" && isText(body.payload.resendOf)
       ? {
           ...body,
           payload: {
@@ -168,7 +165,7 @@ function refusalError(
   return (
     staffRefusalError({
       code: error.code,
-      hint: typeof error.hint === "string" ? error.hint : undefined,
+      hint: isText(error.hint) ? error.hint : undefined,
     }) ?? new ApiHttpError(described.status, described.message)
   );
 }
@@ -459,17 +456,13 @@ async function resend(context: ActionContext): Promise<ActionOutcome> {
     replay,
     result: {
       auditEventId: dispatchRequestId,
-      ...(current
-        ? {
-            receiptRequest: {
-              state: asString(current.state),
-              factsVersion:
-                typeof current.facts_version === "number"
-                  ? current.facts_version
-                  : null,
-            },
-          }
-        : {}),
+      ...(current && {
+        receiptRequest: {
+          state: asString(current.state),
+          factsVersion:
+            z.number().safeParse(current.facts_version).data ?? null,
+        },
+      }),
       idempotentReplay: replay,
       taskIds: [],
       providerOutcome: {

@@ -1,5 +1,6 @@
 import { resolveCorrectionApprovalPolicy } from "./approval-policy";
 import { stripeDashboardUrls } from "./provider-dashboard";
+import { isObjectValue } from "../../shared/json-coerce";
 import {
   buildCorrectionActionAvailability,
   isContributionOperationActionType,
@@ -36,7 +37,7 @@ export interface ContributionProviderProof {
   paymentIntentId: string | null;
   chargeId: string | null;
   refundIds: string[];
-  replayContext: Record<string, unknown> | null;
+  replayContext: ContributionDetail["payment"]["stripe"]["replayContext"];
   dashboardUrls: {
     paymentIntent: string | null;
     charge: string | null;
@@ -243,32 +244,33 @@ function redactProviderOutcomeForViewer(
  * contributions.use_provider_actions would receive raw Stripe identifiers on
  * result.canonicalContribution and result.providerOutcome.
  */
-export function projectContributionActionResultForViewer<
-  TResult extends ContributionActionResult,
->(
-  result: TResult,
+export function projectContributionActionResultForViewer(
+  result: ContributionActionResult<ContributionDetail | null | undefined>,
   viewerCapabilities: string[],
   options: ContributionViewerProjectionOptions = {},
-): TResult {
+) {
   const hasProviderAccess = viewerCapabilities.includes(
     "contributions.use_provider_actions",
   );
 
   const canonical = result.canonicalContribution;
 
-  const projected: TResult =
-    canonical && typeof canonical === "object"
-      ? {
-          ...result,
-          canonicalContribution: projectContributionDetailForViewer(
-            canonical as ContributionDetail,
-            viewerCapabilities,
-            options,
-          ),
-        }
-      : result;
+  const projected = isObjectValue(canonical)
+    ? {
+        ...result,
+        canonicalContribution: projectContributionDetailForViewer(
+          canonical,
+          viewerCapabilities,
+          options,
+        ),
+      }
+    : result;
 
-  if (hasProviderAccess || result.providerOutcome == null) {
+  if (
+    hasProviderAccess ||
+    result.providerOutcome === null ||
+    result.providerOutcome === undefined
+  ) {
     return projected;
   }
 

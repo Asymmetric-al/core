@@ -15,10 +15,8 @@ interface WorkflowSendPayload {
   data: WorkflowEventEnvelope;
 }
 
-interface WorkflowSendClient {
-  send: (
-    payload: WorkflowSendPayload | WorkflowSendPayload[],
-  ) => Promise<{ ids: string[] }>;
+interface WorkflowSendClient<Payload = WorkflowSendPayload> {
+  send: (payload: Payload) => Promise<{ ids: string[] }>;
 }
 
 export const WORKFLOW_EVENTS_PER_SEND = 100;
@@ -40,14 +38,29 @@ export interface WorkflowDispatchResult {
   error: string | null;
 }
 
-function envelopeSchemaFor(name: string) {
-  if (name === MEMBER_INVITATION_EVENT) {
+function eventSchema(input: WorkflowDispatchInput) {
+  if (input.name === MEMBER_INVITATION_EVENT) {
     return memberInvitationEvent;
   }
 
-  return name === CONTRIBUTION_RECEIPT_RESEND_EVENT
-    ? receiptResendEvent
-    : workflowEventEnvelopeSchema;
+  if (input.name === CONTRIBUTION_RECEIPT_RESEND_EVENT) {
+    return receiptResendEvent;
+  }
+
+  return workflowEventEnvelopeSchema;
+}
+
+function workflowSendPayload(
+  input: WorkflowDispatchInput,
+  data: WorkflowEventEnvelope,
+): WorkflowSendPayload {
+  const payload: WorkflowSendPayload = { name: input.name, data };
+
+  if (input.dedupeId) {
+    payload.id = input.dedupeId;
+  }
+
+  return payload;
 }
 
 /**
@@ -59,7 +72,7 @@ export function createWorkflowDispatcher(
   client: WorkflowSendClient = inngest,
 ): (input: WorkflowDispatchInput) => Promise<WorkflowDispatchResult> {
   return async function dispatchWorkflowEvent(input) {
-    const parsed = envelopeSchemaFor(input.name).safeParse(input.envelope);
+    const parsed = eventSchema(input).safeParse(input.envelope);
 
     if (!parsed.success) {
       return {
@@ -70,15 +83,7 @@ export function createWorkflowDispatcher(
     }
 
     try {
-      const payload: WorkflowSendPayload = {
-        name: input.name,
-        data: parsed.data,
-      };
-
-      if (input.dedupeId) {
-        payload.id = input.dedupeId;
-      }
-
+      const payload = workflowSendPayload(input, parsed.data);
       const sent = await client.send(payload);
 
       return { dispatched: true, eventIds: sent.ids, error: null };
@@ -100,7 +105,7 @@ export interface WorkflowBatchDispatchResult {
 }
 
 export function createWorkflowBatchDispatcher(
-  client: WorkflowSendClient = inngest,
+  client: WorkflowSendClient<WorkflowSendPayload[]> = inngest,
 ): (
   inputs: readonly WorkflowDispatchInput[],
 ) => Promise<WorkflowBatchDispatchResult> {
@@ -114,14 +119,10 @@ export function createWorkflowBatchDispatcher(
     const payloads: WorkflowSendPayload[] = [];
 
     for (const input of inputs) {
-      const parsed = envelopeSchemaFor(input.name).safeParse(input.envelope);
+      const parsed = eventSchema(input).safeParse(input.envelope);
 
       if (parsed.success) {
-        payloads.push({
-          ...(input.dedupeId ? { id: input.dedupeId } : {}),
-          name: input.name,
-          data: parsed.data,
-        });
+        payloads.push(workflowSendPayload(input, parsed.data));
       } else {
         result.failed += 1;
       }

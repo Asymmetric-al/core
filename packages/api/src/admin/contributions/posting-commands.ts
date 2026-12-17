@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -103,63 +104,6 @@ const thresholdSetSchema = z.object({
 
 type QueryError = { code?: string; message: string; hint?: string } | null;
 
-interface PostingCommandsSessionClient {
-  rpc(
-    fn: "review_staged_gift_allocations",
-    args: {
-      p_tenant_id: string;
-      p_staged_gift_id: string;
-      p_allocations: z.infer<typeof allocationLineSchema>[];
-      p_expected_updated_at: string;
-      p_reason: string;
-    },
-  ): Promise<{ data: Record<string, unknown> | null; error: QueryError }>;
-  rpc(
-    fn: "relink_staged_gift_donor",
-    args: {
-      p_tenant_id: string;
-      p_staged_gift_id: string;
-      p_donor_id: string;
-      p_expected_updated_at: string;
-      p_reason: string;
-    },
-  ): Promise<{ data: Record<string, unknown> | null; error: QueryError }>;
-  rpc(
-    fn: "approve_and_post_staged_gift",
-    args: {
-      p_tenant_id: string;
-      p_staged_gift_id: string;
-      p_expected_updated_at: string;
-      p_idempotency_key: string;
-      p_reason: string;
-    },
-  ): Promise<{ data: Record<string, unknown> | null; error: QueryError }>;
-  rpc(
-    fn: "set_auto_posting_enabled",
-    args: {
-      p_tenant_id: string;
-      p_enabled: boolean;
-      p_reason: string;
-    },
-  ): Promise<{ data: Record<string, unknown> | null; error: QueryError }>;
-  rpc(
-    fn: "resolve_gift_hold",
-    args: {
-      p_tenant_id: string;
-      p_hold_id: string;
-      p_reason: string;
-    },
-  ): Promise<{ data: unknown; error: QueryError }>;
-  rpc(
-    fn: "set_large_gift_threshold",
-    args: {
-      p_tenant_id: string;
-      p_threshold_cents: number | null;
-      p_reason: string;
-    },
-  ): Promise<{ data: unknown; error: QueryError }>;
-}
-
 const REASON_REQUIRED = "A reason of 3 to 500 characters is required.";
 const RESOLVE_HOLD_FAILED = "Failed to resolve gift hold.";
 const THRESHOLD_FAILED = "Failed to update the large-gift threshold.";
@@ -169,6 +113,10 @@ type CommandRefusal = { status: number; message: string };
 function resolveHoldRefusal(
   error: NonNullable<QueryError>,
 ): CommandRefusal | null {
+  if (error.code === undefined) {
+    return null;
+  }
+
   switch (error.code) {
     case "42501": {
       return error.message === "not_found"
@@ -223,6 +171,10 @@ function resolveHoldRefusal(
 function thresholdRefusal(
   error: NonNullable<QueryError>,
 ): CommandRefusal | null {
+  if (error.code === undefined) {
+    return null;
+  }
+
   switch (error.code) {
     case "42501": {
       return {
@@ -268,6 +220,17 @@ function refusalResponse(
   );
 }
 
+async function reportedFailureResponse(
+  operation: string,
+  error: Error | NonNullable<QueryError>,
+  fallback: string,
+  requestId: string,
+): Promise<NextResponse> {
+  await reportOperationFailure(operation, error, requestId, 500);
+
+  return refusalResponse(500, fallback, requestId);
+}
+
 async function commandErrorResponse(
   operation: string,
   error: NonNullable<QueryError>,
@@ -290,38 +253,7 @@ async function commandErrorResponse(
   return await reportedFailureResponse(operation, error, fallback, requestId);
 }
 
-async function reportedFailureResponse(
-  operation: string,
-  error: unknown,
-  fallback: string,
-  requestId: string,
-): Promise<NextResponse> {
-  await reportOperationFailure(operation, error, requestId, 500);
-
-  return refusalResponse(500, fallback, requestId);
-}
-
 const UNEXPECTED_ANSWER = "The command answered in an unexpected shape.";
-
-async function unexpectedFailureResponse(
-  operation: string,
-  error: unknown,
-  fallback: string,
-  requestId: string,
-): Promise<NextResponse> {
-  const normalized = toApiHttpError(error, fallback);
-
-  if (normalized.status >= 500) {
-    await reportOperationFailure(
-      operation,
-      error,
-      requestId,
-      normalized.status,
-    );
-  }
-
-  return toErrorResponse(error, fallback, requestId);
-}
 
 function mapStatus(code: string | undefined): number {
   if (code === "42501") {
@@ -384,9 +316,7 @@ export const reviewPOST = withOperation(
         );
       }
 
-      const session = sessionClient as unknown as PostingCommandsSessionClient;
-
-      const { data, error } = await session.rpc(
+      const { data, error } = await sessionClient.rpc(
         "review_staged_gift_allocations",
         {
           p_tenant_id: auth.tenantId,
@@ -435,15 +365,16 @@ export const relinkPOST = withOperation(
         );
       }
 
-      const session = sessionClient as unknown as PostingCommandsSessionClient;
-
-      const { data, error } = await session.rpc("relink_staged_gift_donor", {
-        p_tenant_id: auth.tenantId,
-        p_staged_gift_id: parsed.data.stagedGiftId,
-        p_donor_id: parsed.data.donorId,
-        p_expected_updated_at: parsed.data.expectedUpdatedAt,
-        p_reason: parsed.data.reason,
-      });
+      const { data, error } = await sessionClient.rpc(
+        "relink_staged_gift_donor",
+        {
+          p_tenant_id: auth.tenantId,
+          p_staged_gift_id: parsed.data.stagedGiftId,
+          p_donor_id: parsed.data.donorId,
+          p_expected_updated_at: parsed.data.expectedUpdatedAt,
+          p_reason: parsed.data.reason,
+        },
+      );
 
       if (error) {
         return errorResponse(
@@ -482,9 +413,7 @@ export const approvePOST = withOperation(
         );
       }
 
-      const session = sessionClient as unknown as PostingCommandsSessionClient;
-
-      const { data, error } = await session.rpc(
+      const { data, error } = await sessionClient.rpc(
         "approve_and_post_staged_gift",
         {
           p_tenant_id: auth.tenantId,
@@ -533,13 +462,14 @@ export const autoPostingPATCH = withOperation(
         );
       }
 
-      const session = sessionClient as unknown as PostingCommandsSessionClient;
-
-      const { data, error } = await session.rpc("set_auto_posting_enabled", {
-        p_tenant_id: auth.tenantId,
-        p_enabled: parsed.data.enabled,
-        p_reason: parsed.data.reason,
-      });
+      const { data, error } = await sessionClient.rpc(
+        "set_auto_posting_enabled",
+        {
+          p_tenant_id: auth.tenantId,
+          p_enabled: parsed.data.enabled,
+          p_reason: parsed.data.reason,
+        },
+      );
 
       if (error) {
         return errorResponse(
@@ -575,16 +505,14 @@ export const resolveHoldPOST = withOperation(
         );
       }
 
-      const session = sessionClient as unknown as PostingCommandsSessionClient;
-
-      const { data, error } = await session.rpc("resolve_gift_hold", {
+      const { data, error } = await sessionClient.rpc("resolve_gift_hold", {
         p_tenant_id: auth.tenantId,
         p_hold_id: parsed.data.holdId,
         p_reason: parsed.data.reason,
       });
 
       if (error) {
-        return commandErrorResponse(
+        return await commandErrorResponse(
           "resolveGiftHold",
           error,
           resolveHoldRefusal,
@@ -596,7 +524,7 @@ export const resolveHoldPOST = withOperation(
       const resolved = resolvedHoldSchema.safeParse(data);
 
       if (!resolved.success) {
-        return reportedFailureResponse(
+        return await reportedFailureResponse(
           "resolveGiftHold",
           new Error(UNEXPECTED_ANSWER),
           RESOLVE_HOLD_FAILED,
@@ -614,12 +542,18 @@ export const resolveHoldPOST = withOperation(
         requestId,
       } satisfies GiftHoldResolutionAnswer);
     } catch (error) {
-      return await unexpectedFailureResponse(
-        "resolveGiftHold",
-        error,
-        RESOLVE_HOLD_FAILED,
-        requestId,
-      );
+      const normalized = toApiHttpError(error, RESOLVE_HOLD_FAILED);
+
+      if (normalized.status >= 500) {
+        await reportOperationFailure(
+          "resolveGiftHold",
+          error,
+          requestId,
+          normalized.status,
+        );
+      }
+
+      return toErrorResponse(error, RESOLVE_HOLD_FAILED, requestId);
     }
   },
   { capability: "contributions.apply_corrections" },
@@ -640,16 +574,17 @@ export const largeGiftThresholdPATCH = withOperation(
         );
       }
 
-      const session = sessionClient as unknown as PostingCommandsSessionClient;
-
-      const { data, error } = await session.rpc("set_large_gift_threshold", {
-        p_tenant_id: auth.tenantId,
-        p_threshold_cents: parsed.data.thresholdCents,
-        p_reason: parsed.data.reason,
-      });
+      const { data, error } = await sessionClient.rpc(
+        "set_large_gift_threshold",
+        rpcArgs("set_large_gift_threshold", {
+          p_tenant_id: auth.tenantId,
+          p_threshold_cents: parsed.data.thresholdCents,
+          p_reason: parsed.data.reason,
+        }),
+      );
 
       if (error) {
-        return commandErrorResponse(
+        return await commandErrorResponse(
           "setLargeGiftThreshold",
           error,
           thresholdRefusal,
@@ -661,7 +596,7 @@ export const largeGiftThresholdPATCH = withOperation(
       const set = thresholdSetSchema.safeParse(data);
 
       if (!set.success) {
-        return reportedFailureResponse(
+        return await reportedFailureResponse(
           "setLargeGiftThreshold",
           new Error(UNEXPECTED_ANSWER),
           THRESHOLD_FAILED,
@@ -676,12 +611,18 @@ export const largeGiftThresholdPATCH = withOperation(
         requestId,
       } satisfies LargeGiftThresholdAnswer);
     } catch (error) {
-      return await unexpectedFailureResponse(
-        "setLargeGiftThreshold",
-        error,
-        THRESHOLD_FAILED,
-        requestId,
-      );
+      const normalized = toApiHttpError(error, THRESHOLD_FAILED);
+
+      if (normalized.status >= 500) {
+        await reportOperationFailure(
+          "setLargeGiftThreshold",
+          error,
+          requestId,
+          normalized.status,
+        );
+      }
+
+      return toErrorResponse(error, THRESHOLD_FAILED, requestId);
     }
   },
   { capability: "contributions.manage_settings" },

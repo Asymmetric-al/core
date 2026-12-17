@@ -9,12 +9,19 @@ const receiptId = z
   .string()
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 
+const receiptVersion = z.int().min(1).max(999_999_999).optional();
+const receiptCopyChoice = z.boolean().optional();
+
 const currentReceiptSelection = z.object({
   adjustmentId: receiptId,
   choice: z.enum(["email", "pdf"]),
 });
 
-export type ContributionCommandExtras = Record<string, unknown>;
+export const contributionPayloadSchema = z.record(z.string(), z.unknown());
+
+export type ContributionCommandExtras = z.infer<
+  typeof contributionPayloadSchema
+>;
 
 interface ContributionCommandBase {
   extras: ContributionCommandExtras;
@@ -47,7 +54,7 @@ export interface DonorRelinkCommand extends ContributionCommandBase {
 export interface AmountCorrectionCommand extends ContributionCommandBase {
   type: "amount_correction";
   amount?: number;
-  receiptDelivery?: Record<string, unknown>;
+  receiptDelivery?: ContributionCommandExtras;
 }
 
 export interface FundOrDesignationCorrectionCommand extends ContributionCommandBase {
@@ -118,19 +125,6 @@ function createNullPrototypeBag() {
   return bag;
 }
 
-function assignOwnProperty(
-  target: ContributionCommandExtras,
-  key: string,
-  value: unknown,
-): void {
-  Object.defineProperty(target, key, {
-    configurable: true,
-    enumerable: true,
-    writable: true,
-    value,
-  });
-}
-
 function extrasFromPayload(
   payload: ContributionCommandExtras,
   represented: ReadonlySet<string>,
@@ -139,7 +133,7 @@ function extrasFromPayload(
 
   for (const [key, value] of Object.entries(payload)) {
     if (!represented.has(key)) {
-      assignOwnProperty(extras, key, value);
+      extras[key] = value;
     }
   }
 
@@ -176,18 +170,13 @@ export function parseContributionCommand(
   switch (actionType) {
     case "resend_receipt": {
       const rawResendOf = bag.resendOf;
-      const expectedFactsVersion = bag.expectedFactsVersion;
-      const copy = bag.copy;
+      const version = receiptVersion.safeParse(bag.expectedFactsVersion);
 
-      if (
-        expectedFactsVersion !== undefined &&
-        (typeof expectedFactsVersion !== "number" ||
-          !Number.isSafeInteger(expectedFactsVersion) ||
-          expectedFactsVersion < 1 ||
-          expectedFactsVersion > 999_999_999)
-      ) {
+      if (!version.success) {
         throw new ApiHttpError(400, "Invalid receipt version.");
       }
+
+      const expectedFactsVersion = version.data;
 
       let resendOf: string | undefined;
 
@@ -201,15 +190,17 @@ export function parseContributionCommand(
         resendOf = parsed.data.toLowerCase();
       }
 
+      const choice = receiptCopyChoice.safeParse(bag.copy);
+
       if (
-        copy !== undefined &&
-        (typeof copy !== "boolean" ||
-          !resendOf ||
-          expectedFactsVersion === undefined)
+        !choice.success ||
+        (choice.data !== undefined &&
+          (!resendOf || expectedFactsVersion === undefined))
       ) {
         throw new ApiHttpError(400, "Invalid receipt copy choice.");
       }
 
+      const copy = choice.data;
       let currentReceipt: ResendReceiptCommand["currentReceipt"];
 
       if (bag.currentReceipt !== undefined) {
@@ -364,12 +355,12 @@ function overlayDefined(
   const payload = createNullPrototypeBag();
 
   for (const [key, value] of Object.entries(extras)) {
-    assignOwnProperty(payload, key, value);
+    payload[key] = value;
   }
 
   for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined) {
-      assignOwnProperty(payload, key, value);
+      payload[key] = value;
     }
   }
 

@@ -16,7 +16,11 @@ import type {
   WorkflowDispatchRequestRow,
 } from "../workflows/ledger";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type {
+  WorkflowLedgerClient,
+  InboundStoreClient,
+  WorkflowReader,
+} from "../workflows/ledger-client";
 import type { JsonObject } from "@asym/database/types";
 
 export { isInboundTenantActive } from "./inbound-tenant";
@@ -56,7 +60,7 @@ const workflowDispatchRequestRowSchema: z.ZodType<WorkflowDispatchRequestRow> =
   });
 
 export function storeInboundMessage(
-  client: AdminSupabaseClient,
+  client: InboundStoreClient,
   envelope: {
     id: string;
     from: string | null;
@@ -92,7 +96,7 @@ export function storeInboundMessage(
 }
 
 export async function findInboundMessagesWithoutDispatch(
-  client: AdminSupabaseClient,
+  client: WorkflowReader<"email_inbound_messages">,
   limit: number,
 ): Promise<{ id: string; tenant_id: string; resend_email_id: string }[]> {
   const { data, error } = await client
@@ -109,13 +113,7 @@ export async function findInboundMessagesWithoutDispatch(
     throw new Error(`inbound_dispatch_scan_failed: ${error.message}`);
   }
 
-  return (
-    (data ?? []) as {
-      id: string;
-      tenant_id: string;
-      resend_email_id: string;
-    }[]
-  ).map(({ id, tenant_id, resend_email_id }) => ({
+  return (data ?? []).map(({ id, tenant_id, resend_email_id }) => ({
     id,
     tenant_id,
     resend_email_id,
@@ -129,7 +127,7 @@ export type InboundDispatchResult =
 type Dispatcher = RequestWorkflowDispatchDeps["dispatcher"];
 
 async function readDispatchRequest(
-  client: AdminSupabaseClient,
+  client: WorkflowLedgerClient,
   tenantId: string,
   id: string,
 ): Promise<WorkflowDispatchRequest | null> {
@@ -158,7 +156,7 @@ async function readDispatchRequest(
 }
 
 async function readInboundLink(
-  client: AdminSupabaseClient,
+  client: WorkflowLedgerClient,
   tenantId: string,
   rowId: string,
 ): Promise<string | null> {
@@ -180,7 +178,7 @@ async function readInboundLink(
 }
 
 async function dispatchLinkedRequest(
-  client: AdminSupabaseClient,
+  client: WorkflowLedgerClient,
   dispatcher: Dispatcher,
   request: WorkflowDispatchRequest,
   reused: boolean,
@@ -222,7 +220,7 @@ function codePointLength(value: string): number {
 }
 
 export async function dispatchInboundMessage(
-  client: AdminSupabaseClient,
+  client: WorkflowLedgerClient,
   tenantId: string,
   rowId: string,
   emailId: string,

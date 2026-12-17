@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { projectContributionActionResultForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 
+import type { ContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import type { ContributionActionResult } from "../../../../../packages/api/src/admin/contribution-operations/types";
 
 const DONOR_CARE_CAPABILITIES = [
@@ -13,7 +14,7 @@ const DONOR_CARE_CAPABILITIES = [
 
 const PROVIDER_CAPABILITIES = ["contributions.use_provider_actions"];
 
-function makeResult(): ContributionActionResult {
+function makeResult(): ContributionActionResult<ContributionDetail> {
   return {
     canonicalContribution: buildContributionDetail({
       donation: {
@@ -75,11 +76,9 @@ describe("admin/contribution-operations route action-result projection", () => {
       DONOR_CARE_CAPABILITIES,
     );
 
-    const canonical = projected.canonicalContribution as {
-      payment: {
-        stripe: { paymentIntentId: string | null; chargeId: string | null };
-      };
-    };
+    const canonical = projected.canonicalContribution;
+
+    assert.exists(canonical);
 
     expect(canonical.payment.stripe.paymentIntentId).toBeNull();
     expect(canonical.payment.stripe.chargeId).toBeNull();
@@ -98,11 +97,9 @@ describe("admin/contribution-operations route action-result projection", () => {
       PROVIDER_CAPABILITIES,
     );
 
-    const canonical = projected.canonicalContribution as {
-      payment: {
-        stripe: { paymentIntentId: string | null; chargeId: string | null };
-      };
-    };
+    const canonical = projected.canonicalContribution;
+
+    assert.exists(canonical);
 
     expect(canonical.payment.stripe.paymentIntentId).toBe("pi_proof");
     expect(canonical.payment.stripe.chargeId).toBe("ch_proof");
@@ -116,7 +113,7 @@ describe("admin/contribution-operations route action-result projection", () => {
   });
 
   it("passes through a result whose canonicalContribution is not a detail object", () => {
-    const result: ContributionActionResult = {
+    const result: ContributionActionResult<null> = {
       canonicalContribution: null,
       auditEventId: "audit_2",
       taskIds: [],
@@ -142,9 +139,9 @@ describe("admin/contribution-operations route action-result projection", () => {
       },
     );
 
-    const canonical = projected.canonicalContribution as {
-      actionAvailability: { actionType: string }[];
-    };
+    const canonical = projected.canonicalContribution;
+
+    assert.exists(canonical);
 
     const actionTypes = canonical.actionAvailability.map(
       (entry) => entry.actionType,
@@ -161,9 +158,9 @@ describe("admin/contribution-operations route action-result projection", () => {
       DONOR_CARE_CAPABILITIES,
     );
 
-    const defaultedCanonical = defaulted.canonicalContribution as {
-      actionAvailability: { actionType: string }[];
-    };
+    const defaultedCanonical = defaulted.canonicalContribution;
+
+    assert.exists(defaultedCanonical);
 
     expect(
       defaultedCanonical.actionAvailability.map((entry) => entry.actionType),

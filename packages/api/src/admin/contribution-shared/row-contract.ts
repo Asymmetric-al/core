@@ -9,6 +9,10 @@
  */
 
 import { summarizeContributionDesignationSet } from "./designation-set";
+import {
+  normalizeSharedCurrencyCode,
+  resolveSharedFundDisplayName,
+} from "./fund-display";
 import type { ReceiptDeliveryState } from "./receipt-delivery-state";
 import { SETTLED_DONATION_STATUS_SET } from "../../reads/settled-donation-statuses";
 
@@ -122,7 +126,7 @@ export function isSharedReceiptSuppressed(
     return !(
       delivery.canRetrySuppressed &&
       delivery.attemptId &&
-      delivery.factsVersion &&
+      delivery.factsVersion !== null &&
       shared.receiptStatus === "not_sent"
     );
   }
@@ -155,18 +159,12 @@ export function projectCurrentReceiptFields(
   return projected;
 }
 
-export const SHARED_GENERAL_FUND_NAME = "General Fund";
-export const SHARED_FEE_COVER_FUND_NAME = "Fee cover";
-
-export function resolveSharedFundDisplayName(
-  fund: { name: string | null; system_purpose?: string | null } | null,
-): string {
-  if (fund?.system_purpose === "fee_cover") {
-    return SHARED_FEE_COVER_FUND_NAME;
-  }
-
-  return fund?.name?.trim() || SHARED_GENERAL_FUND_NAME;
-}
+export {
+  normalizeSharedCurrencyCode,
+  resolveSharedFundDisplayName,
+  SHARED_FEE_COVER_FUND_NAME,
+  SHARED_GENERAL_FUND_NAME,
+} from "./fund-display";
 
 export const SHARED_PAYMENT_STATUS_LABELS: Record<
   SharedContributionPaymentStatus,
@@ -243,7 +241,7 @@ export function formatSharedContributionAmount(
 export function canonicalizeSharedPaymentStatusInput(
   status: string | null | undefined,
 ): string | null | undefined {
-  if (typeof status !== "string") {
+  if (status === null || status === undefined) {
     return status;
   }
 
@@ -256,7 +254,8 @@ export function normalizeSharedPaymentStatus(
   const canonicalStatus = canonicalizeSharedPaymentStatusInput(status);
 
   if (
-    typeof canonicalStatus === "string" &&
+    canonicalStatus !== null &&
+    canonicalStatus !== undefined &&
     SETTLED_DONATION_STATUS_SET.has(canonicalStatus)
   ) {
     return "completed";
@@ -274,6 +273,10 @@ export function normalizeSharedPaymentStatus(
 export function normalizeSharedReceiptStatus(
   receiptStatus: string | null | undefined,
 ): SharedContributionReceiptStatus {
+  if (receiptStatus === null || receiptStatus === undefined) {
+    return "pending";
+  }
+
   switch (receiptStatus) {
     case "sent": {
       return "sent";
@@ -308,12 +311,6 @@ export function normalizeSharedCrmPostStatus(
   }
 
   return null;
-}
-
-export function normalizeSharedCurrencyCode(
-  currency: string | null | undefined,
-): string {
-  return (currency ?? "usd").trim().toUpperCase();
 }
 
 export function deriveSharedGiftDate(
@@ -452,7 +449,17 @@ export function buildSharedContributionRowFields(
     refund_amount: donation.refund_amount,
   });
 
-  return {
+  let paymentStatus: SharedContributionPaymentStatus;
+
+  if (stagedGift?.status === "voided") {
+    paymentStatus = "reversed";
+  } else if (refundState === "refunded") {
+    paymentStatus = "refunded";
+  } else {
+    paymentStatus = normalizeSharedPaymentStatus(donation.status);
+  }
+
+  const row: SharedContributionRowContract = {
     donationId: donation.id,
     amountCents: donation.amount,
     currencyCode: normalizeSharedCurrencyCode(donation.currency),
@@ -462,21 +469,22 @@ export function buildSharedContributionRowFields(
     designationSummary: input.designationSet
       ? summarizeContributionDesignationSet(input.designationSet)
       : buildFallbackDesignationSummary({ donation, fund, missionary }),
-    paymentStatus:
-      stagedGift?.status === "voided"
-        ? "reversed"
-        : refundState === "refunded"
-          ? "refunded"
-          : normalizeSharedPaymentStatus(donation.status),
+    paymentStatus,
     receiptStatus: normalizeSharedReceiptStatus(stagedGift?.receipt_status),
     crmPostStatus: normalizeSharedCrmPostStatus(stagedGift?.crm_post_status),
     refundState,
     refundedAmountCents: Math.max(0, donation.refund_amount),
     correctionState: deriveSharedCorrectionState(input.corrections),
     recurringLinkState: deriveSharedRecurringLinkState(donation),
-    ...(stagedGift?.receipt_status === "suppressed"
-      ? { receiptSuppressed: true as const }
-      : {}),
-    ...(input.amountNetOfRefunds ? { amountNetOfRefunds: true as const } : {}),
   };
+
+  if (stagedGift?.receipt_status === "suppressed") {
+    row.receiptSuppressed = true;
+  }
+
+  if (input.amountNetOfRefunds) {
+    row.amountNetOfRefunds = true;
+  }
+
+  return row;
 }

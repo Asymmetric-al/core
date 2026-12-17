@@ -1330,6 +1330,13 @@ const recordedEnvelopeHistories = {
   ],
 };
 
+function resolvePayload(history: PayloadHistory): History {
+  return [
+    ...history.commands,
+    { ...request(0, 3, "accept", history.payload), preexisting: true },
+  ];
+}
+
 function resolveRecordedEnvelope(history: PayloadHistory): History {
   return resolvePayload({
     ...history,
@@ -1365,13 +1372,6 @@ function envelopeStates(plan: History, trace: Trace) {
       cmd.receiptBinding ? "stored receipt decision" : "stored routing context",
     ];
   });
-}
-
-function resolvePayload(history: PayloadHistory): History {
-  return [
-    ...history.commands,
-    { ...request(0, 3, "accept", history.payload), preexisting: true },
-  ];
 }
 
 function payloadStates(plan: History, trace: Trace) {

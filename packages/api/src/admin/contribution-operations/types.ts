@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { ContributionProviderData } from "./answers";
 import type { CorrectionApprovalPolicy } from "./approval-policy";
 import type { ContributionCommand } from "./command";
 import type { ReceiptDeliveryOutcome } from "./receipt-delivery";
@@ -93,7 +94,7 @@ export interface ContributionProviderOutcome {
   referenceId?: string | null;
   errorCode?: string | null;
   errorMessage?: string | null;
-  raw?: Record<string, unknown>;
+  raw?: ContributionProviderData;
 }
 
 /**

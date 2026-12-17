@@ -1,4 +1,3 @@
-import type { getAdminClient } from "@asym/database/supabase/admin";
 import { z } from "zod";
 
 import {
@@ -22,9 +21,7 @@ import {
   workflowDispatchRequestRowSchema,
 } from "./ledger";
 
-type WorkflowRecoveryClient = NonNullable<
-  ReturnType<typeof getAdminClient>["client"]
->;
+import type { WorkflowRecoveryClient } from "./ledger-client";
 
 const LEDGER_TABLE = "workflow_dispatch_requests";
 
@@ -221,7 +218,7 @@ export async function runDispatchRecoveryScan(
     }
   }
 
-  const dueQuery = (columns: string) =>
+  const dueQuery = (columns: "*" | "*, tenants!inner(status)") =>
     deps.client
       .from(LEDGER_TABLE)
       .select(columns)

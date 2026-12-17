@@ -14,6 +14,7 @@ import { isInboundResumeKey, isInitialInboundKey } from "../ledger";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 import { rpcArgs } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 type InboundWorkflowClient = NonNullable<
@@ -201,7 +202,7 @@ export interface InboundProviderClient {
     data?: {
       text?: string | null;
       html?: string | null;
-      headers?: unknown;
+      headers?: Json;
     } | null;
   }>;
   fetchAttachments: (

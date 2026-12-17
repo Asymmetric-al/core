@@ -245,7 +245,7 @@ export function receiptStatusForAction(
   shared: SharedContributionRowFields,
   delivery: ReceiptDeliveryState | null | undefined,
 ) {
-  if (delivery?.state === "withheld" && !delivery.factsVersion) {
+  if (delivery?.state === "withheld" && delivery.factsVersion === null) {
     return "withheld";
   }
 
@@ -620,9 +620,7 @@ export function isStaleContributionErrorMessage(message: string): boolean {
 const RECEIPT_RESEND_INVALID_MESSAGE =
   "The resend request is not valid. Reload the gift and try again.";
 
-const RECEIPT_RESEND_REFUSAL_MAP: Readonly<
-  Record<string, PostingCommandRefusalDescriptor>
-> = {
+const RECEIPT_RESEND_REFUSAL_MAP = {
   unposted_line_based_receipt: {
     status: 409,
     message: UNPOSTED_LINE_BASED_RECEIPT_REASON,
@@ -690,7 +688,7 @@ const RECEIPT_RESEND_REFUSAL_MAP: Readonly<
       "The provider evidence does not establish non-delivery for this receipt.",
     stale: false,
   },
-};
+} as const satisfies Record<string, PostingCommandRefusalDescriptor>;
 
 const RECEIPT_RESEND_SENTENCES: ReadonlySet<string> = new Set([
   "Delivery is unresolved. Review the provider outcome before sending another receipt.",
@@ -700,9 +698,7 @@ const RECEIPT_RESEND_SENTENCES: ReadonlySet<string> = new Set([
   "This delivery is no longer unknown. Reload the gift.",
 ]);
 
-const RECEIPT_RESEND_CODE_REFUSALS: Readonly<
-  Record<string, PostingCommandRefusalDescriptor>
-> = {
+const RECEIPT_RESEND_CODE_REFUSALS = {
   "40001": {
     status: 409,
     message:
@@ -726,30 +722,36 @@ const RECEIPT_RESEND_CODE_REFUSALS: Readonly<
       "The provider evidence does not establish non-delivery for this receipt.",
     stale: false,
   },
-};
+} as const satisfies Record<string, PostingCommandRefusalDescriptor>;
 
 export const RECEIPT_IN_PROGRESS_MESSAGE =
   "This receipt is being sent now, so nothing was queued. Reload to see whether it went out.";
+
+function hasReceiptRefusalKey<T extends object>(
+  table: T,
+  key: string,
+): key is keyof T & string {
+  return Object.hasOwn(table, key);
+}
 
 export function describeReceiptResendRefusal(error: {
   code?: string;
   message: string;
 }): PostingCommandRefusalDescriptor {
   const key = error.message.trim();
-  const known = RECEIPT_RESEND_REFUSAL_MAP[key];
 
-  if (known) {
-    return known;
+  if (hasReceiptRefusalKey(RECEIPT_RESEND_REFUSAL_MAP, key)) {
+    return RECEIPT_RESEND_REFUSAL_MAP[key];
   }
 
   if (RECEIPT_RESEND_SENTENCES.has(key)) {
     return { status: 409, message: key, stale: error.code === "40001" };
   }
 
-  const byCode = RECEIPT_RESEND_CODE_REFUSALS[error.code ?? ""];
+  const code = error.code ?? "";
 
-  if (byCode) {
-    return byCode;
+  if (hasReceiptRefusalKey(RECEIPT_RESEND_CODE_REFUSALS, code)) {
+    return RECEIPT_RESEND_CODE_REFUSALS[code];
   }
 
   const posting = describePostingCommandRefusal(

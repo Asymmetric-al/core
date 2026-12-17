@@ -4,9 +4,11 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import sharp from "sharp";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { offlineFetch } from "./offline-supabase";
+import { strictTableClient } from "../fixtures/strict-table-client";
 import { defined, entryAt } from "../fixtures/defined";
 import {
   buildMediaMasterKey,
@@ -22,17 +24,23 @@ import {
   MEDIA_VARIANT_WIDTHS,
   selectBoundedVariantWidths,
 } from "../../src/storage/media-constants";
-import {
+
+import type { ReadMediaVariantResult } from "../../src/storage/media-store";
+
+import type { AuthenticatedContext } from "@asym/auth/context";
+import type { Json } from "@asym/database/types";
+
+vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
+
+afterAll(() => vi.unstubAllEnvs());
+
+const {
   finalizeMediaUpload,
   issueSignedUpload,
   readMediaVariant,
   runDisposableMediaPurgeAndSweep,
   runMediaPurgeAndSweep,
-} from "../../src/storage/media-store";
-import type { ReadMediaVariantResult } from "../../src/storage/media-store";
-
-import type { AuthenticatedContext } from "@asym/auth/context";
-import type { Json } from "@asym/database/types";
+} = await import("../../src/storage/media-store");
 
 type RpcParams = Readonly<Record<string, Json | undefined>>;
 
@@ -85,7 +93,7 @@ type StoredObject = {
   version: number;
 };
 
-const fakeState = vi.hoisted(() => ({
+const fakeState = {
   rows: new Map<string, AssetRow>(),
   objects: new Map<string, StoredObject>(),
   uploadCalls: [] as string[],
@@ -106,9 +114,7 @@ const fakeState = vi.hoisted(() => ({
   ministryUploads: new Map<string, MinistryUpload>(),
   rpcCalls: [] as { fn: string; params: RpcParams }[],
   existsCalls: [] as string[],
-  existsOverride: null as
-    | ((objectPath: string) => Promise<{ data: boolean; error: unknown }>)
-    | null,
+  headStatuses: new Map<string, number>(),
   customRpcHandler: null as
     | null
     | ((
@@ -117,13 +123,7 @@ const fakeState = vi.hoisted(() => ({
       ) => Promise<{ data: unknown; error: unknown } | null>),
   nextRemoveError: null as null | { message: string; statusCode?: string },
   keepObjectOnRemove: new Set<string>(),
-}));
-
-function cellOf(row: AssetRow | MinistryUpload, column: string) {
-  return Object.entries(row).find(([key]) => key === column)?.[1];
-}
-
-const cellText = z.string();
+};
 
 const assetRpc = z.object({ p_tenant_id: z.string(), p_asset_id: z.string() });
 
@@ -151,684 +151,459 @@ const declareRpc = finalizeRpc.extend({
   p_height: z.number(),
 });
 
-function ministryUploadsTable() {
-  const filters: { col: string; val: unknown }[] = [];
+async function mediaRpc(fnName: string, params: RpcParams) {
+  fakeState.rpcCalls.push({ fn: fnName, params: structuredClone(params) });
 
-  const builder = {
-    select(_columns?: string) {
-      return builder;
-    },
-    eq(col: string, val: unknown) {
-      filters.push({ col, val });
+  if (fakeState.customRpcHandler) {
+    const custom = await fakeState.customRpcHandler(fnName, params);
 
-      return builder;
-    },
-    maybeSingle() {
-      const row = [...fakeState.ministryUploads.values()].find((entry) =>
-        filters.every((filter) => cellOf(entry, filter.col) === filter.val),
-      );
-
-      return Promise.resolve({
-        data: row ? structuredClone(row) : null,
-        error: null,
-      });
-    },
-  };
-
-  return builder;
-}
-
-function donorAvatarUploadsTable() {
-  const filters: { col: string; val: unknown }[] = [];
-
-  const builder = {
-    select() {
-      return builder;
-    },
-    eq(col: string, val: unknown) {
-      filters.push({ col, val });
-
-      return builder;
-    },
-    maybeSingle() {
-      return Promise.resolve({ data: null, error: null });
-    },
-  };
-
-  return builder;
-}
-
-function matchesFilters(
-  row: AssetRow,
-  filters: (
-    | { op: "eq"; col: string; val: unknown }
-    | { op: "neq"; col: string; val: unknown }
-    | { op: "in"; col: string; vals: unknown[] }
-    | { op: "is"; col: string; val: unknown }
-    | { op: "notIs"; col: string; val: unknown }
-    | { op: "lte"; col: string; val: unknown }
-  )[],
-): boolean {
-  for (const f of filters) {
-    const actual = cellOf(row, f.col);
-
-    if (f.op === "eq" && actual !== f.val) {
-      return false;
-    }
-
-    if (f.op === "neq" && actual === f.val) {
-      return false;
-    }
-
-    if (f.op === "in" && !f.vals.includes(actual)) {
-      return false;
-    }
-
-    if (f.op === "is" && actual !== f.val) {
-      return false;
-    }
-
-    if (f.op === "notIs" && actual === f.val) {
-      return false;
-    }
-
-    if (f.op === "lte") {
-      const at = cellText.safeParse(actual);
-      const limit = cellText.safeParse(f.val);
-
-      if (!at.success || !limit.success) {
-        return false;
-      }
-
-      if (new Date(at.data).getTime() > new Date(limit.data).getTime()) {
-        return false;
-      }
+    if (custom !== null) {
+      return custom;
     }
   }
 
-  return true;
-}
+  if (fnName === "prepare_media_upload_token") {
+    const { p_tenant_id: tenantId, p_asset_id: assetId } =
+      assetRpc.parse(params);
 
-function createFakeAdminClient() {
-  return {
-    async rpc(fnName: string, params: RpcParams) {
-      fakeState.rpcCalls.push({ fn: fnName, params: structuredClone(params) });
+    const row = fakeState.rows.get(assetId);
 
-      if (fakeState.customRpcHandler) {
-        const custom = await fakeState.customRpcHandler(fnName, params);
+    if (!row || row.tenant_id !== tenantId || row.status !== "uploading") {
+      return { data: { outcome: "missing" }, error: null };
+    }
 
-        if (custom !== null) {
-          return custom;
-        }
-      }
+    const nextExpiry = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    const currentExpiry = row.upload_token_expires_at;
 
-      if (fnName === "prepare_media_upload_token") {
-        const { p_tenant_id: tenantId, p_asset_id: assetId } =
-          assetRpc.parse(params);
+    const effective =
+      currentExpiry && new Date(currentExpiry) > new Date(nextExpiry)
+        ? currentExpiry
+        : nextExpiry;
 
-        const row = fakeState.rows.get(assetId);
+    fakeState.rows.set(assetId, {
+      ...row,
+      upload_token_expires_at: effective,
+      updated_at: new Date().toISOString(),
+    });
 
-        if (!row || row.tenant_id !== tenantId || row.status !== "uploading") {
-          return { data: { outcome: "missing" }, error: null };
-        }
+    return {
+      data: { outcome: "prepared", upload_token_expires_at: effective },
+      error: null,
+    };
+  }
 
-        const nextExpiry = new Date(Date.now() + 3 * 3_600_000).toISOString();
-        const currentExpiry = row.upload_token_expires_at;
+  if (fnName === "resolve_media_finalize_generation") {
+    const {
+      p_tenant_id: tenantId,
+      p_asset_id: assetId,
+      p_content_hash: contentHash,
+    } = finalizeRpc.parse(params);
 
-        const effective =
-          currentExpiry && new Date(currentExpiry) > new Date(nextExpiry)
-            ? currentExpiry
-            : nextExpiry;
+    const row = fakeState.rows.get(assetId);
 
-        fakeState.rows.set(assetId, {
-          ...row,
-          upload_token_expires_at: effective,
-          updated_at: new Date().toISOString(),
-        });
+    if (!row || row.tenant_id !== tenantId) {
+      return { data: { outcome: "missing" }, error: null };
+    }
 
-        return {
-          data: { outcome: "prepared", upload_token_expires_at: effective },
-          error: null,
-        };
-      }
-
-      if (fnName === "resolve_media_finalize_generation") {
-        const {
-          p_tenant_id: tenantId,
-          p_asset_id: assetId,
-          p_content_hash: contentHash,
-        } = finalizeRpc.parse(params);
-
-        const row = fakeState.rows.get(assetId);
-
-        if (!row || row.tenant_id !== tenantId) {
-          return { data: { outcome: "missing" }, error: null };
-        }
-
-        if (row.status === "ready") {
-          return {
-            data: { outcome: "ready", row: structuredClone(row) },
-            error: null,
-          };
-        }
-
-        if (row.status !== "uploading") {
-          return {
-            data: { outcome: "terminal", status: row.status },
-            error: null,
-          };
-        }
-
-        for (const candidate of fakeState.rows.values()) {
-          if (
-            candidate.tenant_id === tenantId &&
-            candidate.content_hash === contentHash &&
-            (candidate.status === "ready" ||
-              candidate.status === "contained") &&
-            candidate.generation &&
-            candidate.master_key
-          ) {
-            return {
-              data: {
-                outcome: "reuse_candidate",
-                generation: candidate.generation,
-                master_key: candidate.master_key,
-                variants: structuredClone(candidate.variants),
-              },
-              error: null,
-            };
-          }
-        }
-
-        return {
-          data: { outcome: "new_generation", generation: randomUUID() },
-          error: null,
-        };
-      }
-
-      if (fnName === "declare_media_finalize") {
-        const declared = declareRpc.parse(params);
-        const tenantId = declared.p_tenant_id;
-        const assetId = declared.p_asset_id;
-        const contentHash = declared.p_content_hash;
-        const row = fakeState.rows.get(assetId);
-
-        if (!row || row.tenant_id !== tenantId) {
-          return { data: { outcome: "missing" }, error: null };
-        }
-
-        if (row.status === "ready") {
-          return {
-            data: { outcome: "ready", row: structuredClone(row) },
-            error: null,
-          };
-        }
-
-        if (row.status !== "uploading") {
-          return {
-            data: { outcome: "terminal", status: row.status },
-            error: null,
-          };
-        }
-
-        const masterKeyStr = declared.p_master_key;
-        const genMatch = /^[^/]+\/[^/]+\/([0-9a-f-]{36})$/i.exec(masterKeyStr);
-
-        const updated: AssetRow = {
-          ...row,
-          mime_type: declared.p_mime_type,
-          content_hash: contentHash,
-          generation: genMatch ? entryAt(genMatch, 1) : null,
-          master_key: masterKeyStr,
-          variants: structuredClone(declared.p_variants),
-          byte_size: declared.p_byte_size,
-          width: declared.p_width,
-          height: declared.p_height,
-          updated_at: declared.p_now ?? new Date().toISOString(),
-        };
-
-        fakeState.rows.set(assetId, updated);
-
-        return {
-          data: { outcome: "declared", row: structuredClone(updated) },
-          error: null,
-        };
-      }
-
-      if (fnName === "publish_media_finalize") {
-        const published = finalizeRpc.parse(params);
-        const tenantId = published.p_tenant_id;
-        const assetId = published.p_asset_id;
-        const contentHash = published.p_content_hash;
-        await fakeState.onBeforeCasUpdate?.(assetId);
-
-        if (fakeState.nextUpdateError) {
-          const err = fakeState.nextUpdateError;
-          fakeState.nextUpdateError = null;
-
-          return { data: null, error: err };
-        }
-
-        const row = fakeState.rows.get(assetId);
-
-        if (!row || row.tenant_id !== tenantId) {
-          return { data: { outcome: "missing" }, error: null };
-        }
-
-        if (row.status === "ready") {
-          return {
-            data: { outcome: "ready", row: structuredClone(row) },
-            error: null,
-          };
-        }
-
-        if (row.status !== "uploading") {
-          return {
-            data: { outcome: "terminal", status: row.status },
-            error: null,
-          };
-        }
-
-        if (row.content_hash !== contentHash) {
-          return {
-            data: { outcome: "mismatch", status: row.status },
-            error: null,
-          };
-        }
-
-        const updated: AssetRow = {
-          ...row,
-          status: "ready",
-          updated_at: published.p_now ?? new Date().toISOString(),
-        };
-
-        fakeState.rows.set(assetId, updated);
-
-        return {
-          data: { outcome: "published", row: structuredClone(updated) },
-          error: null,
-        };
-      }
-
-      throw new Error(`Unexpected RPC: ${fnName}`);
-    },
-    from(table: string) {
-      if (table === "ministry_media_uploads") {
-        return ministryUploadsTable();
-      }
-
-      if (table === "donor_avatar_uploads") {
-        return donorAvatarUploadsTable();
-      }
-
-      if (table !== "media_assets") {
-        throw new Error(`Unexpected table: ${table}`);
-      }
-
-      const filters: (
-        | { op: "eq"; col: string; val: unknown }
-        | { op: "neq"; col: string; val: unknown }
-        | { op: "in"; col: string; vals: unknown[] }
-        | { op: "is"; col: string; val: unknown }
-        | { op: "notIs"; col: string; val: unknown }
-        | { op: "lte"; col: string; val: unknown }
-      )[] = [];
-
-      let pendingUpdate: Partial<AssetRow> | null = null;
-      let wantCountOnly = false;
-
-      const execute = async (singleMode: "many" | "maybeSingle") => {
-        if (pendingUpdate) {
-          if (fakeState.nextUpdateError) {
-            const err = fakeState.nextUpdateError;
-            fakeState.nextUpdateError = null;
-
-            return { data: null, error: err };
-          }
-
-          const matched: AssetRow[] = [];
-
-          const idFilter = filters.find(
-            (f): f is { op: "eq"; col: string; val: unknown } =>
-              f.op === "eq" && f.col === "id",
-          );
-
-          const casId = cellText.safeParse(idFilter?.val);
-
-          if (casId.success) {
-            await fakeState.onBeforeCasUpdate?.(casId.data);
-          }
-
-          for (const row of fakeState.rows.values()) {
-            if (matchesFilters(row, filters)) {
-              const updated: AssetRow = { ...row, ...pendingUpdate };
-              fakeState.rows.set(updated.id, updated);
-              matched.push(structuredClone(updated));
-            }
-          }
-
-          if (singleMode === "maybeSingle") {
-            return { data: matched[0] ?? null, error: null };
-          }
-
-          return { data: matched, error: null };
-        }
-
-        const matched = [...fakeState.rows.values()].flatMap((row) =>
-          matchesFilters(row, filters) ? [structuredClone(row)] : [],
-        );
-
-        if (wantCountOnly) {
-          return { data: null, count: matched.length, error: null };
-        }
-
-        if (singleMode === "maybeSingle") {
-          return { data: matched[0] ?? null, error: null };
-        }
-
-        return { data: matched, error: null };
+    if (row.status === "ready") {
+      return {
+        data: { outcome: "ready", row: structuredClone(row) },
+        error: null,
       };
+    }
 
-      let settled = false;
+    if (row.status !== "uploading") {
+      return {
+        data: { outcome: "terminal", status: row.status },
+        error: null,
+      };
+    }
 
-      const builder = Object.assign(
-        new Promise<ReturnType<typeof execute>>((resolve) => {
-          queueMicrotask(() => {
-            if (!settled) {
-              resolve(execute("many"));
-            }
-          });
-        }),
-        {
-          select(
-            _columns?: string,
-            opts?: { count?: "exact"; head?: boolean },
-          ) {
-            if (opts?.head) {
-              wantCountOnly = true;
-            }
-
-            return builder;
-          },
-          update(patch: Partial<AssetRow>) {
-            pendingUpdate = patch;
-
-            return builder;
-          },
-          eq(col: string, val: unknown) {
-            filters.push({ op: "eq", col, val });
-
-            return builder;
-          },
-          neq(col: string, val: unknown) {
-            filters.push({ op: "neq", col, val });
-
-            return builder;
-          },
-          in(col: string, vals: unknown[]) {
-            filters.push({ op: "in", col, vals });
-
-            return builder;
-          },
-          is(col: string, val: unknown) {
-            filters.push({ op: "is", col, val });
-
-            return builder;
-          },
-          not(col: string, operator: string, val: unknown) {
-            if (operator === "is") {
-              filters.push({ op: "notIs", col, val });
-            }
-
-            return builder;
-          },
-          lte(col: string, val: unknown) {
-            filters.push({ op: "lte", col, val });
-
-            return builder;
-          },
-          limit(_n: number) {
-            return builder;
-          },
-          maybeSingle() {
-            settled = true;
-
-            return Promise.resolve(execute("maybeSingle"));
-          },
-        },
-      );
-
-      return builder;
-    },
-    storage: {
-      from(bucket: string) {
-        if (bucket !== MEDIA_BUCKET) {
-          throw new Error(`Unexpected bucket: ${bucket}`);
-        }
-
+    for (const candidate of fakeState.rows.values()) {
+      if (
+        candidate.tenant_id === tenantId &&
+        candidate.content_hash === contentHash &&
+        (candidate.status === "ready" || candidate.status === "contained") &&
+        candidate.generation &&
+        candidate.master_key
+      ) {
         return {
-          async createSignedUploadUrl(objectPath: string) {
-            fakeState.signedUploadCalls.push(objectPath);
-            const token = `tok-${objectPath}`;
-
-            return {
-              data: {
-                signedUrl: `http://127.0.0.1:54321/storage/v1/upload/sign/${bucket}/${objectPath}?token=${token}`,
-                path: objectPath,
-                token,
-              },
-              error: null,
-            };
+          data: {
+            outcome: "reuse_candidate",
+            generation: candidate.generation,
+            master_key: candidate.master_key,
+            variants: structuredClone(candidate.variants),
           },
-          download(objectPath: string) {
-            const executeBlob = async () => {
-              fakeState.downloadCalls.push(objectPath);
-
-              if (objectPath.startsWith("tmp/")) {
-                await fakeState.onBeforeStagingDownload?.(objectPath);
-              }
-
-              if (fakeState.nextDownloadError) {
-                const err = fakeState.nextDownloadError;
-                fakeState.nextDownloadError = null;
-
-                return { data: null, error: err };
-              }
-
-              const stored = fakeState.objects.get(objectPath);
-
-              if (!stored) {
-                return {
-                  data: null,
-                  error: { message: "Object not found", statusCode: "404" },
-                };
-              }
-
-              return {
-                data: new Blob([new Uint8Array(stored.bytes)], {
-                  type: stored.contentType,
-                }),
-                error: null,
-              };
-            };
-
-            const executeStream = async () => {
-              fakeState.streamDownloadCalls.push(objectPath);
-
-              if (fakeState.nextStreamBody) {
-                const body = fakeState.nextStreamBody;
-                fakeState.nextStreamBody = null;
-
-                return { data: body, error: null };
-              }
-
-              if (fakeState.nextStreamError) {
-                const err = fakeState.nextStreamError;
-                fakeState.nextStreamError = null;
-
-                return { data: null, error: err };
-              }
-
-              const stored = fakeState.objects.get(objectPath);
-
-              if (!stored) {
-                return {
-                  data: null,
-                  error: { message: "Object not found", statusCode: "404" },
-                };
-              }
-
-              const chunkSize = Math.max(
-                1,
-                Math.ceil(stored.bytes.byteLength / 3),
-              );
-
-              const stream = new ReadableStream<Uint8Array>({
-                start(controller) {
-                  for (
-                    let offset = 0;
-                    offset < stored.bytes.byteLength;
-                    offset += chunkSize
-                  ) {
-                    controller.enqueue(
-                      new Uint8Array(
-                        stored.bytes.subarray(
-                          offset,
-                          Math.min(offset + chunkSize, stored.bytes.byteLength),
-                        ),
-                      ),
-                    );
-                  }
-
-                  controller.close();
-                },
-              });
-
-              return { data: stream, error: null };
-            };
-
-            let streamed = false;
-
-            return Object.assign(
-              new Promise<Awaited<ReturnType<typeof executeBlob>>>(
-                (resolve, reject) => {
-                  queueMicrotask(() => {
-                    if (!streamed) {
-                      executeBlob().then(resolve).catch(reject);
-                    }
-                  });
-                },
-              ),
-              {
-                asStream() {
-                  streamed = true;
-
-                  return executeStream();
-                },
-              },
-            );
-          },
-          async upload(
-            objectPath: string,
-            body: Uint8Array | Buffer,
-            options?: { contentType?: string; upsert?: boolean },
-          ) {
-            fakeState.uploadCalls.push(objectPath);
-
-            if (fakeState.nextUploadError) {
-              const err = fakeState.nextUploadError;
-              fakeState.nextUploadError = null;
-
-              return { data: null, error: err };
-            }
-
-            if (fakeState.objects.has(objectPath) && !options?.upsert) {
-              return {
-                data: null,
-                error: {
-                  message: "The resource already exists",
-                  statusCode: "409",
-                },
-              };
-            }
-
-            const prev = fakeState.objects.get(objectPath);
-            fakeState.objects.set(objectPath, {
-              bytes: Buffer.from(body),
-              contentType: options?.contentType ?? "application/octet-stream",
-              version: (prev?.version ?? 0) + 1,
-            });
-            fakeState.onAfterUpload?.(objectPath);
-
-            return { data: { path: objectPath }, error: null };
-          },
-          async exists(objectPath: string) {
-            fakeState.existsCalls.push(objectPath);
-
-            if (fakeState.existsOverride) {
-              return await fakeState.existsOverride(objectPath);
-            }
-
-            return { data: fakeState.objects.has(objectPath), error: null };
-          },
-          async info(objectPath: string) {
-            fakeState.existsCalls.push(objectPath);
-            const stored = fakeState.objects.get(objectPath);
-
-            if (!stored) {
-              return {
-                data: null,
-                error: { message: "Object not found", statusCode: "404" },
-              };
-            }
-
-            return {
-              data: {
-                id: objectPath,
-                name: objectPath,
-                size: stored.bytes.byteLength,
-                contentType: stored.contentType,
-              },
-              error: null,
-            };
-          },
-          async remove(paths: string[]) {
-            fakeState.removeCalls.push([...paths]);
-
-            if (fakeState.nextRemoveError) {
-              const err = fakeState.nextRemoveError;
-              fakeState.nextRemoveError = null;
-
-              return { data: null, error: err };
-            }
-
-            const removed: { name: string }[] = [];
-
-            for (const p of paths) {
-              if (fakeState.keepObjectOnRemove.has(p)) {
-                removed.push({ name: p });
-                continue;
-              }
-
-              if (fakeState.objects.delete(p)) {
-                removed.push({ name: p });
-              }
-            }
-
-            return { data: removed, error: null };
-          },
+          error: null,
         };
-      },
-    },
-  };
+      }
+    }
+
+    return {
+      data: { outcome: "new_generation", generation: randomUUID() },
+      error: null,
+    };
+  }
+
+  if (fnName === "declare_media_finalize") {
+    const declared = declareRpc.parse(params);
+    const tenantId = declared.p_tenant_id;
+    const assetId = declared.p_asset_id;
+    const contentHash = declared.p_content_hash;
+    const row = fakeState.rows.get(assetId);
+
+    if (!row || row.tenant_id !== tenantId) {
+      return { data: { outcome: "missing" }, error: null };
+    }
+
+    if (row.status === "ready") {
+      return {
+        data: { outcome: "ready", row: structuredClone(row) },
+        error: null,
+      };
+    }
+
+    if (row.status !== "uploading") {
+      return {
+        data: { outcome: "terminal", status: row.status },
+        error: null,
+      };
+    }
+
+    const masterKeyStr = declared.p_master_key;
+    const genMatch = /^[^/]+\/[^/]+\/([0-9a-f-]{36})$/i.exec(masterKeyStr);
+
+    const updated: AssetRow = {
+      ...row,
+      mime_type: declared.p_mime_type,
+      content_hash: contentHash,
+      generation: genMatch ? entryAt(genMatch, 1) : null,
+      master_key: masterKeyStr,
+      variants: structuredClone(declared.p_variants),
+      byte_size: declared.p_byte_size,
+      width: declared.p_width,
+      height: declared.p_height,
+      updated_at: declared.p_now ?? new Date().toISOString(),
+    };
+
+    fakeState.rows.set(assetId, updated);
+
+    return {
+      data: { outcome: "declared", row: structuredClone(updated) },
+      error: null,
+    };
+  }
+
+  if (fnName === "publish_media_finalize") {
+    const published = finalizeRpc.parse(params);
+    const tenantId = published.p_tenant_id;
+    const assetId = published.p_asset_id;
+    const contentHash = published.p_content_hash;
+    await fakeState.onBeforeCasUpdate?.(assetId);
+
+    if (fakeState.nextUpdateError) {
+      const err = fakeState.nextUpdateError;
+      fakeState.nextUpdateError = null;
+
+      return { data: null, error: err };
+    }
+
+    const row = fakeState.rows.get(assetId);
+
+    if (!row || row.tenant_id !== tenantId) {
+      return { data: { outcome: "missing" }, error: null };
+    }
+
+    if (row.status === "ready") {
+      return {
+        data: { outcome: "ready", row: structuredClone(row) },
+        error: null,
+      };
+    }
+
+    if (row.status !== "uploading") {
+      return {
+        data: { outcome: "terminal", status: row.status },
+        error: null,
+      };
+    }
+
+    if (row.content_hash !== contentHash) {
+      return {
+        data: { outcome: "mismatch", status: row.status },
+        error: null,
+      };
+    }
+
+    const updated: AssetRow = {
+      ...row,
+      status: "ready",
+      updated_at: published.p_now ?? new Date().toISOString(),
+    };
+
+    fakeState.rows.set(assetId, updated);
+
+    return {
+      data: { outcome: "published", row: structuredClone(updated) },
+      error: null,
+    };
+  }
+
+  throw new Error(`Unexpected RPC: ${fnName}`);
 }
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: vi.fn(() => ({
-    client: createFakeAdminClient(),
-    error: null,
-  })),
-}));
+const updateSchema = z.strictObject({
+  status: z.literal("failed").optional(),
+  updated_at: z.string(),
+});
+
+async function mediaTable(url: URL, request: Request) {
+  const table = url.pathname.slice("/rest/v1/".length);
+  const id = url.searchParams.get("id")?.slice(3);
+  const update = request.method === "PATCH";
+
+  if (update) {
+    if (fakeState.nextUpdateError) {
+      const error = fakeState.nextUpdateError;
+      fakeState.nextUpdateError = null;
+
+      return Response.json(error, { status: 400 });
+    }
+
+    if (table !== "media_assets" || !id) {
+      throw new Error("Unexpected media update");
+    }
+
+    await fakeState.onBeforeCasUpdate?.(id);
+  }
+
+  const db = strictTableClient<AssetRow | MinistryUpload>({
+    media_assets: [...fakeState.rows.values()],
+    ministry_media_uploads: [...fakeState.ministryUploads.values()],
+    donor_avatar_uploads: [],
+  });
+
+  const query = db
+    .from(table)
+    .select(update ? "*" : defined(url.searchParams.get("select")));
+
+  for (const [key, value] of url.searchParams) {
+    if (key === "select") {
+      continue;
+    }
+
+    if (!value.startsWith("eq.")) {
+      throw new Error(`Unsupported media filter ${value}`);
+    }
+
+    query.eq(key, value.slice(3));
+  }
+
+  const { data } = await query;
+
+  if (!update) {
+    return Response.json(data);
+  }
+
+  const patch = updateSchema.parse(await request.json());
+  const ids = z.array(z.object({ id: z.string() })).parse(data);
+
+  for (const row of ids) {
+    fakeState.rows.set(row.id, {
+      ...defined(fakeState.rows.get(row.id)),
+      ...patch,
+    });
+  }
+
+  return Response.json(ids);
+}
+
+function download(key: string) {
+  const error = fakeState.nextDownloadError ?? fakeState.nextStreamError;
+
+  if (error) {
+    if (fakeState.nextStreamError) {
+      fakeState.streamDownloadCalls.push(key);
+    } else {
+      fakeState.downloadCalls.push(key);
+    }
+
+    fakeState.nextDownloadError = null;
+    fakeState.nextStreamError = null;
+
+    return Response.json(error, { status: Number(error.statusCode) });
+  }
+
+  const stored = fakeState.objects.get(key);
+
+  if (!stored) {
+    fakeState.downloadCalls.push(key);
+
+    return Response.json(
+      { message: "Object not found", statusCode: "404" },
+      { status: 404 },
+    );
+  }
+
+  const { bytes, contentType } = stored;
+
+  const stream =
+    fakeState.nextStreamBody ??
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        const chunk = Math.max(1, Math.ceil(bytes.byteLength / 3));
+
+        for (let offset = 0; offset < bytes.byteLength; offset += chunk) {
+          controller.enqueue(
+            new Uint8Array(bytes.subarray(offset, offset + chunk)),
+          );
+        }
+
+        controller.close();
+      },
+    });
+
+  fakeState.nextStreamBody = null;
+
+  class StorageDownload extends Response {
+    override get body() {
+      fakeState.streamDownloadCalls.push(key);
+
+      return super.body;
+    }
+    override async blob() {
+      fakeState.downloadCalls.push(key);
+
+      return await super.blob();
+    }
+  }
+
+  return new StorageDownload(stream, {
+    headers: { "content-type": contentType },
+  });
+}
+
+async function mediaStorage(url: URL, request: Request) {
+  const bucketPath = `/storage/v1/object/${MEDIA_BUCKET}`;
+  const signPath = `/storage/v1/object/upload/sign/${MEDIA_BUCKET}/`;
+
+  if (request.method === "POST" && url.pathname.startsWith(signPath)) {
+    const key = url.pathname.slice(signPath.length);
+    fakeState.signedUploadCalls.push(key);
+
+    return Response.json({
+      url: `/upload/sign/${MEDIA_BUCKET}/${key}?token=tok-${key}`,
+    });
+  }
+
+  if (request.method === "DELETE" && url.pathname === bucketPath) {
+    const { prefixes } = z
+      .strictObject({ prefixes: z.array(z.string()) })
+      .parse(await request.json());
+
+    fakeState.removeCalls.push(prefixes);
+
+    if (fakeState.nextRemoveError) {
+      const error = fakeState.nextRemoveError;
+      fakeState.nextRemoveError = null;
+
+      return Response.json(error, { status: 500 });
+    }
+
+    return Response.json(
+      prefixes
+        .filter(
+          (key) =>
+            fakeState.keepObjectOnRemove.has(key) ||
+            fakeState.objects.delete(key),
+        )
+        .map((name) => ({ name })),
+    );
+  }
+
+  if (!url.pathname.startsWith(`${bucketPath}/`)) {
+    throw new Error(`Unexpected storage URL ${url.pathname}`);
+  }
+
+  const key = decodeURIComponent(url.pathname.slice(bucketPath.length + 1));
+
+  switch (request.method) {
+    case "GET": {
+      if (key.startsWith("tmp/")) {
+        await fakeState.onBeforeStagingDownload?.(key);
+      }
+
+      return download(key);
+    }
+
+    case "HEAD": {
+      fakeState.existsCalls.push(key);
+
+      return new Response(null, {
+        status:
+          fakeState.headStatuses.get(key) ??
+          (fakeState.objects.has(key) ? 200 : 404),
+      });
+    }
+
+    case "POST": {
+      fakeState.uploadCalls.push(key);
+
+      if (fakeState.nextUploadError) {
+        const error = fakeState.nextUploadError;
+        fakeState.nextUploadError = null;
+
+        return Response.json(error, { status: Number(error.statusCode) });
+      }
+
+      const prev = fakeState.objects.get(key);
+
+      if (prev && request.headers.get("x-upsert") !== "true") {
+        return Response.json(
+          { message: "The resource already exists", statusCode: "409" },
+          { status: 409 },
+        );
+      }
+
+      fakeState.objects.set(key, {
+        bytes: Buffer.from(await request.arrayBuffer()),
+        contentType: defined(request.headers.get("content-type")),
+        version: (prev?.version ?? 0) + 1,
+      });
+      fakeState.onAfterUpload?.(key);
+
+      return Response.json({ Key: `${MEDIA_BUCKET}/${key}` });
+    }
+
+    default: {
+      throw new Error(`Unexpected storage method ${request.method}`);
+    }
+  }
+}
+
+async function serveMedia(url: URL, request: Request) {
+  expect(request.headers.get("authorization")).toBe("Bearer offline-admin");
+
+  if (url.pathname.startsWith("/rest/v1/rpc/")) {
+    const fn = url.pathname.slice("/rest/v1/rpc/".length);
+    const args = z.record(z.string(), z.json()).parse(await request.json());
+    const answer = await mediaRpc(fn, args);
+
+    return answer.error === null || answer.error === undefined
+      ? Response.json(answer.data)
+      : Response.json(answer.error, { status: 400 });
+  }
+
+  if (url.pathname.startsWith("/rest/v1/")) {
+    return await mediaTable(url, request);
+  }
+
+  return await mediaStorage(url, request);
+}
+
+beforeEach(() => {
+  offlineFetch(serveMedia);
+});
 
 const creatorIds = new Map<string, string>();
 const readableSession = { rpc: async () => ({ data: true, error: null }) };
@@ -1065,7 +840,7 @@ describe("media-store custody and Sharp sanitization", () => {
     fakeState.streamDownloadCalls = [];
     fakeState.rpcCalls = [];
     fakeState.existsCalls = [];
-    fakeState.existsOverride = null;
+    fakeState.headStatuses.clear();
     fakeState.customRpcHandler = null;
     fakeState.nextRemoveError = null;
     fakeState.keepObjectOnRemove.clear();
@@ -2638,7 +2413,7 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
     fakeState.downloadCalls = [];
     fakeState.streamDownloadCalls = [];
     fakeState.rpcCalls = [];
-    fakeState.existsOverride = null;
+    fakeState.headStatuses.clear();
     fakeState.customRpcHandler = null;
     fakeState.onBeforeCasUpdate = null;
     fakeState.onBeforeStagingDownload = null;
@@ -2989,6 +2764,10 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
         };
       }
 
+      if (fnName === "finish_media_purge_run") {
+        return { data: { ok: true }, error: null };
+      }
+
       return null;
     };
 
@@ -3077,13 +2856,8 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
       return null;
     };
 
-    fakeState.existsOverride = async (objectPath: string) => {
-      if (objectPath === keyOk) {
-        return { data: false, error: { originalError: { status: 404 } } };
-      }
-
-      throw new Error("storage 503");
-    };
+    fakeState.headStatuses.set(keyOk, 404);
+    fakeState.headStatuses.set(keyBoom, 503);
 
     const summary = await runMediaPurgeAndSweep();
     expect(summary.purged).toBe(1);
@@ -3453,6 +3227,10 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
             message: "media_purge_disposable_scope_refused",
           },
         };
+      }
+
+      if (fnName === "finish_media_purge_run") {
+        return { data: { ok: true }, error: null };
       }
 
       if (fnName === "finish_media_purge_run") {

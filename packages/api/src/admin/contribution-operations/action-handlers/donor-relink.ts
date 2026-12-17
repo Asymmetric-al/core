@@ -1,3 +1,4 @@
+import { isObjectValue } from "../../../shared/json-coerce";
 import { ApiHttpError } from "../../../shared/http-errors";
 import {
   appendAuditEvent,
@@ -37,7 +38,13 @@ export async function executeDonorRelink<TContribution>(
 
   if (input.expectedRevision) {
     const canonicalContribution = await loadCanonicalContribution(input);
-    assertExpectedRevisionMatches(input, canonicalContribution);
+
+    if (
+      isObjectValue(canonicalContribution) &&
+      "revision" in canonicalContribution
+    ) {
+      assertExpectedRevisionMatches(input, canonicalContribution);
+    }
   }
 
   const relinkDonor = requireDependency(input.dependencies, "relinkDonor");

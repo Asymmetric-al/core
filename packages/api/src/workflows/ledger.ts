@@ -1,4 +1,3 @@
-import type { getAdminClient } from "@asym/database/supabase/admin";
 import { rpcArgs } from "@asym/database/types";
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
@@ -18,9 +17,7 @@ import {
 } from "./events";
 import type { WorkflowEventEnvelope } from "./events";
 
-type WorkflowLedgerClient = NonNullable<
-  ReturnType<typeof getAdminClient>["client"]
->;
+import type { WorkflowLedgerClient } from "./ledger-client";
 
 const LEDGER_TABLE = "workflow_dispatch_requests";
 

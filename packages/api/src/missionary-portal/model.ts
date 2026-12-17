@@ -4,7 +4,7 @@ import { z } from "zod";
 import { commonMoneyCurrency, knownCurrency } from "./currency";
 import {
   isAnonymousToRecipient,
-  isWithheldFromWorker,
+  isNamedToWorker,
   redactDonorRelationshipForMissionary,
   redactGiftForMissionary,
   redactTaskDonorForMissionary,
@@ -390,7 +390,7 @@ export function mapMissionaryTask<Timestamp extends string | null>(
                 ? row.donor.avatar_url
                 : null,
           },
-          isWithheldFromWorker(row.donor.named_to_worker),
+          !isNamedToWorker(row.donor.named_to_worker),
         )
       : null,
   };

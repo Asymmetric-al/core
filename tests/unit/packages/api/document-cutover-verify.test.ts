@@ -317,14 +317,14 @@ describe("clean-proof coverage and freshness verification", () => {
 });
 
 async function resealed(
-  proof: Record<string, unknown>,
+  proof: DocumentCutoverEnvironmentProof,
 ): Promise<DocumentCutoverEnvironmentProof> {
   const { digest: _old, ...body } = proof;
 
   return {
     ...body,
     digest: await digestCanonicalValue(body),
-  } as unknown as DocumentCutoverEnvironmentProof;
+  };
 }
 
 describe("#2067 legacy attestation and target environment", () => {

@@ -67,7 +67,7 @@ export const CODE_POINT_PURPOSE_ORDER = [
  * an array index, so JavaScript's own integer-key ordering does not interfere.
  * The `omitted` key is undefined and must be dropped; array order is kept.
  */
-export function canonicalSampleInput(): Record<string, unknown> {
+export function canonicalSampleInput() {
   return {
     h: 1,
     ch: { y: 1, X: 2, x_: 3, "x.": 4 },

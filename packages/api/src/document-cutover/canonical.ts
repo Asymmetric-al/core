@@ -39,9 +39,13 @@ type CutoverValue =
   | readonly CutoverValue[]
   | { readonly [key: string]: CutoverValue };
 
-function isRecord(
-  value: unknown,
-): value is Readonly<Record<string, CutoverValue>> {
+type CutoverFields<T> = {
+  readonly [Key in keyof T]: CutoverValue | CutoverFields<T[Key]>;
+};
+
+function isRecord<T>(
+  value: T,
+): value is Exclude<T, CutoverValueLeaf | readonly unknown[]> & object {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -76,7 +80,9 @@ function canonicalize(value: CutoverValue): CutoverValue {
   );
 }
 
-export function canonicalStringify(value: unknown): string {
+export function canonicalStringify<T>(
+  value: CutoverValue | (keyof T extends never ? never : CutoverFields<T>),
+): string {
   return JSON.stringify(
     Array.isArray(value) || isRecord(value) ? canonicalize(value) : value,
   );
@@ -91,6 +97,8 @@ export async function sha256HexOfText(text: string): Promise<string> {
   return createHash("sha256").update(text, "utf-8").digest("hex");
 }
 
-export async function digestCanonicalValue(value: unknown): Promise<string> {
+export async function digestCanonicalValue<T>(
+  value: CutoverValue | (keyof T extends never ? never : CutoverFields<T>),
+): Promise<string> {
   return await sha256HexOfText(canonicalStringify(value));
 }

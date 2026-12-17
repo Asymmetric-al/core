@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import type { UnvalidatedFields } from "../../shared/json-coerce";
+
 /**
  * Canonical serialization for charter digests. Object keys sort recursively;
  * arrays keep their declared order. Order-insensitive collections (candidates,
@@ -44,9 +46,14 @@ export type QualificationValue =
   | readonly QualificationValue[]
   | { readonly [key: string]: QualificationValue };
 
-export function isQualificationRecord(
-  value: unknown,
-): value is Readonly<Record<string, QualificationValue>> {
+export type QualificationFields<T> = {
+  readonly [Key in keyof T]: QualificationValue | QualificationFields<T[Key]>;
+};
+
+export function isQualificationRecord<T>(
+  value: T,
+): value is Exclude<T, QualificationValueLeaf | readonly unknown[]> &
+  Readonly<UnvalidatedFields> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -71,7 +78,11 @@ function canonicalize(value: QualificationValue): QualificationValue {
   );
 }
 
-export function canonicalizeQualificationValue(value: unknown): string {
+export function canonicalizeQualificationValue<T>(
+  value:
+    | QualificationValue
+    | (keyof T extends never ? never : QualificationFields<T>),
+): string {
   return JSON.stringify(
     Array.isArray(value) || isQualificationRecord(value)
       ? canonicalize(value)
@@ -79,7 +90,11 @@ export function canonicalizeQualificationValue(value: unknown): string {
   );
 }
 
-export function digestQualificationValue(value: unknown): string {
+export function digestQualificationValue<T>(
+  value:
+    | QualificationValue
+    | (keyof T extends never ? never : QualificationFields<T>),
+): string {
   return createHash("sha256")
     .update(canonicalizeQualificationValue(value))
     .digest("hex");

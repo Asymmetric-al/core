@@ -161,7 +161,7 @@ export const GET = withOperation(
         eligible;
 
       const needsCorrectedFile =
-        !delivery?.factsVersion &&
+        (delivery?.factsVersion ?? 0) === 0 &&
         needsCorrectedReceiptFile(detail.adjustments);
 
       const postedFileUnlinked =
@@ -170,19 +170,19 @@ export const GET = withOperation(
         (attempt.purpose === "updated_receipt" || needsCorrectedFile);
 
       const reconciliation =
-        !mayReview || postedFileUnlinked
-          ? undefined
-          : attempt.purpose === "receipt" &&
-              !needsCorrectedFile &&
-              detail.stagedGift &&
-              (delivery?.factsVersion ||
-                receiptWithheld({
-                  intakeFormat: detail.isLineBasedGift ? "line_based" : null,
-                  status: detail.stagedGift.status ?? "received",
-                  correctedPaymentStatus: detail.effective.paymentStatus,
-                }) === null)
-            ? { kind: "ordinary" as const }
-            : undefined;
+        mayReview &&
+        !postedFileUnlinked &&
+        attempt.purpose === "receipt" &&
+        !needsCorrectedFile &&
+        detail.stagedGift &&
+        ((delivery?.factsVersion ?? 0) > 0 ||
+          receiptWithheld({
+            intakeFormat: detail.isLineBasedGift ? "line_based" : null,
+            status: detail.stagedGift.status ?? "received",
+            correctedPaymentStatus: detail.effective.paymentStatus,
+          }) === null)
+          ? { kind: "ordinary" as const }
+          : undefined;
 
       const contribution = {
         ...projected,
@@ -210,7 +210,7 @@ export const GET = withOperation(
               status: attempt.status,
               refusal,
               reconciliation,
-              ...(postedFileUnlinked ? { postedFileUnlinked: true } : {}),
+              ...(postedFileUnlinked && { postedFileUnlinked: true }),
             }
           : null,
         receiptFileVisible: pdfVisible,
