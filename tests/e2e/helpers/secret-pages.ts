@@ -1,8 +1,8 @@
-import type { BrowserContext, TestInfo } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 
 export async function closePagesAfterFailure(
-  testInfo: TestInfo,
-  context: BrowserContext,
+  testInfo: Pick<TestInfo, "status" | "expectedStatus">,
+  context: { pages: () => Pick<Page, "close">[] },
 ): Promise<void> {
   if (testInfo.status === testInfo.expectedStatus) {
     return;

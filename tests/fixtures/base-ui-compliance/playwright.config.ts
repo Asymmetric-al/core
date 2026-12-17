@@ -2,11 +2,11 @@ import path from "node:path";
 
 import { defineConfig } from "@playwright/test";
 
-const repositoryRoot = path.resolve(__dirname, "../../..");
+const repositoryRoot = "../../..";
 
 export default defineConfig({
   testDir: "./specs",
-  outputDir: path.resolve(
+  outputDir: path.join(
     repositoryRoot,
     "test-results/base-ui-compliance/playwright",
   ),
@@ -23,7 +23,7 @@ export default defineConfig({
     [
       "html",
       {
-        outputFolder: path.resolve(
+        outputFolder: path.join(
           repositoryRoot,
           "test-results/base-ui-compliance/report",
         ),

@@ -6,8 +6,6 @@ import {
 } from "../../e2e/helpers/operator-reads";
 import type { Read } from "../../e2e/helpers/operator-reads";
 
-import type { APIRequestContext, Request } from "@playwright/test";
-
 const ROUTE_DATA = "http://localhost:3130/operator?_rsc=t6mUerBowmZM7s7p";
 
 type FailedRequestOptions = {
@@ -19,7 +17,9 @@ type FailedRequestOptions = {
   failure: string;
 };
 
-function failedRequest(overrides: Partial<FailedRequestOptions> = {}): Request {
+function failedRequest(
+  overrides: Partial<FailedRequestOptions> = {},
+): Parameters<typeof readFailedRequest>[1] {
   const options: FailedRequestOptions = {
     method: "GET",
     url: ROUTE_DATA,
@@ -43,7 +43,7 @@ function failedRequest(overrides: Partial<FailedRequestOptions> = {}): Request {
       host: "localhost:3130",
     }),
     failure: () => ({ errorText: options.failure }),
-  } as unknown as Request;
+  };
 }
 
 function replayAnswering(status: number, body = "0:route data") {
@@ -53,7 +53,7 @@ function replayAnswering(status: number, body = "0:route data") {
     body: async () => Buffer.from(body),
   }));
 
-  return { api: { get } as unknown as APIRequestContext, get };
+  return { api: { get }, get };
 }
 
 describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", () => {
@@ -112,7 +112,7 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
     });
 
     const { api, get } = replayAnswering(200);
-    const empty = Object.assign(request, { response: async () => null });
+    const empty = { ...request, response: async () => null };
     await expect(
       readFailedRequest(api, empty, "GET /operator", true),
     ).resolves.toMatchObject({
@@ -136,7 +136,7 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
   it.each([307, 404, 500])(
     "counts a re-read answering %i as unreadable, failing with its path",
     async (status) => {
-      const { api } = replayAnswering(status, "");
+      const { api, get } = replayAnswering(status, "");
 
       const read = await readFailedRequest(
         api,
@@ -148,6 +148,10 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
       expect(read.text).toBeNull();
       expect(read.where).toBe("GET /operator");
       expect(read.reason).toContain(String(status));
+      expect(get).toHaveBeenCalledExactlyOnceWith(ROUTE_DATA, {
+        headers: { rsc: "1", accept: "*/*", "next-url": "/login" },
+        maxRedirects: 0,
+      });
     },
   );
 

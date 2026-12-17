@@ -4,7 +4,7 @@
  * the service role, so tenant scoping is the code's own filters; these tests
  * assert on the rows that come back.
  */
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, assert, beforeAll, expect, test } from "vitest";
 
 import {
   collectStrings,
@@ -81,7 +81,7 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
     if (db !== undefined) {
       const problems = b === undefined ? [] : await removeTenantFixture(db, b);
       await db.end();
-      expect(problems, "fixture cleanup").toEqual([]);
+      assert.deepEqual(problems, [], "fixture cleanup");
     }
   });
 

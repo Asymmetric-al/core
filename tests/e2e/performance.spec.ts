@@ -108,7 +108,7 @@ test.describe("@perf Performance Budgets", () => {
 
   test("Login page LCP should be under 2.5s", async ({ page }) => {
     await page.goto("/login");
-    // oxlint-disable-next-line playwright/no-networkidle -- AL-2728: The login LCP and TTFB comparison uses the network-idle measurement point required by #2225.
+    // oxlint-disable-next-line playwright/no-networkidle -- AL-2728: The login LCP check samples after the network-idle wait required by #2225.
     await page.waitForLoadState("networkidle");
 
     const vitals = await measureWebVitals(page);
