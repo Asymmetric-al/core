@@ -17,6 +17,8 @@ import {
   POST_NATIVE_RENDER,
 } from "../../../../packages/api/src/pdf-templates/native";
 
+import { templateRow } from "./pdf-template-row";
+
 const { getAuthContextMock, requireRoleMock } = vi.hoisted(() => ({
   getAuthContextMock: vi.fn(),
   requireRoleMock: vi.fn(),
@@ -141,7 +143,7 @@ describe("native PDF Studio routes", () => {
       read(url.searchParams.get("tenant_id"), url.searchParams.get("id"));
 
       return Response.json([
-        {
+        templateRow({
           category: "letter",
           design: { body: { rows: [] } },
           engine: "unlayer",
@@ -149,7 +151,7 @@ describe("native PDF Studio routes", () => {
           id: TEMPLATE_ID,
           name: "Legacy donor letter",
           tenant_id: "tenant_1",
-        },
+        }),
       ]);
     });
 
