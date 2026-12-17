@@ -6,7 +6,7 @@ import {
 import { isString } from "../../helpers/workflow-values";
 import { NextRequest } from "next/server";
 import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
@@ -24,6 +24,13 @@ import {
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  receiptClient,
+  registerMailGuard,
+  guardMailFetch,
+  authMailResponse,
+  mailRequest,
+  staffMailSession,
+  staffMailRequest,
   MAIL_PART_WAIT_MS,
   accepted,
   holdMailPart,
@@ -54,9 +61,12 @@ import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { resumeDeferredInboundRecovery } from "../../../../packages/api/src/email/inbound-recovery";
 import {
   GET as readConnection,
-  POST as connectProvider,
+  createConnectHandler,
 } from "../../../../packages/api/src/email/connect";
-import { POST } from "../../../../packages/api/src/email/webhooks/resend";
+import { processResendWebhook } from "../../../../packages/api/src/email/webhooks/resend";
+import { verifyResendWebhookSignature } from "@asym/email";
+import type { requestWorkflowDispatch } from "../../../../packages/api/src/workflows/ledger";
+import { dispatchInboundMessage } from "../../../../packages/api/src/email/inbound-delivery";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import {
   authMailConsent,
@@ -81,80 +91,44 @@ function must<T>(value: T | null | undefined): T {
   return value;
 }
 
-type MailFixture = {
-  client: ReturnType<typeof serviceClient> | null;
-  session: ReturnType<typeof sessionClient> | null;
-  send: ReturnType<typeof provider>["send"] | null;
-};
-
-const wiring = vi.hoisted((): MailFixture => ({
-  client: null,
-  session: null,
-  send: null,
-}));
-
-const {
-  authContextMock,
-  verifyMock,
-  dispatchMock,
-  validateMock,
-  listReceivedMock,
-} = vi.hoisted(() => ({
-  authContextMock: vi.fn(),
-  validateMock: vi.fn(),
-  listReceivedMock: vi.fn(),
-  verifyMock: vi.fn(),
-  dispatchMock: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", async (original) => ({
-  ...(await original<typeof import("@asym/auth/context")>()),
-  getAuthContext: authContextMock,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: wiring.client, error: null }),
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (importActual) => ({
-    ...(await importActual<
-      typeof import("../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: async () => wiring.session,
-    requestCarriesSupabaseSession: () => true,
-  }),
-);
-
-vi.mock("@asym/email", async (importActual) => ({
-  ...(await importActual<typeof import("@asym/email")>()),
-  sendEmail: (...args: Parameters<ReturnType<typeof provider>["send"]>) => {
-    if (!wiring.send) {
-      throw new TypeError("No mail provider configured");
-    }
-
-    return wiring.send(...args);
-  },
-  validateResendApiKey: validateMock,
-  listReceivedEmails: listReceivedMock,
-  verifyResendWebhookSignature: verifyMock,
-}));
-
-vi.mock(
-  "../../../../packages/api/src/workflows/ledger",
-  async (importActual) => ({
-    ...(await importActual<
-      typeof import("../../../../packages/api/src/workflows/ledger")
-    >()),
-    requestWorkflowDispatch: dispatchMock,
-  }),
-);
-
-vi.hoisted(() => {
+const signingKey = vi.hoisted(() => {
+  const key = Buffer.from("fixture-not-a-secret");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "mail-event-service");
   vi.stubEnv("RESEND_API_KEY", "fixture-not-a-key");
-  vi.stubEnv("RESEND_WEBHOOK_SECRET", "fixture-not-a-secret");
+  vi.stubEnv("RESEND_BASE_URL", "https://api.resend.com");
+  vi.stubEnv("RESEND_WEBHOOK_SECRET", `whsec_${key.toString("base64")}`);
+
+  return key;
 });
+
+const dispatchMock = vi.fn<typeof requestWorkflowDispatch>(
+  async (_deps, input) => {
+    const now = new Date().toISOString();
+
+    return {
+      outcome: "dispatched",
+      reused: false,
+      error: null,
+      request: {
+        ...input,
+        id: "fixture-dispatch",
+        status: "dispatched",
+        schemaVersion: 1,
+        dispatchAttempts: 1,
+        nextAttemptAt: now,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        eventIds: ["fixture-dispatch"],
+        context: input.context ?? {},
+        dispatchedAt: now,
+        deadLetterAt: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    };
+  },
+);
 
 const transportFailures: unknown[] = [];
 
@@ -228,6 +202,8 @@ const CLEAN = {
   raw_event: {},
 };
 
+registerMailGuard();
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -252,11 +228,17 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,$2,NULL),($3,true,$4,$5)",
       [owner, `help@${domain}`, other, `help@${otherDomain}`, otherDomain],
     );
-    wiring.client = serviceClient(ADMIN_URL);
+    staffMailSession();
   });
   const administrators = new Map<string, Caller>();
 
-  const signInAdministrator = async (tenant: string) => {
+  const service = serviceClient(ADMIN_URL);
+
+  const asAdministrator = async (
+    tenant: string,
+    handle: typeof readConnection,
+    request: NextRequest,
+  ) => {
     let who = administrators.get(tenant);
 
     if (!who) {
@@ -264,30 +246,20 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       administrators.set(tenant, who);
     }
 
-    wiring.session = sessionClient(ADMIN_URL, await humanContext(db, who));
-    authContextMock.mockResolvedValueOnce({
-      isAuthenticated: true,
-      userId: who.user,
-      tenantId: tenant,
-      role: "admin",
-      memberships: [
-        {
-          tenantId: tenant,
-          isActive: true,
-          role: "staff",
-          isTenantAdmin: true,
-        },
-      ],
-      assignment: {
-        assignmentId: who.assignment,
+    const session = sessionClient(ADMIN_URL, await humanContext(db, who));
+
+    return await staffMailRequest(
+      request,
+      {
         userId: who.user,
         tenantId: tenant,
-        revision: "fixture",
-        membershipRole: "staff",
+        assignmentId: must(who.assignment),
         staffRole: "finance",
         isTenantAdmin: true,
       },
-    });
+      handle,
+      { client: session, scope: "settings", facts: service },
+    );
   };
 
   afterAll(async () => {
@@ -345,9 +317,9 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
 
   it("AL-2681 E2: an administrator reads only the inbound proof for their own connection (D-18, AL-2677 WP4b Wave 3: the connection route runs on the administrator's own session, so the fixture signs in a real tenant administrator with an active assignment)", async () => {
     const read = async () => {
-      await signInAdministrator(owner);
-
-      const response = await readConnection(
+      const response = await asAdministrator(
+        owner,
+        readConnection,
         new NextRequest(
           `https://example.test/api/email/connect?tenantId=${other}`,
         ),
@@ -410,9 +382,14 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
 
     const separateAccount = [row(separate, domain)];
 
-    const rpc = vi.spyOn(must(wiring.client), "rpc");
+    const rpc = vi.spyOn(service, "rpc");
+    const unavailable = new Error("provider temporarily unavailable");
 
-    listReceivedMock.mockImplementation(async (key: string) => {
+    const listReceivedMock = vi.fn(async (key: string, limit: number) => {
+      if (limit !== 25) {
+        throw new Error("Unexpected mailbox recovery limit");
+      }
+
       if (key === "fixture-shared") {
         return shared;
       }
@@ -430,17 +407,52 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       error: null,
     }));
 
-    const ledger = await vi.importActual<
-      typeof import("../../../../packages/api/src/workflows/ledger")
-    >("../../../../packages/api/src/workflows/ledger");
+    let mailboxKey: string | undefined;
 
-    dispatchMock.mockImplementation(
-      (
-        deps: Parameters<typeof ledger.requestWorkflowDispatch>[0],
-        input: Parameters<typeof ledger.requestWorkflowDispatch>[1],
-      ) =>
-        ledger.requestWorkflowDispatch({ ...deps, dispatcher: sender }, input),
+    const fetchMailbox = vi.spyOn(globalThis, "fetch").mockImplementation(
+      guardMailFetch(async (input, init) => {
+        const request = new Request(input, init);
+        const { origin, pathname, searchParams } = new URL(request.url);
+        const authorization = request.headers.get("authorization");
+
+        if (
+          origin !== "https://api.resend.com" ||
+          pathname !== "/emails/receiving" ||
+          request.method !== "GET" ||
+          searchParams.size !== 1 ||
+          searchParams.get("limit") !== "25" ||
+          !mailboxKey ||
+          authorization !== `Bearer ${mailboxKey}`
+        ) {
+          throw new Error("Unexpected recovery provider request");
+        }
+
+        mailboxKey = undefined;
+
+        try {
+          const data = await listReceivedMock(
+            authorization.slice(7),
+            Number(searchParams.get("limit")),
+          );
+
+          return Response.json({ object: "list", has_more: false, data });
+        } catch (error) {
+          if (error !== unavailable) {
+            throw error;
+          }
+
+          return Response.json(
+            {
+              message: unavailable.message,
+              name: "application_error",
+              statusCode: 503,
+            },
+            { status: 503 },
+          );
+        }
+      }),
     );
+
     vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("base64url"));
 
     const connect = async (
@@ -448,16 +460,25 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       senderDomain: string,
       apiKey: string,
     ) => {
-      await signInAdministrator(tenant);
-      validateMock.mockResolvedValueOnce({
-        valid: true,
-        domainAuthentication: [
-          { id: 1, domain: senderDomain, valid: true, records: [] },
-        ],
-        warnings: [],
-      });
+      const validate = vi.fn<Parameters<typeof createConnectHandler>[0]>(
+        async () => ({
+          valid: true,
+          domainAuthentication: [
+            {
+              id: 1,
+              domain: senderDomain,
+              subdomain: null,
+              valid: true,
+              records: [],
+            },
+          ],
+          warnings: [],
+        }),
+      );
 
-      const response = await connectProvider(
+      const response = await asAdministrator(
+        tenant,
+        createConnectHandler(validate),
         new NextRequest("https://example.test/api/email/connect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -469,6 +490,9 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
         }),
       );
 
+      expect(validate).toHaveBeenCalledExactlyOnceWith(apiKey, {
+        defaultFromEmail: `help@${senderDomain}`,
+      });
       const answer = readRow(await response.json());
       expect(response.status).toBe(200);
       expect(answer.inboundProof).toMatchObject({
@@ -478,11 +502,18 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       expect(answer.warnings).toContainEqual(
         expect.objectContaining({ code: "INBOUND_RECOVERY_PENDING" }),
       );
+      mailboxKey = apiKey;
       await resumeDeferredInboundRecovery(
-        wiring.client as never,
+        receiptClient(service, "recovery"),
         new Date(),
         100,
+        {
+          dispatchInboundMessage: (client, org, id, emailId) =>
+            dispatchInboundMessage(client, org, id, emailId, sender),
+        },
       );
+
+      expect(mailboxKey).toBeUndefined();
 
       return answer;
     };
@@ -602,15 +633,14 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
         { status: "dispatched", dispatch_attempts: 1 },
         { status: "dispatched", dispatch_attempts: 1 },
       ]);
-      listReceivedMock.mockRejectedValueOnce(
-        new Error("provider temporarily unavailable"),
-      );
+      listReceivedMock.mockRejectedValueOnce(unavailable);
       await connect(owner, domain, "fixture-shared");
-      await signInAdministrator(owner);
 
       const incomplete = readRow(
         await (
-          await readConnection(
+          await asAdministrator(
+            owner,
+            readConnection,
             new NextRequest("https://example.test/api/email/connect"),
           )
         ).json(),
@@ -654,7 +684,8 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       ).toEqual([{ last_error: null }]);
     } finally {
       rpc.mockRestore();
-      vi.unstubAllEnvs();
+      fetchMailbox.mockRestore();
+      vi.stubEnv("RESEND_ENCRYPTION_KEY", undefined);
       await db.query(
         "DELETE FROM private.mail_event_holds WHERE message_id=ANY($1)",
         [[mine, theirs, old, separate]],
@@ -989,19 +1020,26 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const deliver = async (event: unknown, svix = `evt_${randomUUID()}`) => {
-      verifyMock.mockReturnValueOnce({ success: true, event });
+      const body = JSON.stringify(event);
+      const timestamp = String(Math.floor(Date.now() / 1000));
 
-      const response = await POST(
+      const signature = createHmac("sha256", signingKey)
+        .update(`${svix}.${timestamp}.${body}`)
+        .digest("base64");
+
+      const response = await processResendWebhook(
         new NextRequest("https://example.test/api/email/webhooks/resend", {
           method: "POST",
           headers: {
             "content-type": "application/json",
             "svix-id": svix,
-            "svix-timestamp": "1700000000",
-            "svix-signature": "v1,fixture",
+            "svix-timestamp": timestamp,
+            "svix-signature": `v1,${signature}`,
           },
-          body: JSON.stringify(event),
+          body,
         }),
+        verifyResendWebhookSignature,
+        dispatchMock,
       );
 
       return {
@@ -1009,6 +1047,8 @@ describe.skipIf(!ADMIN_URL)(
         body: readRow(await response.json()),
       };
     };
+
+    let send: ReturnType<typeof provider>["send"] | undefined;
 
     const recovery = async (s: MailSide) => {
       const user = randomUUID();
@@ -1033,7 +1073,7 @@ describe.skipIf(!ADMIN_URL)(
       const verifier = `ver${randomUUID().replaceAll("-", "")}`;
       const link = `https://staff.example.test/auth/link/${selector}#v1.${verifier}`;
       const p = provider([accepted()]);
-      wiring.send = p.send;
+      send = p.send;
 
       const outcome = await deliverAuthMail(
         {
@@ -1046,6 +1086,8 @@ describe.skipIf(!ADMIN_URL)(
         { selector },
       );
 
+      send = undefined;
+      expect(p.calls).toHaveLength(1);
       expect(outcome).toMatchObject({ status: "sent", called: true });
       const record = readRow((await recordsOf(db, s.tenant))[0]);
       const messageId = String(record.resend_message_id);
@@ -1057,7 +1099,7 @@ describe.skipIf(!ADMIN_URL)(
     const receipt = async (s: MailSide) => {
       const p = provider([accepted()]);
       await sendPriorBuildReceipt({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: receiptClient(serviceClient(ADMIN_URL)),
         tenantId: s.tenant,
         stagedGiftId: s.gift,
         mail: mailDeps(ADMIN_URL, p.send),
@@ -1291,31 +1333,39 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(async () => {
-      vi.stubGlobal("fetch", () => {
-        const error = new Error("Unexpected external fetch in realstack test");
+      const client = serviceClient(ADMIN_URL);
+      vi.stubGlobal(
+        "fetch",
+        guardMailFetch(async (input, init) => {
+          const request = new Request(input, init);
 
-        transportFailures.push(error);
-        throw error;
-      });
+          if (new URL(request.url).origin === "https://api.resend.com") {
+            return await authMailResponse(request, send);
+          }
+
+          if (
+            request.headers.get("apikey") !== "mail-event-service" ||
+            request.headers.get("authorization") !== "Bearer mail-event-service"
+          ) {
+            throw new Error("Unexpected mail event client");
+          }
+
+          return await mailRequest(client, "events", request);
+        }),
+      );
       vi.stubEnv(
         "RESEND_ENCRYPTION_KEY",
         randomBytes(32).toString("base64url"),
       );
-      wiring.client = serviceClient(ADMIN_URL);
-      dispatchMock.mockResolvedValue({
-        outcome: "dispatched",
-        request: { id: "fixture-dispatch" },
-        reused: false,
-        error: null,
-      });
       await db.connect();
       await holdMailPart(db);
     }, MAIL_PART_WAIT_MS);
 
-    afterAll(async () => {
-      vi.unstubAllGlobals();
-      vi.unstubAllEnvs();
+    afterEach(() => {
+      send = undefined;
+    });
 
+    afterAll(async () => {
       try {
         const holds = readBoolean(
           readRow(
@@ -1385,7 +1435,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await expect(
         sendStagedGiftReceipt({
-          supabaseAdmin: client as never,
+          supabaseAdmin: receiptClient(client),
           tenantId: s.tenant,
           stagedGiftId: s.gift,
           mail: {

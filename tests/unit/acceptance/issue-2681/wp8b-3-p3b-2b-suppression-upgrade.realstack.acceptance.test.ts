@@ -5,7 +5,13 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 
 import { evaluateEmailConsentRecord } from "../../../../packages/api/src/email/consent";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
-import { ADMIN_URL, IN_MIGRATE_JOB, serviceClient } from "./wp8b-3-p3-harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  receiptClient,
+  registerMailGuard,
+  serviceClient,
+} from "./wp8b-3-p3-harness";
 import { readRow, readRows } from "./postgres-result";
 
 const expand = "20261218010000_wp8b_3_p3b_2b_event_path.sql";
@@ -20,6 +26,8 @@ beforeAll(async () => {
 afterAll(async () => {
   await replay?.close();
 });
+
+registerMailGuard();
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migration job supplies its database",
@@ -192,7 +200,7 @@ test.runIf(ADMIN_URL)(
         ["first@example.invalid", "marketing"],
       ] as const) {
         const answer = await evaluateEmailConsentRecord({
-          supabaseAdmin: serviceClient(replay.url) as never,
+          supabaseAdmin: receiptClient(serviceClient(replay.url), "consent"),
           tenantId: a,
           email,
           messageType,

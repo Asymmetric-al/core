@@ -25,6 +25,11 @@ import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  receiptClient,
+  registerMailGuard,
+  guardMailFetch,
+  staffMailSession,
+  staffMailRequest,
   SENDER,
   holdMailPart,
   mailDeps,
@@ -55,16 +60,9 @@ import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import * as givingReceipts from "../../../../packages/api/src/giving/receipts";
 import { sessionCookiePolicy } from "../../../../packages/database/session-cookie";
 
-import type { OperationContext } from "../../../../packages/api/src/shared/with-operation";
-import type { AuthenticatedContext } from "@asym/auth/context";
 import type { NextConfig } from "next";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@asym/database/types";
-
-vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
-  withPlatformOperation: (handler: unknown) => handler,
-}));
 
 const signIn = vi.hoisted(() => ({
   as: null as null | { userId: string; sessionId: string },
@@ -371,6 +369,8 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
   });
 });
 
+registerMailGuard();
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the snapshot retirement database",
   () => expect(ADMIN_URL).toBeTruthy(),
@@ -384,11 +384,14 @@ describe.skipIf(!ADMIN_URL)(
     const createdUsers: string[] = [];
 
     beforeAll(async () => {
+      staffMailSession();
       db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
     }, 60_000);
 
     afterAll(async () => {
+      vi.unstubAllEnvs();
+
       if (db === undefined) {
         return;
       }
@@ -479,11 +482,11 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     function spyMail() {
-      const sendSpy = vi
-        .spyOn(globalThis, "fetch")
-        .mockImplementation(async () => {
+      const sendSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+        guardMailFetch(async () => {
           throw new Error("unexpected provider send");
-        });
+        }),
+      );
 
       return {
         sendSpy,
@@ -526,7 +529,7 @@ describe.skipIf(!ADMIN_URL)(
               confirmationToken: "confirm",
               idempotencyKey: key,
               dependencies: createContributionActionDependencies(
-                client as never,
+                receiptClient(client, "detail"),
               ),
             }),
           ).rejects.toMatchObject({ status: 410 });
@@ -584,7 +587,7 @@ describe.skipIf(!ADMIN_URL)(
               confirmationToken: "confirm",
               idempotencyKey: key,
               dependencies: createContributionActionDependencies(
-                client as never,
+                receiptClient(client, "detail"),
               ),
             }),
           ).rejects.toMatchObject({ status: 410 });
@@ -634,7 +637,9 @@ describe.skipIf(!ADMIN_URL)(
         },
       };
 
-      const deps = createContributionActionDependencies(tracked as never);
+      const deps = createContributionActionDependencies(
+        receiptClient(tracked, "detail"),
+      );
 
       try {
         await expect(
@@ -747,50 +752,37 @@ describe.skipIf(!ADMIN_URL)(
           },
         };
 
-        const auth: AuthenticatedContext = {
-          isAuthenticated: true,
-          tenantId: s.tenant,
-          userId,
-          email,
-          profileId: userId,
-          role: "staff",
-          memberships: [
-            {
-              tenantId: s.tenant,
-              role: "staff",
-              staffRole,
-              isActive: true,
-              isTenantAdmin: false,
-            },
-          ],
-          assignment: {
-            assignmentId,
-            userId,
+        return {
+          tracked,
+          who: {
             tenantId: s.tenant,
-            membershipRole: "staff",
+            userId,
+            email,
+            assignmentId,
             staffRole,
             isTenantAdmin: false,
-            revision: new Date().toISOString(),
           },
         };
-
-        return { tracked, auth };
       };
 
-      const getDetail = contributionOperationsRoute.GET as unknown as (
-        ctx: Partial<OperationContext>,
-      ) => Promise<Response>;
+      const getDetail = (
+        session: Awaited<ReturnType<typeof createStaffSession>>,
+      ) =>
+        staffMailRequest(
+          new NextRequest(
+            `https://admin.asymmetric.al/api/admin/contribution-operations/${s.donation}`,
+          ),
+          session.who,
+          (request) =>
+            contributionOperationsRoute.GET(request, {
+              params: Promise.resolve({ contributionId: s.donation }),
+            }),
+          { client: session.tracked, scope: "detail" },
+        );
 
       const financeSession = await createStaffSession("finance");
 
-      const financeResponse = await getDetail({
-        sessionClient: financeSession.tracked as never,
-        auth: financeSession.auth,
-        requestId: "req-finance",
-        routeContext: {
-          params: Promise.resolve({ contributionId: s.donation }),
-        },
-      });
+      const financeResponse = await getDetail(financeSession);
 
       expect(financeResponse.status).toBe(200);
 
@@ -811,14 +803,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const developmentSession = await createStaffSession("development");
 
-      const developmentResponse = await getDetail({
-        sessionClient: developmentSession.tracked as never,
-        auth: developmentSession.auth,
-        requestId: "req-development",
-        routeContext: {
-          params: Promise.resolve({ contributionId: s.donation }),
-        },
-      });
+      const developmentResponse = await getDetail(developmentSession);
 
       expect(developmentResponse.status).toBe(200);
 
@@ -841,14 +826,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const restrictedPolicySession = await createStaffSession("finance");
 
-      const restrictedPolicyResponse = await getDetail({
-        sessionClient: restrictedPolicySession.tracked as never,
-        auth: restrictedPolicySession.auth,
-        requestId: "req-policy",
-        routeContext: {
-          params: Promise.resolve({ contributionId: s.donation }),
-        },
-      });
+      const restrictedPolicyResponse = await getDetail(restrictedPolicySession);
 
       expect(restrictedPolicyResponse.status).toBe(200);
 
@@ -876,7 +854,7 @@ describe.skipIf(!ADMIN_URL)(
       const client = serviceClient(ADMIN_URL);
 
       const before = await givingReceipts.rebuildStagedGiftReceipt({
-        supabaseAdmin: client as never,
+        supabaseAdmin: receiptClient(client),
         tenantId: s.tenant,
         stagedGiftId: s.gift,
       });
@@ -947,7 +925,7 @@ describe.skipIf(!ADMIN_URL)(
       const deps = mailDeps(ADMIN_URL, sink.send);
 
       const after = await givingReceipts.rebuildStagedGiftReceipt({
-        supabaseAdmin: client as never,
+        supabaseAdmin: receiptClient(client),
         tenantId: s.tenant,
         stagedGiftId: s.gift,
       });
@@ -991,7 +969,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await expect(
         givingReceipts.sendStagedGiftReceipt({
-          supabaseAdmin: client as never,
+          supabaseAdmin: receiptClient(client),
           tenantId: s.tenant,
           stagedGiftId: s.gift,
           mail: deps,

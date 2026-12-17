@@ -1,21 +1,7 @@
-import {
-  createFakeSupabaseClient,
-  FAKE_SUPABASE_URL,
-  postgrestRequestUrl,
-} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import type { QueryResult } from "pg";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  test,
-  vi,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -33,6 +19,10 @@ import { receiptFiles, sha } from "./wp8b-3-mail-file-fixture";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import {
   accepted,
+  receiptClient,
+  registerMailGuard,
+  staffMailSession,
+  staffMailRequest,
   refused,
   mailDeps,
   mailGift,
@@ -47,8 +37,9 @@ import {
   sendStagedGiftReceipt,
 } from "../../../../packages/api/src/giving/receipts";
 import { GET_RECEIPT_FILE_PDF } from "../../../../packages/api/src/receipt-files/staff-route";
-import type { PlatformOperationContext } from "../../../../packages/api/src/shared/with-operation";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import { NextRequest } from "next/server";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
 import {
   readBlockingPids,
   readCommand,
@@ -68,192 +59,7 @@ function must<T>(value: T | null | undefined): T {
   return value;
 }
 
-vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
-  withPlatformOperation: (handler: unknown) => handler,
-}));
-
-const transportFailures: unknown[] = [];
-
-afterEach(() => {
-  if (transportFailures.length > 0) {
-    throw new AggregateError(
-      transportFailures.splice(0),
-      "Unexpected Supabase requests",
-    );
-  }
-});
-
-type ReceiptData = {
-  from: ReturnType<typeof serviceClient>["from"];
-  rpc: (
-    name: string,
-    args: ReturnType<typeof readRow>,
-  ) => Promise<{ data: unknown; error: unknown }>;
-  storage?: ReturnType<typeof receiptFiles>["storage"];
-};
-
-function receiptClient(client: ReceiptData) {
-  return createFakeSupabaseClient(async (input, init) => {
-    try {
-      const { origin, pathname, searchParams } = postgrestRequestUrl(input);
-
-      if (origin !== FAKE_SUPABASE_URL) {
-        throw new Error("Unexpected Supabase origin");
-      }
-
-      const object = /^\/storage\/v1\/object\/(info\/)?gift-files\/(.+)$/.exec(
-        pathname,
-      );
-
-      if (
-        object &&
-        client.storage &&
-        init?.method === "GET" &&
-        !searchParams.size
-      ) {
-        const bucket = client.storage.from("gift-files");
-        const key = decodeURIComponent(readText(object[2]));
-
-        if (object[1]) {
-          const { data, error } = await bucket.info(key);
-
-          return error
-            ? Response.json(error, { status: 404 })
-            : Response.json(data);
-        }
-
-        const { data } = await bucket.download(key);
-
-        return data
-          ? new Response(data)
-          : Response.json(
-              { statusCode: "404", message: "File not found" },
-              { status: 404 },
-            );
-      }
-
-      if (pathname.startsWith("/rest/v1/rpc/")) {
-        const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
-
-        if (
-          init?.method !== "POST" ||
-          searchParams.size !== 0 ||
-          !name ||
-          ![
-            "mail_receipt_clock",
-            "mail_delivery_open_anchored",
-            "mail_delivery_claim_anchored",
-            "mail_delivery_settle_anchored",
-            "mail_delivery_repair_anchored",
-            "receipt_resend_authorized",
-            "record_mail_suppression_audit",
-          ].includes(name)
-        ) {
-          throw new Error(`Unexpected RPC request ${pathname}`);
-        }
-
-        const params = readRow(await new Response(init.body).json());
-        const { data, error } = await client.rpc(name, params);
-
-        if (error !== null) {
-          return Response.json(error, { status: 400 });
-        }
-
-        return Response.json(data);
-      }
-
-      const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
-
-      if (
-        init?.method !== "GET" ||
-        !table ||
-        ![
-          "staged_gifts",
-          "contribution_adjustments",
-          "donors",
-          "profiles",
-          "account_links",
-          "posted_gifts",
-          "email_send_logs",
-          "gift_receipt_facts",
-          "gift_receipt_files",
-          "funds",
-          "missionaries",
-          "parties",
-          "contribution_receipt_delivery_policies",
-        ].includes(table)
-      ) {
-        throw new Error(`Unexpected receipt request ${pathname}`);
-      }
-
-      const query = client
-        .from(table)
-        .select(readText(searchParams.get("select")));
-
-      for (const [field, value] of searchParams) {
-        if (field === "select") {
-          continue;
-        }
-
-        if (field === "order") {
-          for (const term of value.split(",")) {
-            if (!/^[a-z_]+\.(asc|desc)$/.test(term)) {
-              throw new Error("Expected receipt sort direction");
-            }
-
-            query.order(readText(term.split(".")[0]), {
-              ascending: term.endsWith(".asc"),
-            });
-          }
-        } else if (field === "limit" && /^\d+$/.test(value)) {
-          query.limit(Number.parseInt(value, 10));
-        } else if (value.startsWith("eq.")) {
-          query.eq(field, value.slice(3));
-        } else if (/^in\.\([a-zA-Z0-9_,-]+\)$/.test(value)) {
-          query.in(field, value.slice(4, -1).split(","));
-        } else {
-          throw new Error(`Unexpected receipt filter ${field}`);
-        }
-      }
-
-      const single =
-        new Headers(init.headers).get("accept") ===
-        "application/vnd.pgrst.object+json";
-
-      const answer = single ? await query.single() : await query;
-
-      if (answer.error !== null) {
-        return Response.json(answer.error, { status: 400 });
-      }
-
-      if (table === "gift_receipt_facts" && Array.isArray(answer.data)) {
-        return Response.json(
-          answer.data.map((value: unknown) => {
-            const row = readRow(value);
-            const date = row.gift_date;
-
-            if (!(date instanceof Date)) {
-              return row;
-            }
-
-            const day = [
-              date.getFullYear(),
-              String(date.getMonth() + 1).padStart(2, "0"),
-              String(date.getDate()).padStart(2, "0"),
-            ].join("-");
-
-            return { ...row, gift_date: day };
-          }),
-        );
-      }
-
-      return Response.json(answer.data);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  });
-}
+registerMailGuard();
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the receipt delivery database",
@@ -266,12 +72,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   let world: Awaited<ReturnType<typeof seedTwoTenants>>;
   let files: ReturnType<typeof receiptFiles>;
   beforeAll(async () => {
-    vi.stubGlobal("fetch", () => {
-      const error = new Error("Unexpected external request");
-
-      transportFailures.push(error);
-      throw error;
-    });
+    staffMailSession();
     replay = await openMailReplay(ADMIN_URL);
     db = new Client({ connectionString: replay.url });
     await db.connect();
@@ -292,9 +93,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   }, 120_000);
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await db?.end();
     await replay?.close();
-    vi.unstubAllGlobals();
   });
 
   const client = () => ({
@@ -308,26 +109,33 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     tenantId: string;
     donationId: string;
   }) {
-    const route = GET_RECEIPT_FILE_PDF as unknown as (
-      context: Partial<PlatformOperationContext>,
-    ) => Promise<Response>;
+    const admin = receiptClient(client());
 
-    return await route({
-      supabaseAdmin: receiptClient(client()),
-      auth: {
-        isAuthenticated: true,
-        role: "admin",
-        email: null,
+    const request = new NextRequest(
+      `https://admin.asymmetric.al/api/admin/contributions/${gift.donationId}/receipt-file/pdf`,
+    );
+
+    return await staffMailRequest(
+      request,
+      {
+        userId: randomUUID(),
         tenantId: gift.tenantId,
-        userId: "finance",
-        profileId: "finance",
-        memberships: membershipsForRole("admin", gift.tenantId),
+        assignmentId: randomUUID(),
+        staffRole: "development",
+        isTenantAdmin: true,
       },
-      requestId: "receipt-download",
-      routeContext: {
-        params: Promise.resolve({ contributionId: gift.donationId }),
-      },
-    });
+      (req) =>
+        runWithOperationResources(
+          {
+            createAuditLogger,
+            getAdminClient: () => ({ client: admin, error: null }),
+          },
+          () =>
+            GET_RECEIPT_FILE_PDF(req, {
+              params: Promise.resolve({ contributionId: gift.donationId }),
+            }),
+        ),
+    );
   }
 
   async function currentDownload(gift: {

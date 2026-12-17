@@ -4,6 +4,8 @@ import { expect, test } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  receiptClient,
+  registerMailGuard,
   accepted,
   mailDeps,
   mailSide,
@@ -13,6 +15,8 @@ import {
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
 import { readRow, readRows, readText } from "./postgres-result";
+
+registerMailGuard();
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
@@ -54,7 +58,7 @@ test.runIf(ADMIN_URL)(
 
       const send = (gift: typeof late) =>
         sendPriorBuildReceipt({
-          supabaseAdmin: historicalReceiptClient(replay.url, db) as never,
+          supabaseAdmin: receiptClient(historicalReceiptClient(replay.url, db)),
           tenantId: gift.tenant,
           stagedGiftId: gift.gift,
           mail: mailDeps(replay.url, recorder.send),

@@ -1,10 +1,11 @@
-import { z } from "zod";
 import {
-  createFakeSupabaseClient,
-  FAKE_SUPABASE_URL,
-  postgrestRequestUrl,
-} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
-import { NextRequest } from "next/server";
+  dispatchClient,
+  dispatchTransport,
+  inboundWebhook,
+  recoveryDeps,
+  releaseUnavailable,
+  transportFailures,
+} from "./wp8b-3-inbound-transport";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import {
@@ -22,29 +23,16 @@ import { ADMIN_URL, IN_MIGRATE_JOB, serviceClient } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { runDispatchRecoveryScan } from "../../../../packages/api/src/workflows/recovery";
 import { createOrReuseDispatchRequest } from "../../../../packages/api/src/workflows/ledger";
-import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import type {
   WorkflowDispatchInput,
   WorkflowDispatchResult,
 } from "../../../../packages/api/src/workflows/dispatch";
-import {
-  readInteger,
-  readRow,
-  readRowId,
-  readRows,
-  readText,
-} from "./postgres-result";
+import { readRow, readRowId, readRows } from "./postgres-result";
 
-const wire = vi.hoisted(() => ({
+const wire = {
   dispatch:
     vi.fn<(call: WorkflowDispatchInput) => Promise<WorkflowDispatchResult>>(),
-  verify: vi.fn(),
-}));
-
-vi.mock("@asym/email", async (original) => ({
-  ...(await original<typeof import("@asym/email")>()),
-  verifyResendWebhookSignature: wire.verify,
-}));
+};
 
 vi.hoisted(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
@@ -53,204 +41,18 @@ vi.hoisted(() => {
   vi.stubEnv("RESEND_API_KEY", "local-fixture");
 });
 
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected dispatch requests",
+    );
+  }
+});
+
 afterAll(() => {
   vi.unstubAllEnvs();
 });
-
-vi.mock(
-  "../../../../packages/api/src/workflows/dispatch",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../packages/api/src/workflows/dispatch")
-    >()),
-    dispatchWorkflowEvent: wire.dispatch,
-  }),
-);
-
-const releaseUnavailable = new Error("release unavailable");
-
-const transportFailures: unknown[] = [];
-
-function dispatchTransport(
-  resolve: () => ReturnType<typeof serviceClient>,
-): typeof fetch {
-  return async (input, init) => {
-    try {
-      const { origin, pathname, searchParams } = postgrestRequestUrl(input);
-
-      if (origin !== FAKE_SUPABASE_URL) {
-        throw new Error("Unexpected dispatch origin");
-      }
-
-      const client = resolve();
-
-      if (pathname.startsWith("/rest/v1/rpc/")) {
-        const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
-
-        if (
-          init?.method !== "POST" ||
-          searchParams.size !== 0 ||
-          !name ||
-          ![
-            "acquire_workflow_work_claim",
-            "release_workflow_work_claim",
-            "record_workflow_dispatch_outcome",
-            "mail_inbound_store",
-            "mail_delivery_apply_event",
-            "mark_tenant_email_settings_inbound_proven",
-          ].includes(name)
-        ) {
-          throw new Error(`Unexpected RPC request ${pathname}`);
-        }
-
-        const params = readRow(await new Response(init.body).json());
-        const { data, error } = await client.rpc(name, params);
-
-        if (error) {
-          return Response.json(error, { status: 400 });
-        }
-
-        return Response.json(data);
-      }
-
-      const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
-
-      if (
-        !table ||
-        ![
-          "workflow_dispatch_requests",
-          "email_inbound_messages",
-          "tenants",
-          "tenant_email_settings",
-        ].includes(table)
-      ) {
-        throw new Error(`Unexpected dispatch table ${pathname}`);
-      }
-
-      const query = client.from(table);
-      const headers = new Headers(init?.headers);
-      const counted = headers.get("prefer")?.includes("count=exact");
-      const select = searchParams.get("select");
-
-      if (
-        init?.method === "POST" &&
-        table === "workflow_dispatch_requests" &&
-        searchParams.get("on_conflict") === "tenant_id,idempotency_key" &&
-        headers.get("prefer")?.includes("resolution=ignore-duplicates")
-      ) {
-        query.upsert(
-          z
-            .record(z.string(), z.json())
-            .parse(await new Response(init.body).json()),
-          { onConflict: "tenant_id,idempotency_key", ignoreDuplicates: true },
-        );
-      } else if (
-        init?.method === "PATCH" &&
-        (table === "workflow_dispatch_requests" ||
-          table === "email_inbound_messages")
-      ) {
-        query.update(
-          z
-            .record(z.string(), z.json())
-            .parse(await new Response(init.body).json()),
-          counted ? { count: "exact" } : {},
-        );
-      } else if (init?.method !== "GET" || !select) {
-        throw new Error(`Unexpected dispatch operation on ${table}`);
-      }
-
-      if (select !== null) {
-        query.select(select);
-      }
-
-      for (const [field, value] of searchParams) {
-        if (
-          field === "select" ||
-          (field === "on_conflict" && init.method === "POST")
-        ) {
-          continue;
-        }
-
-        if (field === "order") {
-          for (const term of value.split(",")) {
-            if (!/^[a-z_]+\.(asc|desc)$/.test(term)) {
-              throw new Error("Expected dispatch sort direction");
-            }
-
-            query.order(readText(term.split(".")[0]), {
-              ascending: term.endsWith(".asc"),
-            });
-          }
-        } else if (field === "limit" && /^\d+$/.test(value)) {
-          query.limit(Number.parseInt(value, 10));
-        } else if (value.startsWith("eq.")) {
-          query.eq(field, value.slice(3));
-        } else if (value.startsWith("neq.")) {
-          query.neq(field, value.slice(4));
-        } else if (value.startsWith("lte.")) {
-          query.lte(field, value.slice(4));
-        } else if (/^in\.\([a-zA-Z0-9_,-]+\)$/.test(value)) {
-          query.in(field, value.slice(4, -1).split(","));
-        } else if (value === "is.null") {
-          query.is(field, null);
-        } else if (value === "not.is.null") {
-          query.not(field, "is", null);
-        } else {
-          throw new Error(`Unexpected dispatch filter ${field}`);
-        }
-      }
-
-      const single =
-        headers.get("accept") === "application/vnd.pgrst.object+json";
-
-      const returning =
-        table === "workflow_dispatch_requests" &&
-        init.method !== "GET" &&
-        select !== null;
-
-      let answer;
-
-      if (single) {
-        answer = await query.single();
-      } else if (returning) {
-        answer = await query.maybeSingle();
-      } else {
-        answer = await query;
-      }
-
-      if (answer.error !== null) {
-        return Response.json(answer.error, { status: 400 });
-      }
-
-      const responseHeaders = new Headers();
-
-      if (counted) {
-        responseHeaders.set(
-          "content-range",
-          `*/${readInteger(readRow(answer).count)}`,
-        );
-      }
-
-      if (returning && !single) {
-        return Response.json(answer.data === null ? [] : [answer.data], {
-          headers: responseHeaders,
-        });
-      }
-
-      return Response.json(answer.data, { headers: responseHeaders });
-    } catch (error) {
-      if (error !== releaseUnavailable) {
-        transportFailures.push(error);
-      }
-
-      throw error;
-    }
-  };
-}
-
-function dispatchClient(client: ReturnType<typeof serviceClient>) {
-  return createFakeSupabaseClient(dispatchTransport(() => client));
-}
 
 const running = new Set<Promise<unknown>>();
 
@@ -317,7 +119,6 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       eventIds: ["accepted"],
       error: null,
     });
-    wire.verify.mockReset();
     caseEnded.resolve(undefined);
     caseEnded = Promise.withResolvers<undefined>();
   });
@@ -326,13 +127,6 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
 
     while (running.size > 0) {
       await Promise.allSettled(running);
-    }
-
-    if (transportFailures.length > 0) {
-      throw new AggregateError(
-        transportFailures.splice(0),
-        "Unexpected dispatch requests",
-      );
     }
   });
 
@@ -376,31 +170,12 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     return { ...mail, id: readRowId(data), stored: data.stored };
   }
 
-  const webhook = tracked((mail: Awaited<ReturnType<typeof store>>) => {
-    wire.verify.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.received",
-        created_at: new Date().toISOString(),
-        data: { email_id: mail.email, to: [mail.recipient] },
-      },
-    });
-
-    return POST(
-      new NextRequest("http://localhost/api/email/webhooks/resend", {
-        method: "POST",
-        headers: {
-          "svix-id": mail.event,
-          "svix-timestamp": "123",
-          "svix-signature": "fixture",
-        },
-        body: "{}",
-      }),
-    );
-  });
+  const webhook = tracked((mail: Awaited<ReturnType<typeof store>>) =>
+    inboundWebhook(mail, wire.dispatch),
+  );
 
   const recoveryScan = tracked(runDispatchRecoveryScan);
-  const scan = () => recoveryScan({ client: dispatchClient(client) });
+  const scan = () => recoveryScan(recoveryDeps(client, wire.dispatch));
 
   const sent = () =>
     wire.dispatch.mock.calls.map(([call]: [WorkflowDispatchInput]) => [
@@ -444,7 +219,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         },
       };
 
-      const stale = recoveryScan({ client: dispatchClient(staleClient) });
+      const stale = recoveryScan(recoveryDeps(staleClient, wire.dispatch));
 
       try {
         await Promise.race([
@@ -670,7 +445,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       ).toBe(2);
 
       const one = () =>
-        recoveryScan({ client: dispatchClient(client) }, { limit: 1 });
+        recoveryScan(recoveryDeps(client, wire.dispatch), { limit: 1 });
 
       for (const [index, mail] of pair.entries()) {
         await expect(one()).resolves.toMatchObject({
@@ -855,6 +630,12 @@ test.runIf(ADMIN_URL)(
     const migration = "20261221030000_inbound_dispatch_recovery.sql";
     const replay = await openMailReplay(ADMIN_URL, migration);
     const db = new Client({ connectionString: replay.url });
+    const client = serviceClient(replay.url);
+
+    vi.stubGlobal(
+      "fetch",
+      dispatchTransport(() => client),
+    );
 
     try {
       await db.connect();
@@ -916,14 +697,13 @@ test.runIf(ADMIN_URL)(
       ).rejects.toMatchObject({ code: "23503" });
       await expect(pointer(linked.id)).resolves.toBe(request);
       await expect(
-        runDispatchRecoveryScan({
-          client: dispatchClient(serviceClient(replay.url)),
-        }),
+        runDispatchRecoveryScan(recoveryDeps(client, wire.dispatch)),
       ).resolves.toMatchObject({
         scanned: 0,
         dispatched: 0,
         failed: 0,
       });
+      expect(wire.dispatch).not.toHaveBeenCalled();
       await db.query("BEGIN");
       expect(
         (
@@ -968,6 +748,8 @@ test.runIf(ADMIN_URL)(
       ).toEqual([]);
       await expect(pointer(missing.id)).resolves.toBe(next);
     } finally {
+      vi.unstubAllGlobals();
+
       try {
         await db.end();
       } finally {
