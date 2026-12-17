@@ -109,7 +109,19 @@ BEGIN
 
   SELECT g.id,g.req_digest,g.commitment_status,g.provider_account_id,g.currency,c.id AS cohort_id,
          c.ctrl_state,l.sub_id,e.giving_tz,e.anchor_date,o.expected_cents,op.id AS op_id,
-         o.status = 'paid' AS first_invoice_paid,
+         -- Collection can precede allocation. Only the invoice returned by
+         -- this checkout's create operation can confirm its first payment.
+         EXISTS (
+           SELECT FROM public.recurring_invoices i
+           JOIN public.recurring_invoice_effects fx
+             ON fx.tenant_id=i.tenant_id AND fx.inv_row_id=i.id
+            AND (fx.provider_account_id,fx.livemode,fx.invoice_id)=(i.provider_account_id,i.livemode,i.invoice_id)
+            AND fx.effect_kind='paid' AND fx.amount_cents=i.paid_cents
+           WHERE i.tenant_id=g.tenant_id AND i.group_id=g.id AND i.leg_id=l.id
+             AND i.provider_account_id=g.provider_account_id AND i.livemode=g.livemode
+             AND op.request_kind='create_subscription' AND i.invoice_id=op.res_payload->>'latest_invoice_id'
+             AND i.due_cents>0 AND i.paid_cents>0 AND i.pi_id IS NOT NULL
+         ) AS first_invoice_paid,
          (op.request_kind='create_subscription' AND op.status='refused' AND NOT op.unknown_out
           AND g.commitment_status='not_started' AND o.status='not_started' AND l.sub_id IS NULL) AS creation_refused,
          op.res_payload->>'latest_invoice_id' AS invoice
