@@ -63,6 +63,7 @@ const inventorySiteSchema = z.object({
   kind: z.enum(["factory", "wrapper", "call", "assertion"]),
   name: z.string(),
   database: z.enum(["generated", "untyped", "other", "structural"]),
+  generic: z.string().nullish(),
 });
 
 describe("generated Supabase Database types", () => {
@@ -162,15 +163,62 @@ describe("generated Supabase Database types", () => {
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
 import type { Database } from "@asym/database/types";
+import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { WorkflowLedgerClient } from "../../../../packages/api/src/workflows/ledger-client";
+import type { createDatabaseClient } from "../../../../scripts/lib/database-client.mjs";
+import type { databaseFactories } from "../../../integration/supabase/client-runtime-sdk.mjs";
+import type { serviceClient, sweepClients } from "../../../integration/api-contract/live-stack";
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+type Service = ReturnType<typeof serviceClient>;
+type Sweep = ReturnType<typeof sweepClients>;
+type ScriptClient = ReturnType<typeof createDatabaseClient>;
+type VerificationSdk = ReturnType<typeof databaseFactories>;
+type QualificationClient = ReturnType<VerificationSdk["createClient"]>;
+type QualificationServer = ReturnType<VerificationSdk["createServerClient"]>;
 
 export async function positiveControl(
   admin: AdminSupabaseClient,
   server: ServerSupabaseClient,
   client: SupabaseClient<Database>,
   ledger: WorkflowLedgerClient,
+  session: RequestSessionClient,
+  script: ScriptClient,
+  runtime: QualificationClient,
+  ssr: QualificationServer,
+  service: Service,
+  sweep: Sweep,
 ) {
+  const serviceIds: { id: string }[] | null =
+    (await service.from("donors").select("id")).data;
+  const scopedIds: { id: string }[] | null =
+    (await sweep.client.from("profiles").select("id")).data;
+  const probe = await sweep.probeRelation("authz", "memberships").select("*");
+  const campaignIds: { id: string }[] | null =
+    (await script.from("campaigns").select("id")).data;
+  const donorIds: { id: string }[] | null =
+    (await script.from("donors").select("id")).data;
+  const runtimeProfiles: { id: string }[] | null =
+    (await runtime.from("profiles").select("id")).data;
+  const runtimeFunds: { id: string }[] | null =
+    (await runtime.from("funds").select("id")).data;
+  const serverProfiles: { id: string }[] | null =
+    (await ssr.from("profiles").select("id")).data;
+  const tenantState: { status: string } | null =
+    (await admin.from("tenants").select("status").maybeSingle()).data;
+  const dispatchKey: { idempotency_key: string } | null =
+    (await admin.from("workflow_dispatch_requests").select("idempotency_key").maybeSingle()).data;
+  const messageLink: { initial_dispatch_request_id: string | null } | null =
+    (await admin.from("email_inbound_messages").select("initial_dispatch_request_id").maybeSingle()).data;
+  const avatar: { avatar_url: string | null } | null =
+    (await admin.from("profiles").select("id, avatar_url").maybeSingle()).data;
+  const careActivity: { description: string }[] | null =
+    (await session.from("member_care_activities").select("id, missionary_id, author_user_id, author_name_snapshot, type, title, description, occurred_at")).data;
+  const careNote: { content: string }[] | null =
+    (await session.from("member_care_private_notes").select("id, missionary_id, author_user_id, author_name_snapshot, content, created_at")).data;
+  const careInterval: { interval_days: number }[] | null =
+    (await session.from("member_care_requirements").select("id, missionary_id, activity_type, interval_days, notes")).data;
+
   const link = await ledger
     .from("email_inbound_messages")
     .select("initial_dispatch_request_id")
@@ -286,6 +334,15 @@ export async function positiveControl(
     tenant.data;
 
   return {
+    serviceIds, scopedIds, probe,
+    campaignIds, donorIds, runtimeProfiles, runtimeFunds, serverProfiles,
+    tenantState,
+    dispatchKey,
+    messageLink,
+    avatar,
+    careActivity,
+    careNote,
+    careInterval,
     linkRow,
     attempts,
     donationRow,
@@ -305,12 +362,106 @@ export async function positiveControl(
   };
 }
 
+export async function negServiceDonorId(service: Service) {
+  const result = await service.from("donors").select("id");
+  const bad: { id: number }[] | null = result.data;
+  return bad;
+}
+
+export async function negSweepProfileProjection(sweep: Sweep) {
+  const result = await sweep.client.from("profiles").select("id");
+  const bad: { email: string | null }[] | null = result.data;
+  return bad;
+}
+
+export async function negCatalogRow(sweep: Sweep) {
+  const result = await sweep.probeRelation("authz", "memberships").select("*");
+  const bad: { id: string }[] | null = result.data;
+  return bad;
+}
+
+export function negCatalogWrite(sweep: Sweep) {
+  return sweep.probeRelation("authz", "memberships").insert({});
+}
+
+export async function negSmokeCampaignId(script: ScriptClient) {
+  const result = await script.from("campaigns").select("id");
+  const bad: { id: number }[] | null = result.data;
+  return bad;
+}
+
+export async function negAvatarDonorProjection(script: ScriptClient) {
+  const result = await script.from("donors").select("id");
+  const bad: { tenant_id: string }[] | null = result.data;
+  return bad;
+}
+
+export async function negVerificationProfile(runtime: QualificationClient) {
+  const result = await runtime.from("profiles").select("id");
+  const bad: { id: number }[] | null = result.data;
+  return bad;
+}
+
+export async function negVerificationFund(runtime: QualificationClient) {
+  const result = await runtime.from("funds").select("id:absent_column");
+  const bad: { id: string }[] | null = result.data;
+  return bad;
+}
+
+export async function negVerificationSession(ssr: QualificationServer) {
+  const result = await ssr.from("profiles").select("id");
+  const bad: { user_id: string }[] | null = result.data;
+  return bad;
+}
+
+export async function negTenantStateProjection(admin: AdminSupabaseClient) {
+  const { data } = await admin.from("tenants").select("status").maybeSingle();
+  const wrong: { id: string } | null = data;
+  return wrong;
+}
+
+export async function negDispatchKeyProjection(admin: AdminSupabaseClient) {
+  const { data } = await admin.from("workflow_dispatch_requests").select("idempotency_key").maybeSingle();
+  const wrong: { id: string } | null = data;
+  return wrong;
+}
+
+export async function negMessageLinkProjection(admin: AdminSupabaseClient) {
+  const { data } = await admin.from("email_inbound_messages").select("initial_dispatch_request_id").maybeSingle();
+  const wrong: { id: string } | null = data;
+  return wrong;
+}
+
+export async function negAvatarProjection(admin: AdminSupabaseClient) {
+  const { data } = await admin.from("profiles").select("id, avatar_url").maybeSingle();
+  const wrong: { user_id: string } | null = data;
+  return wrong;
+}
+
+export async function negCareActivityProjection(session: RequestSessionClient) {
+  const { data } = await session.from("member_care_activities").select("id, missionary_id, author_user_id, author_name_snapshot, type, title, description, occurred_at");
+  const wrong: { tenant_id: string }[] | null = data;
+  return wrong;
+}
+
+export async function negCareNoteProjection(session: RequestSessionClient) {
+  const { data } = await session.from("member_care_private_notes").select("id, missionary_id, author_user_id, author_name_snapshot, content, created_at");
+  const wrong: { tenant_id: string }[] | null = data;
+  return wrong;
+}
+
+export async function negCareIntervalProjection(session: RequestSessionClient) {
+  const { data } = await session.from("member_care_requirements").select("id, missionary_id, activity_type, interval_days, notes");
+  const wrong: { tenant_id: string }[] | null = data;
+  return wrong;
+}
+
 export async function negInboundLinkWrongProjection(ledger: WorkflowLedgerClient) {
   const { data } = await ledger
     .from("email_inbound_messages")
     .select("initial_dispatch_request_id")
     .maybeSingle();
-  const badRow: { tenant_id: string } | null = data;
+  const badRow: { id: string } | null = data;
   return badRow;
 }
 
@@ -496,7 +647,29 @@ export async function negSeedDemoUsersTenantsWrongProjection(
 
     expect(positiveDiagnostics).toEqual([]);
 
+    const write = lineRangeForFunction(sourceFile, "negCatalogWrite");
+    expect(
+      diagnostics.filter(
+        (diag) => diag.line >= write.startLine && diag.line <= write.endLine,
+      ),
+    ).toContainEqual(expect.objectContaining({ code: 2339 }));
+
     const negativeCases = [
+      "negServiceDonorId",
+      "negSweepProfileProjection",
+      "negCatalogRow",
+      "negSmokeCampaignId",
+      "negAvatarDonorProjection",
+      "negVerificationProfile",
+      "negVerificationFund",
+      "negVerificationSession",
+      "negTenantStateProjection",
+      "negDispatchKeyProjection",
+      "negMessageLinkProjection",
+      "negAvatarProjection",
+      "negCareActivityProjection",
+      "negCareNoteProjection",
+      "negCareIntervalProjection",
       "negInboundLinkWrongProjection",
       "negDispatchHistoryWrongField",
       "negAdminDonationsWrongFieldType",
@@ -796,6 +969,38 @@ export async function negSeedDemoUsersTenantsWrongProjection(
       expect(nonGenerated).toEqual([]);
     });
 
+    it("keeps the database type through scripts, fixtures, and test clients", () => {
+      const untyped = sites.filter((site) => site.database === "untyped");
+
+      expect(untyped).toEqual([]);
+    });
+
+    it("limits alternate schemas to the SDK observer and the read-only catalog probe", () => {
+      expect(
+        sites
+          .filter((site) => site.database === "other")
+          .map(({ file, kind, name, generic }) => ({
+            file,
+            kind,
+            name,
+            generic,
+          })),
+      ).toEqual([
+        {
+          file: "tests/integration/api-contract/live-stack.ts",
+          kind: "factory",
+          name: "createClient",
+          generic: "ProbeCatalog",
+        },
+        {
+          file: "tests/unit/packages/api/file-route-fixture.ts",
+          kind: "factory",
+          name: "createServerClient",
+          generic: "ObservedDatabase",
+        },
+      ]);
+    });
+
     it("has zero production assertions over database reads", () => {
       const assertions = sites.filter(
         (site) => site.scope === "production" && site.kind === "assertion",
@@ -940,7 +1145,7 @@ export async function negSeedDemoUsersTenantsWrongProjection(
         p_control: true,
         p_https: true,
         p_refusals: false,
-        p_registration: "active",
+        p_registration: "unknown",
         p_expires_at: null,
       }));
 
@@ -954,7 +1159,7 @@ export async function negSeedDemoUsersTenantsWrongProjection(
             p_control: true,
             p_https: true,
             p_refusals: false,
-            p_registration: "active",
+            p_registration: "unknown",
             p_expires_at: null,
           },
         },

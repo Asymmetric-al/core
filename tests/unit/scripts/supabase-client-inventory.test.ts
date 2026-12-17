@@ -180,6 +180,37 @@ describe("Supabase source inventory", () => {
     ]);
   });
 
+  it("sees typed and untyped SDK construction inside call-through mocks", () => {
+    const schema = "packages/database/types/supabase.generated.ts";
+    const file = "tests/observe.test.ts";
+
+    const observed = scan({
+      [schema]: sources[schema],
+      [file]: `
+        import { vi } from "vitest";
+        import type { Database } from "../packages/database/types/supabase.generated";
+        vi.mock("@supabase/supabase-js", async (original) => {
+          const sdk = await original<typeof import("@supabase/supabase-js")>();
+          return { ...sdk, createClient: () => sdk.createClient<Database>("", "") };
+        });
+        vi.mock("@supabase/ssr", async (original) => {
+          const sdk = await original<typeof import("@supabase/ssr")>();
+          return { ...sdk, createServerClient: () => sdk.createServerClient("", "", {}) };
+        });
+      `,
+    });
+
+    expect(observed.filter((site) => site.kind === "factory")).toMatchObject([
+      {
+        file,
+        name: "createClient",
+        database: "generated",
+        generic: "Database",
+      },
+      { file, name: "createServerClient", database: "untyped", generic: null },
+    ]);
+  });
+
   it("does not label an unrelated from field with missing external types as a client", () => {
     expect(
       sites.filter((site) => site.file === "scripts/read.mjs"),
