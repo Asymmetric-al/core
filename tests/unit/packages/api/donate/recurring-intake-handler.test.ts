@@ -1,0 +1,493 @@
+import type { JsonObject } from "@asym/database/types";
+import { entryAt } from "../../../../../packages/api/tests/fixtures/defined";
+import { randomUUID } from "node:crypto";
+import { expect, test, vi } from "vitest";
+
+import { createRecurringIntakeHandler } from "../../../../../packages/api/src/donate/guest/recurring-intake-handler";
+import type { RecurringRpc } from "../../../../../packages/api/src/donate/guest/recurring-intake-handler";
+import { digestGiftInputs } from "../../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key";
+
+test("never resumes a one-time confirmation for otherwise identical monthly terms", async () => {
+  const once = {
+    lines: [{ fundId: randomUUID(), amountCents: 2500 }],
+    coverFees: false,
+    isAnonymous: false,
+    surface: "website",
+    mode: "guest" as const,
+    contact: { email: "donor@example.test" },
+    sourceSiteId: null,
+  };
+
+  const monthly = { ...once, monthly: true };
+
+  const monthlyDigest = await digestGiftInputs(monthly);
+  const onceDigest = await digestGiftInputs(once);
+
+  expect(monthlyDigest).not.toBe(onceDigest);
+});
+
+function testCheckout() {
+  const actor = {
+    user_id: randomUUID(),
+    email: "verified@example.test",
+    email_confirmed: true,
+  };
+
+  const body = {
+    key: randomUUID(),
+    surface: "website",
+    mode: "guest",
+    cadence: "monthly",
+    anchorDate: "2027-01-31",
+    lines: [
+      { fundId: randomUUID(), amountCents: 6000 },
+      { missionaryId: randomUUID(), amountCents: 4000 },
+    ],
+    paymentMethod: "card",
+    isAnonymous: false,
+    coverFees: true,
+    contact: { email: "guest@example.test" },
+    challengeToken: "test",
+  };
+
+  const first = {
+    outcome: "created",
+    group_id: randomUUID(),
+    cohort_id: randomUUID(),
+    op_id: randomUUID(),
+    amount_cents: 10_330,
+    currency: "usd",
+    giving_tz: "UTC",
+    anchor_date: "2027-01-31",
+    provider_account_id: "acct_monthly",
+    sub_id: null,
+    latest_invoice_id: null,
+    status: "pending",
+  };
+
+  const linked = {
+    ...first,
+    outcome: "replayed",
+    sub_id: "sub_monthly",
+    latest_invoice_id: "in_monthly",
+  };
+
+  const sendOperation = vi.fn(
+    async (_op: string): Promise<{ outcome: string; op_id: string } | null> =>
+      null,
+  );
+
+  const retrieveInvoiceClientSecret = vi.fn(async () => "confirmation");
+  const verifyChallenge = vi.fn(async () => ({ ok: true as const }));
+
+  const rpc = vi
+    .fn<RecurringRpc>()
+    .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+    .mockResolvedValueOnce({ data: first, error: null })
+    .mockResolvedValue({ data: linked, error: null });
+
+  const post = createRecurringIntakeHandler({
+    enabled: () => true,
+    challengeSecret: () => "test",
+    verifyChallenge,
+    rpc: () => rpc,
+    resolveActor: async () => actor,
+    dispatch: { sendOperation },
+    invoices: { retrieveInvoiceClientSecret },
+  });
+
+  const submit = (
+    changes: JsonObject = {},
+    host = "give.example.org",
+    websiteRoute = false,
+  ) =>
+    post(
+      new Request(
+        `https://${host}/api/donate${websiteRoute ? "?cadence=monthly" : "/recurring"}`,
+        {
+          method: "POST",
+          headers: { host, "x-forwarded-for": "198.51.100.4" },
+          body: JSON.stringify(
+            websiteRoute
+              ? { monthlyGift: { ...body, ...changes } }
+              : { ...body, ...changes },
+          ),
+        },
+      ),
+    );
+
+  return {
+    submit,
+    rpc,
+    body,
+    actor,
+    first,
+    linked,
+    sendOperation,
+    retrieveInvoiceClientSecret,
+    verifyChallenge,
+  };
+}
+
+test("quotes the fee once for two lines and retrieves only the linked invoice on its connected account", async () => {
+  const t = testCheckout();
+  const response = await t.submit({ actor: t.actor });
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toEqual({
+    intakeId: t.first.group_id,
+    amountCents: 10_330,
+    connectedAccountId: "acct_monthly",
+    clientSecret: "confirmation",
+    anchorDate: "2027-01-31",
+  });
+  expect(t.rpc.mock.calls[0]?.[0]).toBe("take_intake_attempt");
+  expect(t.rpc.mock.calls[1]).toMatchObject([
+    "begin_recurring_gift",
+    {
+      p_actor: null,
+      p_fee: 330,
+      p_cadence: "monthly",
+      p_key: t.body.key,
+      p_contact: { anchor_date: t.body.anchorDate },
+    },
+  ]);
+  expect(t.rpc.mock.calls[2]).toEqual(t.rpc.mock.calls[1]);
+  expect(t.sendOperation).toHaveBeenCalledExactlyOnceWith(t.first.op_id);
+  expect(t.retrieveInvoiceClientSecret).toHaveBeenCalledExactlyOnceWith({
+    account: "acct_monthly",
+    invoiceId: "in_monthly",
+    timeoutMs: 5000,
+  });
+});
+
+test("anchors signed-in intake and throttling to the same worker and verified session", async () => {
+  const t = testCheckout();
+  const lines = [...t.body.lines].reverse();
+
+  const response = await t.submit(
+    { mode: "signed_in", surface: "donor_account", lines },
+    "give.asymmetric.al",
+  );
+
+  expect(response.status).toBe(200);
+  const anchor = entryAt(lines, 0).missionaryId;
+  expect(t.rpc.mock.calls[0]).toMatchObject([
+    "signed_in_gift_for_worker",
+    { p_missionary_id: anchor, p_step: "limit", p_request: { actor: t.actor } },
+  ]);
+  expect(t.rpc.mock.calls[1]).toMatchObject([
+    "signed_in_recurring_gift_for_worker",
+    {
+      p_missionary_id: anchor,
+      p_req: {
+        actor: t.actor,
+        contact: { email: t.actor.email, anchor_date: t.body.anchorDate },
+      },
+    },
+  ]);
+});
+
+test.each(["fund", "worker"])(
+  "refuses a signed-in monthly %s gift without a linked account before payment",
+  async (destination) => {
+    const t = testCheckout();
+    t.rpc
+      .mockReset()
+      .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+      .mockResolvedValueOnce({
+        data: null,
+        error: { code: "42501", message: "donor_assignment_required" },
+      });
+
+    const response = await t.submit(
+      {
+        mode: "signed_in",
+        surface: "donor_account",
+        lines: [entryAt(t.body.lines, destination === "fund" ? 0 : 1)],
+      },
+      "give.asymmetric.al",
+    );
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({
+      error: "monthly_account_required",
+    });
+    expect(t.rpc.mock.calls.map(([name]) => name)).toEqual([
+      `signed_in_gift_for_${destination}`,
+      `signed_in_recurring_gift_for_${destination}`,
+    ]);
+    expect(t.sendOperation).not.toHaveBeenCalled();
+    expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+  },
+);
+
+test("does not treat an unrelated monthly intake error as a missing donor account", async () => {
+  const t = testCheckout();
+  t.rpc
+    .mockReset()
+    .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+    .mockResolvedValueOnce({
+      data: null,
+      error: { code: "42501", message: "host_not_admitted" },
+    });
+
+  const response = await t.submit(
+    { mode: "signed_in", surface: "donor_account" },
+    "give.asymmetric.al",
+  );
+
+  expect(response.status).toBe(503);
+  await expect(response.json()).resolves.toEqual({
+    error: "giving_unavailable",
+  });
+  expect(t.sendOperation).not.toHaveBeenCalled();
+  expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+});
+
+test("keeps a payment unconfirmed if the account check fails after dispatch", async () => {
+  const t = testCheckout();
+  t.rpc.mockResolvedValue({
+    data: null,
+    error: { code: "42501", message: "donor_assignment_required" },
+  });
+
+  const response = await t.submit(
+    { mode: "signed_in", surface: "donor_account" },
+    "give.asymmetric.al",
+  );
+
+  expect(response.status).toBe(409);
+  await expect(response.json()).resolves.toEqual({
+    error: "payment_unconfirmed",
+  });
+  expect(t.sendOperation).toHaveBeenCalledExactlyOnceWith(t.first.op_id);
+  expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+});
+
+test("returns the database's new UTC date for review without sending the stale checkout", async () => {
+  const t = testCheckout();
+  t.rpc
+    .mockReset()
+    .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+    .mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: "22023",
+        message: "schedule_changed",
+        details: "2027-02-01",
+      },
+    });
+
+  const response = await t.submit({}, "give.example.org", true);
+  expect(response.status).toBe(409);
+  await expect(response.json()).resolves.toEqual({
+    error: "schedule_changed",
+    anchorDate: "2027-02-01",
+  });
+  expect(t.sendOperation).not.toHaveBeenCalled();
+  expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+});
+
+test.each([true, false])(
+  "withholds confirmation for a conflicting schedule (changed before dispatch %s)",
+  async (before) => {
+    const t = testCheckout();
+    const anchor_date = "2027-02-01";
+    t.rpc
+      .mockReset()
+      .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+      .mockResolvedValueOnce({
+        data: before ? { ...t.first, anchor_date } : t.first,
+        error: null,
+      })
+      .mockResolvedValue({ data: { ...t.linked, anchor_date }, error: null });
+
+    const response = await t.submit();
+    await expect(response.json()).resolves.toEqual({
+      error: "payment_unconfirmed",
+    });
+    expect(t.sendOperation).toHaveBeenCalledTimes(before ? 0 : 1);
+    expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+  },
+);
+
+test("replays the exact stored date after midnight without sending a second subscription", async (context) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  context.onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(new Date("2027-02-01T00:05:00Z"));
+  const t = testCheckout();
+  t.rpc
+    .mockReset()
+    .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+    .mockResolvedValue({ data: t.linked, error: null });
+  const response = await t.submit();
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toMatchObject({
+    anchorDate: t.body.anchorDate,
+  });
+  expect(t.sendOperation).not.toHaveBeenCalled();
+});
+
+test("closes a definitively refused gift on the first response and its replay without dispatching twice", async () => {
+  const t = testCheckout();
+  t.sendOperation.mockResolvedValueOnce({
+    outcome: "refused",
+    op_id: t.first.op_id,
+  });
+  const closed = { ...t.first, outcome: "replayed", status: "not_started" };
+  t.rpc.mockResolvedValue({ data: closed, error: null });
+
+  const first = await t.submit();
+  expect(first.status).toBe(409);
+  await expect(first.json()).resolves.toEqual({ error: "gift_closed" });
+  t.rpc.mockResolvedValueOnce({ data: { admitted: true }, error: null });
+  const replay = await t.submit();
+  expect(replay.status).toBe(409);
+  await expect(replay.json()).resolves.toEqual({ error: "gift_closed" });
+  expect(t.sendOperation).toHaveBeenCalledExactlyOnceWith(t.first.op_id);
+  expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+});
+
+test.each(["pending", "different operation", "different cohort", "paid"])(
+  "checks the persisted gift after a refused send (%s)",
+  async (state) => {
+    const t = testCheckout();
+    t.sendOperation.mockResolvedValueOnce({
+      outcome: "refused",
+      op_id: t.first.op_id,
+    });
+    t.rpc.mockResolvedValue({
+      data: {
+        ...t.first,
+        outcome: "replayed",
+        status: state === "pending" ? "pending" : "not_started",
+        op_id: state === "different operation" ? randomUUID() : t.first.op_id,
+        cohort_id:
+          state === "different cohort" ? randomUUID() : t.first.cohort_id,
+        first_invoice_paid: state === "paid",
+      },
+      error: null,
+    });
+
+    const response = await t.submit();
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error:
+        state === "paid" ? "gift_already_completed" : "payment_unconfirmed",
+    });
+    expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  ["stop_pending", false, "payment_unconfirmed"],
+  ["cancelled", false, "payment_unconfirmed"],
+  ["past_due", false, "payment_unconfirmed"],
+  ["active", false, "payment_unconfirmed"],
+  ["not_started", false, "gift_closed"],
+  ["stop_pending", true, "gift_already_completed"],
+  ["active", true, "gift_already_completed"],
+] as const)(
+  "reports %s with first invoice paid %s as %s on replay",
+  async (status, paid, expected) => {
+    const t = testCheckout();
+    t.rpc
+      .mockReset()
+      .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+      .mockResolvedValue({
+        data: { ...t.linked, status, first_invoice_paid: paid },
+        error: null,
+      });
+
+    const reply = await t.submit();
+    expect(reply.status).toBe(409);
+    await expect(reply.json()).resolves.toEqual({ error: expected });
+    expect(t.sendOperation).not.toHaveBeenCalled();
+    expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+  },
+);
+
+test.each([true, false])(
+  "checks the payment and checkout identity after dispatch (same gift %s)",
+  async (sameGift) => {
+    const t = testCheckout();
+    t.rpc.mockResolvedValue({
+      data: {
+        ...t.linked,
+        group_id: sameGift ? t.first.group_id : randomUUID(),
+        first_invoice_paid: true,
+        status: "active",
+      },
+      error: null,
+    });
+
+    const reply = await t.submit();
+    await expect(reply.json()).resolves.toEqual({
+      error: sameGift ? "gift_already_completed" : "payment_unconfirmed",
+    });
+    expect(t.sendOperation).toHaveBeenCalledOnce();
+    expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+  },
+);
+
+test("withholds confirmation after an uncertain send", async () => {
+  const t = testCheckout();
+  t.sendOperation.mockRejectedValueOnce(new Error("timeout"));
+  expect((await t.submit()).status).toBe(409);
+  expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+});
+
+test("stops before intake on a refused attempt", async () => {
+  const t = testCheckout();
+  t.rpc.mockReset().mockResolvedValueOnce({
+    data: { admitted: false, bucket: "address", retry_after_seconds: 60 },
+    error: null,
+  });
+  expect((await t.submit()).status).toBe(429);
+  expect(t.rpc).toHaveBeenCalledOnce();
+  expect(t.sendOperation).not.toHaveBeenCalled();
+});
+
+test.each([
+  { cadence: "weekly" },
+  { lines: [] },
+  { lines: [{ amountCents: 2500 }] },
+  {
+    lines: [
+      { fundId: randomUUID(), missionaryId: randomUUID(), amountCents: 2500 },
+    ],
+  },
+  {
+    lines: Array.from({ length: 21 }, () => ({
+      fundId: randomUUID(),
+      amountCents: 2500,
+    })),
+    coverFees: false,
+  },
+  {
+    lines: Array.from({ length: 20 }, () => ({
+      fundId: randomUUID(),
+      amountCents: 2500,
+    })),
+    coverFees: true,
+  },
+  { anchorDate: undefined },
+  { anchorDate: "2027-02-29" },
+  { anchorDate: "2027-01-31T00:00:00Z" },
+  { paymentMethod: "ach" },
+  { challengeToken: "" },
+  { mode: "signed_in" },
+])("refuses incompatible or unverified terms %j", async (changes) => {
+  const t = testCheckout();
+  expect((await t.submit(changes)).status).toBe(400);
+  expect(t.rpc).not.toHaveBeenCalled();
+});
+
+test("keeps a monthly website request separate from the one-time body", async () => {
+  const t = testCheckout();
+
+  expect((await t.submit({}, "give.example.org", true)).status).toBe(200);
+  expect(t.rpc.mock.calls[1]?.[0]).toBe("begin_recurring_gift");
+});

@@ -1143,7 +1143,7 @@
     },
     {
       "file": "tests/unit/apps/donor/checkout-client.test.tsx",
-      "line": 234,
+      "line": 239,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1153,7 +1153,7 @@
     },
     {
       "file": "tests/unit/apps/donor/checkout-client.test.tsx",
-      "line": 251,
+      "line": 256,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2603,7 +2603,7 @@
     },
     {
       "file": "tests/unit/packages/api/donor-portal/billing-lookup-error.test.ts",
-      "line": 26,
+      "line": 36,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

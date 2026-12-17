@@ -63,12 +63,12 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    it("only the checkout intake command and the held-collection helper insert donations", () =>
+    it("only checkout, held collection and the monthly invoice writer insert donations", () =>
       inTx(db, async () => {
         await role(db, null);
 
         const writers = (
-          await db.query(
+          await db.query<{ f: string }>(
             `SELECT p.oid::regprocedure::text AS f
                FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
               WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND p.prokind IN ('f', 'p')
@@ -79,6 +79,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(writers).toEqual([
           "private.parked_held_collection(uuid,uuid,uuid,uuid,jsonb,jsonb)",
+          "private.recurring_gift(uuid,uuid,jsonb,bigint,text,text,uuid,text,jsonb)",
           "tenant_guard.begin_line_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid)",
         ]);
       }));

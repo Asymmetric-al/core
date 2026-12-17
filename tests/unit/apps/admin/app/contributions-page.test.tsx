@@ -565,6 +565,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     // Unfiltered and empty: nothing has arrived yet (filtered results that
     // match nothing still say "No contributions found").
     expect(view.getByText("No contributions yet")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
   });
 
   it("omits offline gift entry and the inactive Export action (AL-2681)", async () => {
@@ -635,6 +636,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       view.getByRole("heading", { name: "Couldn't load contributions" }),
     ).toBeTruthy();
     expect(view.getByText("Upstream unavailable")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
     expect(view.getByRole("button", { name: /retry/i })).toBeTruthy();
     expect(view.queryByText("Sarah Mitchell")).toBeNull();
   });
@@ -2233,6 +2235,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       await waitFor(() =>
         expect(filter.textContent).toMatch(/Couldn.t load this fund.s gifts/),
       );
+      expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
       expect(view.queryByText("Gina General")).toBeNull();
       expect(view.queryByText("Mina Missionary")).toBeNull();
     });

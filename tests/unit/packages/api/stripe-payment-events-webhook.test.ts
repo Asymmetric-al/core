@@ -105,6 +105,8 @@ type StoredEvent = {
 };
 
 type EventArgs = {
+  p_event?: string;
+  p_payments?: { id: string } | null;
   p_event_id?: string;
   p_attempt?: number;
   p_snapshot?: { id: string; livemode: boolean } | null;
@@ -168,6 +170,13 @@ function fakeDatabase(
       return { data: { outcome: "deferred" }, error: null };
     }
 
+    if (fn === "apply_invoice" || fn === "apply_subscription_state") {
+      return {
+        data: { outcome: options.applyOutcome ?? "recorded" },
+        error: null,
+      };
+    }
+
     if (fn === "record_provider_event_failure") {
       return { data: { outcome: "failed" }, error: null };
     }
@@ -183,6 +192,8 @@ function fakeDatabase(
       const args = await parsePostgrestJsonBody(
         init,
         z.looseObject({
+          p_event: z.string().optional(),
+          p_payments: z.looseObject({ id: z.string() }).nullish(),
           p_event_id: z.string().optional(),
           p_attempt: z.number().optional(),
           p_snapshot: z
@@ -578,15 +589,30 @@ function appRouteFiles() {
 
 describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves a pledge counter", () => {
   it.each([
-    ["invoice.paid", "invoice"],
-    ["invoice.payment_succeeded", "invoice"],
-    ["invoice.payment_failed", "invoice"],
-    ["customer.subscription.updated", "subscription"],
-    ["customer.subscription.deleted", "subscription"],
+    ["invoice.paid", "invoice", "apply_invoice", "not_recurring"],
+    [
+      "invoice.payment_succeeded",
+      "invoice",
+      "apply_payment_outcome",
+      "ignored_type",
+    ],
+    ["invoice.payment_failed", "invoice", "apply_invoice", "not_recurring"],
+    [
+      "customer.subscription.updated",
+      "subscription",
+      "apply_subscription_state",
+      "not_recurring",
+    ],
+    [
+      "customer.subscription.deleted",
+      "subscription",
+      "apply_subscription_state",
+      "not_recurring",
+    ],
   ])(
-    "%s is refused at the payment-event destination: answered ignored_type, and no pledge table is touched",
-    async (type, object) => {
-      const db = fakeDatabase({ applyOutcome: "ignored_type" });
+    "%s reaches %s's reducer %s and is answered %s, and no pledge table is touched",
+    async (type, object, command, outcome) => {
+      const db = fakeDatabase({ applyOutcome: outcome });
 
       const raw = JSON.stringify(
         snapshotEvent({
@@ -608,11 +634,11 @@ describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves
       await expect(res.json()).resolves.toEqual({
         received: true,
         eventId: `evt_${object}_1`,
-        outcome: "ignored_type",
+        outcome,
       });
       expect(db.rpcCalls.map((c) => c.fn)).toEqual([
         "claim_provider_event",
-        "apply_payment_outcome",
+        command,
       ]);
       expect([...new Set(db.touched)].sort()).toEqual([
         "payment_provider_accounts",

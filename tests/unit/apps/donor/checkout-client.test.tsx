@@ -81,6 +81,11 @@ type Confirmation = {
   };
 };
 
+type ElementsOptions = {
+  amount: number;
+  setupFutureUsage: "off_session" | null;
+};
+
 type PaymentOptions = {
   fields?: { billingDetails?: Partial<Record<string, string>> };
 };
@@ -94,7 +99,7 @@ const stripe = vi.hoisted(() => {
   };
 
   const confirms: (Confirmation & { key: string; account?: string })[] = [];
-  const elementsOptions: { amount: number }[] = [];
+  const elementsOptions: ElementsOptions[] = [];
   const paymentElementOptions: PaymentOptions[] = [];
 
   return {
@@ -261,7 +266,7 @@ vi.mock("@stripe/react-stripe-js", async () => {
       children,
     }: {
       stripe: Promise<unknown> | null;
-      options: { amount: number };
+      options: ElementsOptions;
       children: React.ReactNode;
     }) => {
       const [ready, setReady] = useState<unknown>(null);
@@ -542,6 +547,12 @@ const requestBody = z.looseObject({
   repeatDecision: z.string().optional(),
 });
 
+const monthlyGiftBody = requestBody.extend({
+  key: z.string().min(1),
+  cadence: z.literal("monthly"),
+  anchorDate: z.iso.date(),
+});
+
 type Call = { url: string; body: z.infer<typeof requestBody> };
 
 type Answer = { status: number; body: unknown };
@@ -560,7 +571,7 @@ function checkoutResponse({ status, body }: Answer, extra?: HeadersInit) {
 
 let calls: Call[] = [];
 let donateAnswers: Answer[] = [];
-let configAnswer: Answer;
+let configAnswer: Answer & { headers?: HeadersInit };
 let sessionUser: string | null;
 let configGate: Promise<void> | null;
 let donateGate: Promise<void> | null;
@@ -568,13 +579,18 @@ let verified: Set<string>;
 let completedKeys: Set<string>;
 let completeNextKey: boolean;
 
-const created = (secret = SECRET, account = "acct_1"): Answer => ({
+const created = (
+  secret = SECRET,
+  account = "acct_1",
+  anchorDate?: string,
+): Answer => ({
   status: 200,
   body: {
     intakeId: "i-1",
     clientSecret: secret,
     connectedAccountId: account,
     amountCents: 2500,
+    anchorDate,
   },
 });
 
@@ -616,6 +632,11 @@ function hrefOf(link: HTMLElement) {
 
   return href;
 }
+
+const inert = (el: Element) =>
+  el.hasAttribute("disabled") ||
+  el.getAttribute("aria-disabled") === "true" ||
+  el.hasAttribute("data-disabled");
 
 const giveButton = () =>
   screen.getByRole("button", { name: /^Give( \$\S+)?$/ });
@@ -736,6 +757,8 @@ beforeEach(() => {
           "GET /api/auth/session",
           "POST /api/checkout/config",
           "POST /api/donate",
+          "POST /api/donate/recurring",
+          "POST /api/donate?cadence=monthly",
         ].includes(request)
       ) {
         unexpected.push(request);
@@ -763,14 +786,22 @@ beforeEach(() => {
           throw new TypeError("Failed to fetch");
         }
 
-        return checkoutResponse(configAnswer);
+        return checkoutResponse(configAnswer, configAnswer.headers);
       }
 
       if (donateGate) {
         await donateGate;
       }
 
-      const token = body.challengeToken ?? "";
+      let gift = body;
+
+      if (url === "/api/donate?cadence=monthly") {
+        gift = monthlyGiftBody.parse(body.monthlyGift);
+      } else if (url === "/api/donate/recurring") {
+        gift = monthlyGiftBody.parse(body);
+      }
+
+      const token = gift.challengeToken ?? "";
 
       if (!token || verified.has(token)) {
         return checkoutResponse({
@@ -780,7 +811,7 @@ beforeEach(() => {
       }
 
       verified.add(token);
-      const key = String(body.key);
+      const key = String(gift.key);
 
       if (completeNextKey) {
         completeNextKey = false;
@@ -946,6 +977,303 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     expect(stripe.confirms).toEqual([]);
   });
 
+  it("keeps contact details and anonymity when changing cadence in either direction", async () => {
+    configAnswer.headers = { "X-Asym-Monthly-Start": "2027-04-30" };
+    render(<CheckoutPageClient {...props()} />);
+    await fill();
+    fireEvent.click(screen.getByRole("checkbox", { name: /anonymously/i }));
+
+    for (const monthly of [true, false]) {
+      const card = screen.getByTestId("payment-element");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Give monthly" }));
+      expect(screen.getByTestId("payment-element")).not.toBe(card);
+      expect(stripe.elementsOptions.at(-1)).toMatchObject({
+        setupFutureUsage: monthly ? "off_session" : null,
+      });
+      expect(screen.getByLabelText("Email")).toHaveProperty(
+        "value",
+        "gail@example.test",
+      );
+      expect(screen.getByLabelText("First name")).toHaveProperty(
+        "value",
+        "Gail",
+      );
+      expect(screen.getByLabelText("Last name")).toHaveProperty(
+        "value",
+        "Guest",
+      );
+      expect(
+        screen.getByRole("checkbox", { name: /anonymously/i, checked: true }),
+      ).toBeTruthy();
+    }
+
+    expect(
+      calls.filter(({ url }) => url.startsWith("/api/donate")),
+    ).toHaveLength(0);
+  });
+
+  it("discloses refreshed dates after midnight and waits for a second Give before confirming", async () => {
+    const refresh = Promise.withResolvers<() => void>();
+    turnstile.onRefresh = refresh.resolve;
+    configAnswer.headers = { "X-Asym-Monthly-Start": "2027-04-30" };
+    donateAnswers = [
+      {
+        status: 409,
+        body: { error: "schedule_changed", anchorDate: "2027-05-01" },
+      },
+      created(SECRET, "acct_1", "2027-05-01"),
+    ];
+    const client = props();
+    render(
+      <CheckoutPageClient
+        {...client}
+        link={{ ...client.link, monthly: true }}
+      />,
+    );
+    fireEvent.change(await screen.findByLabelText("Email"), {
+      target: { value: "gail@example.test" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: /anonymously/i }));
+
+    const monthlyGive = () =>
+      screen.getByRole("button", { name: "Give $25.00 monthly" });
+
+    await waitFor(() =>
+      expect(monthlyGive()).toHaveProperty("disabled", false),
+    );
+    expect(screen.getByText(/^By giving monthly/).textContent).toContain(
+      "Apr 30, 2027",
+    );
+    fireEvent.click(monthlyGive());
+    const notice = await alerted();
+
+    const submissions = () =>
+      calls.filter(({ url }) => url === "/api/donate?cadence=monthly");
+
+    expect(submissions()).toHaveLength(1);
+    const initial = submissions()[0];
+    assert.isDefined(initial);
+    expect(initial.body.monthlyGift).toMatchObject({
+      anchorDate: "2027-04-30",
+      isAnonymous: true,
+      contact: { email: "gail@example.test" },
+    });
+    expect(notice.textContent).toMatch(/review.*dates/i);
+    expect(screen.getByText(/^By giving monthly/).textContent).toMatch(
+      /May 1, 2027.*Jun 1, 2027.*Jul 1, 2027.*Aug 1, 2027/,
+    );
+
+    const deliverChallenge = await refresh.promise;
+    await act(async () => deliverChallenge());
+    expect(stripe.confirms).toHaveLength(0);
+    fireEvent.click(monthlyGive());
+    await screen.findByText("Your gift was received.");
+    expect(submissions()).toHaveLength(2);
+    const refreshed = submissions()[1];
+    assert.isDefined(refreshed);
+    expect(refreshed.body.monthlyGift).toMatchObject({
+      anchorDate: "2027-05-01",
+      isAnonymous: true,
+    });
+    expect(stripe.confirms).toHaveLength(1);
+  });
+
+  it("allows a one-time gift after a first monthly request is refused for a missing account link, even after reload", async () => {
+    const client = props({
+      surface: "donor_account",
+      signedInEmail: "giver@example.test",
+    });
+
+    const monthly = { ...client, link: { ...client.link, monthly: true } };
+    configAnswer.headers = { "X-Asym-Monthly-Start": "2027-04-30" };
+    donateAnswers = [
+      { status: 403, body: { error: "monthly_account_required" } },
+      created(),
+    ];
+    const first = render(<CheckoutPageClient {...monthly} />);
+
+    const give = await screen.findByRole("button", {
+      name: "Give $25.00 monthly",
+    });
+
+    await waitFor(() => expect(give).toHaveProperty("disabled", false));
+    fireEvent.click(give);
+    const warning = await alerted();
+    expect(warning.textContent).toMatch(/linked donor account/i);
+    expect(warning.textContent).toMatch(/one-time gift/i);
+    expect(stripe.confirms).toHaveLength(0);
+
+    const monthlyToggle = () =>
+      waitFor(() => {
+        const checkbox = screen.getByRole("checkbox", {
+          name: "Give monthly",
+          checked: true,
+        });
+
+        expect(inert(checkbox)).toBe(false);
+
+        return checkbox;
+      });
+
+    fireEvent.click(await monthlyToggle());
+    await screen.findByRole("button", { name: "Give $25.00" });
+
+    first.unmount();
+    newPage();
+    render(<CheckoutPageClient {...monthly} />);
+    await screen.findByTestId("payment-element");
+    fireEvent.click(await monthlyToggle());
+    await waitFor(() => expect(giveButton()).toHaveProperty("disabled", false));
+    fireEvent.click(giveButton());
+    await screen.findByText("Your gift was received.");
+
+    const submissions = calls.filter(({ url }) =>
+      url.startsWith("/api/donate"),
+    );
+
+    expect(submissions.map(({ url }) => url)).toEqual([
+      "/api/donate/recurring",
+      "/api/donate",
+    ]);
+    const [monthlyAttempt, oneTimeAttempt] = submissions;
+    assert.isDefined(monthlyAttempt);
+    assert.isDefined(oneTimeAttempt);
+    assert.isString(oneTimeAttempt.body.key);
+    expect(oneTimeAttempt.body.key).not.toBe(monthlyAttempt.body.key);
+    expect(stripe.confirms).toHaveLength(1);
+  });
+
+  it("keeps an earlier uncertain payment protected if the monthly account link is unavailable on retry", async () => {
+    const client = props({
+      surface: "donor_account",
+      signedInEmail: "giver@example.test",
+    });
+
+    const monthly = { ...client, link: { ...client.link, monthly: true } };
+
+    const give = () =>
+      screen.getByRole("button", { name: "Give $25.00 monthly" });
+
+    configAnswer.headers = { "X-Asym-Monthly-Start": "2027-04-30" };
+    donateAnswers = [
+      { status: 409, body: { error: "payment_unconfirmed" } },
+      { status: 403, body: { error: "monthly_account_required" } },
+    ];
+    const first = render(<CheckoutPageClient {...monthly} />);
+    await waitFor(() => expect(give()).toHaveProperty("disabled", false));
+    fireEvent.click(give());
+    await alerted();
+    first.unmount();
+    newPage();
+    render(<CheckoutPageClient {...monthly} />);
+    await waitFor(() => expect(give()).toHaveProperty("disabled", false));
+    fireEvent.click(give());
+    const warning = await alerted();
+    expect(warning.textContent).toMatch(/could not confirm what happened/i);
+    expect(warning.textContent).not.toMatch(/one-time gift|wasn't charged/i);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Give monthly" }));
+    expect(
+      screen.getByRole("checkbox", { name: "Give monthly", checked: true }),
+    ).toBeTruthy();
+    expect(give()).toBeTruthy();
+    const retries = calls.filter(({ url }) => url === "/api/donate/recurring");
+    expect(retries).toHaveLength(2);
+    const [initial, retry] = retries;
+    assert.isDefined(initial);
+    assert.isDefined(retry);
+    expect(retry.body.key).toBe(initial.body.key);
+    expect(donates()).toEqual([]);
+    expect(stripe.confirms).toHaveLength(0);
+  });
+
+  it("recovers the original schedule and key for a signed-in retry after a reload on the next UTC day", async () => {
+    const client = props({
+      surface: "donor_account",
+      signedInEmail: "giver@example.test",
+    });
+
+    const monthly = { ...client, link: { ...client.link, monthly: true } };
+
+    const give = () =>
+      screen.getByRole("button", { name: "Give $25.00 monthly" });
+
+    const submissions = () =>
+      calls.filter(({ url }) => url === "/api/donate/recurring");
+
+    configAnswer.headers = { "X-Asym-Monthly-Start": "2027-04-30" };
+    donateAnswers = [
+      { status: 409, body: { error: "payment_unconfirmed" } },
+      created(SECRET, "acct_1", "2027-04-30"),
+    ];
+    const first = render(<CheckoutPageClient {...monthly} />);
+    await screen.findByTestId("payment-element");
+    await waitFor(() => expect(give()).toHaveProperty("disabled", false));
+    fireEvent.click(give());
+    await alerted();
+    const initial = submissions()[0];
+    assert.isDefined(initial);
+    expect(initial.body).toMatchObject({ anchorDate: "2027-04-30" });
+    first.unmount();
+    newPage();
+    configAnswer.headers = { "X-Asym-Monthly-Start": "2027-05-01" };
+    render(<CheckoutPageClient {...monthly} />);
+    await screen.findByTestId("payment-element");
+    await waitFor(() => expect(give()).toHaveProperty("disabled", false));
+    fireEvent.click(give());
+    await screen.findByText(/review.*dates/i);
+    expect(screen.getByText(/^By giving monthly/).textContent).toContain(
+      "May 30, 2027",
+    );
+    expect(stripe.confirms).toHaveLength(0);
+    fireEvent.click(give());
+    await screen.findByText("Your gift was received.");
+    expect(submissions()).toHaveLength(2);
+    const retry = submissions()[1];
+    assert.isDefined(retry);
+    expect(retry.body).toMatchObject({
+      key: initial.body.key,
+      anchorDate: "2027-04-30",
+    });
+    expect(stripe.confirms).toHaveLength(1);
+    fireEvent.click(await screen.findByRole("button", { name: "Give again" }));
+    expect(screen.getByText(/^By giving monthly/).textContent).toContain(
+      "today (May 1, 2027)",
+    );
+    expect(submissions()).toHaveLength(2);
+  });
+
+  it("keeps a monthly link selected until the donor switches to one payment", async () => {
+    configAnswer.headers = { "X-Asym-Monthly-Start": "2026-12-16" };
+    const client = props();
+    render(
+      <CheckoutPageClient
+        {...client}
+        link={{ ...client.link, monthly: true }}
+      />,
+    );
+
+    const monthly = await screen.findByRole("checkbox", {
+      name: "Give monthly",
+      checked: true,
+    });
+
+    await screen.findByRole("button", { name: "Give $25.00 monthly" });
+    expect(screen.getByText(/^By giving monthly, you authorize/)).toBeTruthy();
+    expect(stripe.elementsOptions.at(-1)).toMatchObject({
+      setupFutureUsage: "off_session",
+    });
+    fireEvent.click(monthly);
+    await screen.findByRole("button", { name: "Give $25.00" });
+    expect(screen.queryByText(/^By giving monthly, you authorize/)).toBeNull();
+    expect(stripe.elementsOptions.at(-1)).toMatchObject({
+      setupFutureUsage: null,
+    });
+    expect(
+      calls.filter(({ url }) => url.startsWith("/api/donate")),
+    ).toHaveLength(0);
+    expect(stripe.confirms).toHaveLength(0);
+  });
+
   it("a monthly link says monthly is unavailable and gives once only after the explicit switch", async () => {
     render(
       <CheckoutPageClient
@@ -956,6 +1284,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
             monthly: true,
             coverFees: false,
             sourceSiteId: null,
+            returnUrl: null,
           },
         })}
       />,
@@ -982,6 +1311,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
             monthly: false,
             coverFees: false,
             sourceSiteId: null,
+            returnUrl: null,
           },
         })}
       />,
@@ -1168,6 +1498,7 @@ describe("AL-2681 B fix round X4: one gift, one key", () => {
             monthly: false,
             coverFees: false,
             sourceSiteId: null,
+            returnUrl: null,
           },
         })}
       />,
@@ -1257,6 +1588,7 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
             monthly: false,
             coverFees: false,
             sourceSiteId: SITE,
+            returnUrl: null,
           },
         })}
       />,
@@ -1364,6 +1696,7 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
         monthly: false,
         coverFees: false,
         sourceSiteId: SITE,
+        returnUrl: null,
       },
     });
 
@@ -1400,6 +1733,7 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
             monthly: false,
             coverFees: true,
             sourceSiteId: null,
+            returnUrl: null,
           },
         })}
       />,
@@ -1953,6 +2287,7 @@ describe("AL-2681 bounded addition R1: a key held for this gift with no payment 
           monthly: false,
           coverFees: false,
           sourceSiteId: SITE,
+          returnUrl: null,
         },
       },
       true,
@@ -1973,6 +2308,7 @@ describe("AL-2681 bounded addition R2: a held payment belongs to one gift, acros
         monthly: false,
         coverFees: false,
         sourceSiteId: null,
+        returnUrl: null,
       },
     });
 
@@ -2281,6 +2617,7 @@ describe("AL-2681 part C item 48: the donor sees who receives the gift before pa
     monthly: false,
     coverFees: false,
     sourceSiteId: null,
+    returnUrl: null,
   };
 
   const answer = (recipientName: unknown) => {
@@ -2761,6 +3098,7 @@ describe("AL-2681 part C fix round F3: the mark ends when the gift's outcome is 
     monthly: false,
     coverFees: false,
     sourceSiteId: null,
+    returnUrl: null,
   };
 
   it("a payment handed out for one designation, its outcome unknown: another designation's failed config read says unavailable, nothing was charged", async () => {
@@ -2967,6 +3305,7 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
             monthly: false,
             coverFees: false,
             sourceSiteId: null,
+            returnUrl: null,
           },
         })}
       />,
@@ -4043,11 +4382,6 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
   };
 
   const region = () => screen.queryByRole("region", { name: /earlier gift/i });
-
-  const inert = (el: Element) =>
-    el.hasAttribute("disabled") ||
-    el.getAttribute("aria-disabled") === "true" ||
-    el.hasAttribute("data-disabled");
 
   function gateDonate(which: number) {
     const original = globalThis.fetch;

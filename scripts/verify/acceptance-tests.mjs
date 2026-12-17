@@ -35,6 +35,9 @@ export function buildVitestInvocation(reportFile, cli = vitestCli) {
       // hash differs. A run from a fixture root that shares node_modules would
       // otherwise delete it while a concurrent Vitest run is writing to it.
       "--no-fsModuleCache",
+      ...(process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL
+        ? ["--no-file-parallelism"]
+        : []),
     ],
   };
 }

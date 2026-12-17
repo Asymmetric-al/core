@@ -58,6 +58,13 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
     return Response.json({ donors: rows, hasMore: false, nextOffset: null });
   }
 
+  if (
+    (init.method ?? "GET") === "GET" &&
+    path === "/api/missionary/recurring?donorId=donor-1"
+  ) {
+    return Response.json({ support: [] });
+  }
+
   throw new Error(`Unexpected partner request: ${path}`);
 });
 
@@ -214,9 +221,12 @@ describe("Partners roster safety", () => {
         screen.getByRole("tabpanel", { name: "Contact" }).textContent,
       ).toContain("Mailing address");
       fireEvent.click(screen.getByRole("tab", { name: "Recurring" }));
-      expect(
-        screen.getByRole("tabpanel", { name: "Recurring" }).textContent,
-      ).toContain("No recurring donations");
+      const recurring = screen.getByRole("tabpanel", { name: "Recurring" });
+      expect(recurring.textContent).toContain("No other recurring pledges");
+      fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+      await waitFor(() =>
+        expect(recurring.textContent).toContain("No monthly gifts."),
+      );
       await waitFor(() =>
         expect(screen.queryByRole("tabpanel", { name: "Contact" })).toBeNull(),
       );

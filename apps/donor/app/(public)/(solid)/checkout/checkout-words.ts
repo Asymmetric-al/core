@@ -31,6 +31,8 @@ export const CHECKOUT_WORDS = {
     "We couldn't accept these gift details. Your card wasn't charged. Please reload the page and try again.",
   actorRefused:
     "We couldn't use your sign-in for this gift. Your card wasn't charged. You can give as a guest instead.",
+  monthlyAccountRequired:
+    "You need a linked donor account with this ministry to give monthly. Turn off “Give monthly” to try a one-time gift.",
   noDonorAccount:
     "Your account isn't a donor account with this ministry, so you can't give to it signed in. Nothing was charged.",
   noDonorAccountUnconfirmed:
@@ -72,7 +74,12 @@ export const CHECKOUT_WORDS = {
     "The card check was cancelled, so your card wasn't charged. You can try again.",
   lostConnection:
     "We lost the connection before we could confirm your payment. Reload this page to see whether your gift went through before you try again.",
-  monthly:
+  monthly: "Give monthly",
+  scheduleChanged:
+    "The start date has changed. Review the new monthly gift dates, then choose Give to continue.",
+  earlierSchedule:
+    "Your earlier checkout used different dates. Review the original dates, then choose Give to continue.",
+  monthlyUnavailable:
     "Monthly giving isn't available online yet. You can give once now instead.",
   chooseDesignation:
     "Choose a missionary or project to give to, then come back to give.",
@@ -424,6 +431,10 @@ export function intakeRefusalWords(
     return CHECKOUT_WORDS.actorRefused;
   }
 
+  if (error === "monthly_account_required") {
+    return CHECKOUT_WORDS.monthlyAccountRequired;
+  }
+
   if (error === "no_donor_account") {
     return CHECKOUT_WORDS.noDonorAccount;
   }
@@ -503,4 +514,22 @@ export function paymentStateNotice(payment: HeldPayment): CheckoutNotice {
   }
 
   return { tone: "error", text: CHECKOUT_WORDS.notStarted };
+}
+
+export function monthlyTerms(
+  amount: string,
+  dates: { todayDate: string; nextDate: string; thenDates: [string, string] },
+  resuming = false,
+) {
+  const show = (date: string) =>
+    new Intl.DateTimeFormat("en-US", {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    }).format(new Date(`${date}T00:00:00Z`));
+
+  const first = resuming
+    ? `now for the gift scheduled on ${show(dates.todayDate)}`
+    : `today (${show(dates.todayDate)})`;
+
+  return `By giving monthly, you authorize one charge of ${amount} ${first} and ${amount} each month until you cancel. Your next three gift dates are ${show(dates.nextDate)}, ${show(dates.thenDates[0])} and ${show(dates.thenDates[1])} (UTC). Changes made on a gift date apply next month.`;
 }

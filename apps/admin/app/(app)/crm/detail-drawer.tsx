@@ -69,6 +69,7 @@ import {
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
 import { hasNonZeroNumber, runDetached } from "../_lib/route-guards";
+import { RecurringCommitmentsPanel } from "../contributions/recurring-commitments-panel";
 
 import type { CrmRecordOwner } from "./crm-display";
 import type { CrmRecord } from "./types";
@@ -776,6 +777,7 @@ function DetailDrawerProperties({
 
 function DetailDrawerActivityTab({
   detail,
+  donorId,
   detailError,
   detailState,
   isSavingNote,
@@ -789,6 +791,7 @@ function DetailDrawerActivityTab({
   timeline,
 }: {
   detail: CrmDonorDetailResponse | undefined;
+  donorId: string;
   detailError: unknown;
   detailState: DetailState;
   isSavingNote: boolean;
@@ -849,6 +852,8 @@ function DetailDrawerActivityTab({
         onOpenGift={onOpenGift}
         onRefresh={onRefreshGifts}
       />
+
+      <RecurringCommitmentsPanel donorId={donorId} />
 
       <GivingByYearChart
         detail={detail}
@@ -1011,6 +1016,7 @@ export function RecordDrawer({
 
                 <DetailDrawerActivityTab
                   detail={detail}
+                  donorId={contact.id}
                   detailError={detailQuery.error}
                   detailState={detailState}
                   isSavingNote={createNoteMutation.isPending}

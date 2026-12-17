@@ -1,0 +1,527 @@
+import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
+import { afterEach, expect, test, vi } from "vitest";
+
+import { AuthClient } from "@supabase/supabase-js";
+import { Stripe } from "../../../../../packages/api/node_modules/stripe/esm/stripe.esm.node.js";
+import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
+import { entryAt } from "../../../../../packages/api/tests/fixtures/defined";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { offlineFetch } from "../../../../../packages/api/tests/unit/offline-supabase";
+import { callerHeaders, rpcFetch } from "../admin/organization-funds-fixture";
+import type { Caller } from "../admin/organization-funds-fixture";
+import type { DonorRecurringRpc } from "../../../../../packages/api/src/donor-portal/recurring";
+import * as routes from "../../../../../packages/api/src/donor-portal";
+
+import {
+  createSetupAdapter,
+  donorRecurring,
+} from "../../../../../packages/api/src/donor-portal/recurring";
+
+const tenantId = randomUUID();
+const groupId = randomUUID();
+const setupId = randomUUID();
+const account = "acct_Example";
+
+const intent = {
+  id: "seti_Example",
+  status: "succeeded",
+  customer: "cus_Example",
+  livemode: false,
+  usage: "off_session",
+  payment_method: {
+    id: "pm_Example",
+    type: "card",
+    customer: "cus_Example",
+    card: { brand: "visa", last4: "4242", exp_month: 5, exp_year: 2031 },
+  },
+};
+
+const key = randomUUID();
+const confirm = { revision: 2, key, setupId, setupIntentId: intent.id };
+
+const parkedStop = {
+  group_id: groupId,
+  op_id: randomUUID(),
+  outcome: "parked",
+  status: "stop_pending",
+  revision: 3,
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function recurringResult(name: string) {
+  if (name === "prepare_recurring_pm_setup") {
+    return {
+      setup_id: setupId,
+      group_id: groupId,
+      provider_account_id: account,
+      customer_id: intent.customer,
+      livemode: false,
+      revision: 2,
+    };
+  }
+
+  if (name === "attach_recurring_setup") {
+    return {
+      setup_id: setupId,
+      setup_intent_id: intent.id,
+    };
+  }
+
+  return { outcome: "queued", group_id: groupId, revision: 3, op_id: key };
+}
+
+function fixture(answer = intent) {
+  const rpc = vi.fn<DonorRecurringRpc>(async (name) => ({
+    data: recurringResult(name),
+    error: null,
+  }));
+
+  const adapter = {
+    createSetupIntent: vi.fn(async () => ({
+      setupIntentId: intent.id,
+      clientSecret: "fixture",
+    })),
+    retrieveSetupIntent: vi.fn(async () => answer),
+  };
+
+  const dispatch = { sendOperation: vi.fn(async () => undefined) };
+  const portal = donorRecurring({ tenantId, rpc, adapter, dispatch });
+
+  return { portal, rpc, adapter, dispatch };
+}
+
+test("creates and binds a setup on the commitment account without exposing the customer", async () => {
+  const { portal, rpc, adapter } = fixture();
+  const result = await portal.setup(groupId, { revision: 2 });
+  expect(result).toEqual({
+    setupId,
+    account,
+    clientSecret: "fixture",
+    setupIntentId: intent.id,
+  });
+  expect(adapter.createSetupIntent).toHaveBeenCalledWith(
+    expect.objectContaining({
+      account,
+      customerId: intent.customer,
+      idempotencyKey: `rec_setup:${setupId}`,
+    }),
+  );
+  expect(rpc).toHaveBeenLastCalledWith("attach_recurring_setup", {
+    p_tenant: tenantId,
+    p_setup: setupId,
+    p_setup_intent_id: intent.id,
+  });
+});
+
+test("records a disconnected donor stop without dispatching a provider operation", async () => {
+  const { portal, rpc, adapter, dispatch } = fixture();
+  rpc.mockResolvedValueOnce({ data: parkedStop, error: null });
+
+  await expect(portal.cancel(groupId, { revision: 2, key })).resolves.toEqual(
+    parkedStop,
+  );
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("cancel_recurring", {
+    p_tenant: tenantId,
+    p_group: groupId,
+    p_rev: 2,
+    p_key: key,
+  });
+  expect(dispatch.sendOperation).not.toHaveBeenCalled();
+  expect(adapter.createSetupIntent).not.toHaveBeenCalled();
+  expect(adapter.retrieveSetupIntent).not.toHaveBeenCalled();
+});
+
+test("uses the verified card only, even when the dispatcher is unavailable", async () => {
+  const { portal, rpc, adapter, dispatch } = fixture();
+  dispatch.sendOperation.mockRejectedValueOnce(new Error("offline"));
+  await expect(portal.confirm(groupId, confirm)).resolves.toMatchObject({
+    revision: 3,
+  });
+  expect(adapter.retrieveSetupIntent).toHaveBeenCalledWith(
+    expect.objectContaining({ account, setupIntentId: intent.id }),
+  );
+  expect(rpc).toHaveBeenLastCalledWith("set_recurring_pm", {
+    p_tenant: tenantId,
+    p_setup: setupId,
+    p_pm_id: intent.payment_method.id,
+    p_group: groupId,
+    p_rev: 2,
+    p_key: key,
+    p_card: { ...intent.payment_method.card, setup_intent_id: intent.id },
+  });
+  expect(dispatch.sendOperation).toHaveBeenCalledWith(key);
+});
+
+test.each([
+  { status: "processing" },
+  { customer: "cus_Other" },
+  { livemode: true },
+  { id: "seti_Other" },
+  { payment_method: { ...intent.payment_method, customer: "cus_Other" } },
+])("rejects an unverified setup %j", async (patch) => {
+  const { portal, rpc } = fixture({ ...intent, ...patch });
+  await expect(portal.confirm(groupId, confirm)).rejects.toThrow(
+    "Complete card verification first.",
+  );
+  expect(rpc.mock.calls.map(([name]) => name)).not.toContain(
+    "set_recurring_pm",
+  );
+});
+
+test("refuses browser attribution and card metadata before issuing commands", async () => {
+  const { portal, rpc } = fixture();
+  await expect(
+    portal.confirm(groupId, { ...confirm, pmId: "pm_Other" }),
+  ).rejects.toThrow("pmId");
+  await expect(
+    portal.cancel(groupId, { revision: 2, key, tenantId }),
+  ).rejects.toThrow("tenantId");
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+test("retrieves with a params argument before the connected account options", async () => {
+  const retrieve = vi.fn(async () => ({
+    ...intent,
+    payment_method: intent.payment_method.id,
+  }));
+
+  const method = vi.fn(async () => intent.payment_method);
+
+  const adapter = createSetupAdapter({
+    setupIntents: { create: vi.fn(), retrieve },
+    paymentMethods: { retrieve: method },
+  });
+
+  await expect(
+    adapter.retrieveSetupIntent({
+      account,
+      setupIntentId: intent.id,
+      timeoutMs: 5000,
+    }),
+  ).resolves.toMatchObject(intent);
+
+  const options = {
+    stripeAccount: account,
+    timeout: 5000,
+    maxNetworkRetries: 0,
+  };
+
+  expect(retrieve).toHaveBeenCalledWith(intent.id, {}, options);
+  expect(method).toHaveBeenCalledWith(intent.payment_method.id, {}, options);
+});
+
+const sample = createFakeSupabaseClient(async () => {
+  throw new Error("The SDK sample must not send a request");
+});
+
+function sharesMethod<
+  T extends object,
+  K extends keyof T & ("setHeader" | "onAuthStateChange"),
+>(prototype: unknown, instance: T, name: K): prototype is Pick<T, K> {
+  return (
+    isRecord(prototype) &&
+    name in prototype &&
+    prototype[name] === instance[name]
+  );
+}
+
+function observeCursorHeaders() {
+  const query = sample.rpc("donor_recurring_commitments", {
+    p_tenant: tenantId,
+    p_limit: 51,
+  });
+
+  const prototype = Reflect.getPrototypeOf(query);
+
+  if (!sharesMethod(prototype, query, "setHeader")) {
+    throw new Error("Missing PostgREST header writer");
+  }
+
+  return vi.spyOn(prototype, "setHeader");
+}
+
+function observeSession() {
+  const prototype = Reflect.getPrototypeOf(sample.auth);
+
+  if (!sharesMethod(prototype, sample.auth, "onAuthStateChange")) {
+    throw new Error("Missing session registration");
+  }
+
+  const auth = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+  const session = vi.spyOn(prototype, "onAuthStateChange");
+
+  return () => new Set([...auth.mock.contexts, ...session.mock.contexts]);
+}
+
+function signIn(role: "staff" | "donor") {
+  const userId = randomUUID();
+
+  const caller: Caller = {
+    userId,
+    profileId: userId,
+    tenantId,
+    role,
+    email: null,
+    assignmentId: randomUUID(),
+    staffRole: role === "staff" ? "development" : null,
+    isTenantAdmin: false,
+    revision: "1",
+  };
+
+  const session = observeSession();
+
+  const stripe = vi.spyOn(
+    Stripe.resources.Subscriptions.prototype,
+    "initialize",
+  );
+
+  const rpc = vi
+    .fn<Parameters<typeof rpcFetch>[1]>()
+    .mockResolvedValue({ data: [], error: null });
+
+  const transport = rpcFetch(caller, rpc);
+  const requests = offlineFetch((_url, outgoing) => transport(outgoing));
+
+  function request(path: string, body?: Record<string, string | number>) {
+    return new NextRequest(`http://localhost/api/donor/recurring${path}`, {
+      method: body ? "POST" : "GET",
+      headers: {
+        ...callerHeaders(caller),
+        "content-type": "application/json",
+        "sec-fetch-site": "same-origin",
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  return { session, stripe, rpc, request, requests };
+}
+
+test.each([
+  ["list", routes.getDonorRecurring, "", undefined],
+  [
+    "amount",
+    routes.changeRecurringAmount,
+    `/${groupId}/amount`,
+    { revision: 2, key, lineId: randomUUID(), cents: 800, fee: 0 },
+  ],
+  [
+    "cancel",
+    routes.cancelRecurring,
+    `/${groupId}/cancel`,
+    { revision: 2, key },
+  ],
+  [
+    "setup",
+    routes.setupRecurringCard,
+    `/${groupId}/payment-method/setup`,
+    { revision: 2 },
+  ],
+  [
+    "confirm",
+    routes.confirmRecurringCard,
+    `/${groupId}/payment-method/confirm`,
+    confirm,
+  ],
+] as const)(
+  "refuses a staff session on the donor %s route before service access",
+  async (_name, handler, path, body) => {
+    const { request, session, rpc, stripe } = signIn("staff");
+
+    const response = await handler(request(path, body), {
+      params: Promise.resolve({ groupId }),
+    });
+
+    expect(response.status).toBe(403);
+    const clients = session();
+    expect(clients.size).toBe(1);
+
+    for (const client of clients) {
+      expect(client).not.toHaveProperty(["headers", "x-asym-tenant"]);
+      expect(client).not.toHaveProperty(["headers", "x-asym-assignment"]);
+    }
+
+    expect(rpc).not.toHaveBeenCalled();
+    expect(stripe).not.toHaveBeenCalled();
+  },
+);
+
+test("allows the signed-in donor to request a stop on their own session", async () => {
+  const { request, rpc, stripe, session } = signIn("donor");
+  rpc.mockResolvedValueOnce({
+    data: {
+      group_id: groupId,
+      op_id: randomUUID(),
+      outcome: "queued",
+      status: "stop_pending",
+      revision: 3,
+    },
+    error: null,
+  });
+
+  const response = await routes.cancelRecurring(
+    request(`/${groupId}/cancel`, { revision: 2, key }),
+    { params: Promise.resolve({ groupId }) },
+  );
+
+  expect(response.status).toBe(202);
+  expect(session().size).toBe(2);
+  await expect(response.json()).resolves.toEqual({
+    status: "stop_pending",
+    revision: 3,
+  });
+  expect(rpc).toHaveBeenCalledWith("cancel_recurring", {
+    p_tenant: tenantId,
+    p_group: groupId,
+    p_rev: 2,
+    p_key: key,
+  });
+  expect(stripe).not.toHaveBeenCalled();
+});
+
+test("returns a parked stop as pending without disclosing the operation or calling Stripe", async () => {
+  const { request, rpc, stripe, session } = signIn("donor");
+  rpc.mockResolvedValueOnce({ data: parkedStop, error: null });
+
+  const response = await routes.cancelRecurring(
+    request(`/${groupId}/cancel`, { revision: 2, key }),
+    { params: Promise.resolve({ groupId }) },
+  );
+
+  expect(response.status).toBe(202);
+  await expect(response.json()).resolves.toEqual({
+    outcome: "parked",
+    status: "stop_pending",
+    revision: 3,
+  });
+  expect(session().size).toBe(2);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("cancel_recurring", {
+    p_tenant: tenantId,
+    p_group: groupId,
+    p_rev: 2,
+    p_key: key,
+  });
+  expect(stripe).not.toHaveBeenCalled();
+});
+
+function monthlyCommitment() {
+  return {
+    group_id: randomUUID(),
+    status: "active",
+    can_edit: false,
+    revision: 1,
+    ctrl_state: "managed",
+    amount_cents: 2500,
+    currency: "usd",
+    lines: [],
+    giving_tz: "UTC",
+    anchor_date: "2026-11-30",
+    next_date: "2026-12-30",
+    invoice_status: "paid",
+    cover_fees: false,
+    pm_brand: null,
+    pm_last4: null,
+    pm_exp_month: null,
+    pm_exp_year: null,
+  };
+}
+
+test("keeps the stop permission separate from lost control and edit permission", async () => {
+  const { request, rpc } = signIn("donor");
+  const gift = { ...monthlyCommitment(), ctrl_state: "control_lost" };
+
+  const commitments = [
+    { ...gift, can_request_stop: true },
+    { ...gift, group_id: randomUUID(), can_request_stop: false },
+    { ...gift, group_id: randomUUID() },
+  ];
+
+  rpc.mockResolvedValueOnce({ data: commitments, error: null });
+
+  const response = await routes.getDonorRecurring(request(""));
+
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toEqual({
+    commitments,
+    nextCursor: null,
+  });
+});
+
+test("returns a bounded first page with a cursor only when another monthly gift exists", async () => {
+  const { request, rpc, requests } = signIn("donor");
+
+  const rows = Array.from({ length: 51 }, monthlyCommitment);
+
+  rpc.mockResolvedValueOnce({ data: rows, error: null });
+  const page = await routes.getDonorRecurring(request(""));
+  const last = entryAt(rows, 49).group_id;
+  expect(page.status).toBe(200);
+  await expect(page.json()).resolves.toEqual({
+    commitments: rows.slice(0, 50),
+    nextCursor: `current:${last}`,
+  });
+  expect(rpc).toHaveBeenCalledWith("donor_recurring_commitments", {
+    p_tenant: tenantId,
+    p_limit: 51,
+  });
+
+  const setHeader = observeCursorHeaders();
+
+  rpc.mockResolvedValueOnce({
+    data: rows.slice(50),
+    error: null,
+  });
+
+  const later = await routes.getDonorRecurring(
+    request(`?after=current:${last}`),
+  );
+
+  expect(later.status).toBe(200);
+  expect(setHeader).toHaveBeenCalledWith("x-asym-recurring-after", last);
+  expect(setHeader).toHaveBeenCalledWith("x-asym-recurring-current", "true");
+  const headers = entryAt(requests, requests.length - 1).headers;
+  expect(headers.get("x-asym-recurring-after")).toBe(last);
+  expect(headers.get("x-asym-recurring-current")).toBe("true");
+  await expect(later.json()).resolves.toEqual({
+    commitments: rows.slice(50),
+    nextCursor: null,
+  });
+});
+
+test.each([
+  ["history:", "false"],
+  ["", null],
+])("reads an older monthly page with a %s cursor", async (prefix, current) => {
+  const { request, rpc, requests } = signIn("donor");
+  const setHeader = observeCursorHeaders();
+  rpc.mockResolvedValueOnce({ data: [], error: null });
+
+  const result = await routes.getDonorRecurring(
+    request(`?after=${prefix}${groupId}`),
+  );
+
+  expect(result.status).toBe(200);
+  expect(setHeader).toHaveBeenCalledWith("x-asym-recurring-after", groupId);
+
+  const expected = [["x-asym-recurring-after", groupId]];
+
+  if (current !== null) {
+    expected.push(["x-asym-recurring-current", current]);
+  }
+
+  expect(setHeader.mock.calls).toEqual(expected);
+  const headers = entryAt(requests, requests.length - 1).headers;
+  expect(headers.get("x-asym-recurring-after")).toBe(groupId);
+  expect(headers.get("x-asym-recurring-current")).toBe(current);
+});
+
+test("rejects a malformed monthly gift cursor before calling the database", async () => {
+  const { request, rpc } = signIn("donor");
+  const response = await routes.getDonorRecurring(request("?after=not-an-id"));
+  expect(response.status).toBe(400);
+  expect(rpc).not.toHaveBeenCalled();
+});
