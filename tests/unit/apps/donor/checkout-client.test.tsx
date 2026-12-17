@@ -594,6 +594,11 @@ function hrefOf(link: HTMLElement) {
   return href;
 }
 
+const inert = (el: Element) =>
+  el.hasAttribute("disabled") ||
+  el.getAttribute("aria-disabled") === "true" ||
+  el.hasAttribute("data-disabled");
+
 const giveButton = () =>
   screen.getByRole("button", { name: /^Give( \$\S+)?$/ });
 
@@ -1057,15 +1062,27 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     expect(warning.textContent).toMatch(/linked donor account/i);
     expect(warning.textContent).toMatch(/one-time gift/i);
     expect(stripe.confirms).toHaveLength(0);
-    const toggle = () => screen.getByRole("checkbox", { name: "Give monthly" });
-    fireEvent.click(toggle());
+
+    const monthlyToggle = () =>
+      waitFor(() => {
+        const checkbox = screen.getByRole("checkbox", {
+          name: "Give monthly",
+          checked: true,
+        });
+
+        expect(inert(checkbox)).toBe(false);
+
+        return checkbox;
+      });
+
+    fireEvent.click(await monthlyToggle());
     await screen.findByRole("button", { name: "Give $25.00" });
 
     first.unmount();
     newPage();
     render(<CheckoutPageClient {...monthly} />);
     await screen.findByTestId("payment-element");
-    fireEvent.click(toggle());
+    fireEvent.click(await monthlyToggle());
     await waitFor(() => expect(giveButton()).toHaveProperty("disabled", false));
     fireEvent.click(giveButton());
     await screen.findByText("Your gift was received.");
@@ -4321,11 +4338,6 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
   };
 
   const region = () => screen.queryByRole("region", { name: /earlier gift/i });
-
-  const inert = (el: Element) =>
-    el.hasAttribute("disabled") ||
-    el.getAttribute("aria-disabled") === "true" ||
-    el.hasAttribute("data-disabled");
 
   function gateDonate(which: number) {
     const original = globalThis.fetch;
