@@ -339,6 +339,19 @@ describe.skipIf(!ADMIN_URL)(
       return rows;
     }
 
+    async function secondDelivery(g: Gift, first: Delivery) {
+      const rows = await logs(g);
+      expect(rows).toHaveLength(2);
+      expect(rows).toContainEqual(
+        expect.objectContaining({
+          id: first.id,
+          idempotency_key: first.idempotency_key,
+        }),
+      );
+
+      return requiredFixture(rows.find((row) => row.id !== first.id));
+    }
+
     function run(
       g: Gift,
       id: string,
@@ -902,7 +915,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
       ).resolves.toMatchObject({ ok: false, code: "23505" });
       await run(g, String(reviewed.dispatch_request_id));
-      const current = requiredFixture((await logs(g))[1]);
+      const current = await secondDelivery(g, parent);
       expect(current).toMatchObject({
         status: "sent",
         resend_of: null,
@@ -1016,7 +1029,7 @@ describe.skipIf(!ADMIN_URL)(
         String(reviewed.dispatch_request_id),
         receiptClient({ ...client, rpc }, "resend"),
       );
-      const delivery = requiredFixture((await logs(g))[1]);
+      const delivery = await secondDelivery(g, parent);
 
       const sent = transport.calls.filter(
         (c) => c.options.idempotencyKey === delivery.idempotency_key,
@@ -1048,6 +1061,11 @@ describe.skipIf(!ADMIN_URL)(
         idempotency_key: `receipt-reissue/${current.id}`,
       });
       expect(sent).toHaveLength(1);
+      await expect(receiptState(g)).resolves.toMatchObject({
+        state: "sent",
+        facts_version: current.version,
+        attempt_id: delivery.id,
+      });
       await expect(logs(g.control)).resolves.toEqual([]);
     });
 
@@ -1713,7 +1731,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await run(g, String(copy.dispatch_request_id));
-      const parent = requiredFixture((await logs(g))[1]);
+      const parent = await secondDelivery(g, original);
       await db.query(
         "update public.email_send_logs set status='unknown',sent_at=null where tenant_id=$1 and id=$2",
         [g.tenantId, parent.id],
@@ -2009,7 +2027,7 @@ describe.skipIf(!ADMIN_URL)(
         failures: 0,
       });
       await run(g, id);
-      const copy = requiredFixture((await logs(g))[1]);
+      const copy = await secondDelivery(g, parent);
       expect(copy).toMatchObject({
         status: "sent",
         resend_of: parent.id,
@@ -2069,7 +2087,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       const primary = outcomeOf(await single(g, randomUUID(), 2));
       await run(g, String(primary.dispatch_request_id));
-      const v2 = requiredFixture((await logs(g))[1]);
+      const v2 = await secondDelivery(g, v1);
       const base = `receipt-reissue/${next.id}`;
       expect(v2).toMatchObject({
         status: "sent",
