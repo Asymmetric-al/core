@@ -95,17 +95,11 @@ type SupportContactRow = {
 };
 
 function supportTagSearchVariants(value: string): string[] {
-  const trimmed = value.trim();
-
-  if (!trimmed) {
-    return [];
-  }
-
-  const lower = trimmed.toLowerCase();
-  const upper = trimmed.toUpperCase();
+  const lower = value.toLowerCase();
+  const upper = value.toUpperCase();
   const capitalized = `${lower.charAt(0).toUpperCase()}${lower.slice(1)}`;
 
-  return [...new Set([trimmed, lower, upper, capitalized])];
+  return [...new Set([value, lower, upper, capitalized])];
 }
 
 type SupportQueryError = {

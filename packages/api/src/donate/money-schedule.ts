@@ -7,6 +7,7 @@ import {
   PAYMENT_EVENT_RETRY_DELAY_SECONDS,
   invoiceApplyArgs,
   isDeferredEventType,
+  subscriptionApplyArgs,
 } from "../stripe/payment-event-types";
 import {
   MIN_CALLER_BUDGET_MS,
@@ -539,7 +540,7 @@ function recordPartError(
     result.failures += 1;
   }
 
-  if (!/^comparison_(refused|unrecorded)/.test(result.error ?? "")) {
+  if (!RUN_FAILURE_ERROR.test(result.error ?? "")) {
     result.error = message();
   }
 }
@@ -1447,10 +1448,11 @@ async function runDueRows(
       () => async (row) => {
         if (row.kind === "subscription_event" || row.kind === "invoice_event") {
           return await settleEvent(row, async (attempt) => {
-            const args = { p_event: row.id, p_attempt: attempt };
-
             if (row.kind === "subscription_event") {
-              return await bounded("apply_subscription_state", args);
+              return await bounded(
+                "apply_subscription_state",
+                subscriptionApplyArgs(row.id, attempt),
+              );
             }
 
             let payments: RecurringInvoice | null = null;

@@ -11,9 +11,9 @@ import type { ViewerProjectedContributionDetail } from "@asym/api/admin/contribu
 export const RECEIPT_QUEUED_MESSAGE =
   "Receipt queued. Its delivery status shows on the gift once the email goes out.";
 
-export const QUEUED_RECEIPT_REFETCH_MS = 3000;
+const QUEUED_RECEIPT_REFETCH_MS = 3000;
 
-export const QUEUED_RECEIPT_REFETCH_TRIES = 10;
+const QUEUED_RECEIPT_REFETCH_TRIES = 10;
 
 export function receiptReplayMessage(current?: {
   state: string | null;
@@ -41,7 +41,7 @@ function deliverySettled(
   detail: ViewerProjectedContributionDetail | undefined,
   since: string | null,
 ): boolean {
-  const attempt = detail?.receiptAttempt ?? null;
+  const attempt = detail?.receiptAttempt;
 
   return Boolean(
     attempt &&

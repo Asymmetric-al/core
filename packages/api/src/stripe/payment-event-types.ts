@@ -36,11 +36,7 @@ export function isDeferredEventType(type: string): boolean {
   );
 }
 
-export type PaymentEventRoute =
-  | "defer"
-  | "invoice"
-  | "subscription"
-  | "payment";
+type PaymentEventRoute = "defer" | "invoice" | "subscription" | "payment";
 
 export function paymentEventRoute(type: string): PaymentEventRoute {
   if (isDeferredEventType(type)) {

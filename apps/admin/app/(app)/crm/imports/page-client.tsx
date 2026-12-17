@@ -278,7 +278,7 @@ function ImportsScreen() {
   return batchId ? (
     <BatchView batchId={batchId} onReset={() => showBatch(null)} />
   ) : (
-    <StartImport onStarted={(next) => showBatch(next)} />
+    <StartImport onStarted={showBatch} />
   );
 }
 
