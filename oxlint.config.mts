@@ -1006,7 +1006,7 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design L2: the vendored ReUI grid keeps the incumbent checks except the nine upstream hook dependency lists.",
+      "Design L5: ESLint never checked hook dependency lists in the nine vendored ReUI grid files (at 8241b7b8f0 the root config turned react-hooks/exhaustive-deps off there so they re-sync from the registry, and the packages/ui config never enabled it), so the parity floor keeps react/exhaustive-deps off there.",
     override: {
       files: vendoredGrid,
       rules: { "react/exhaustive-deps": "off" },
