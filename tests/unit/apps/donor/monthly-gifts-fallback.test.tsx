@@ -154,6 +154,16 @@ it("keeps a known gift visible with a retry after a failed refresh", () => {
   expect(refetch).toHaveBeenCalledOnce();
 });
 
+it.each([401, 403, 404])(
+  "withholds cached monthly gifts when access is refused with %s",
+  (status) => {
+    state.query = { data: [gift], isError: true, error: { status } };
+    show(false);
+    expect(screen.queryByText("$25.00 a month")).toBeNull();
+    expect(screen.getByRole("alert")).toBeTruthy();
+  },
+);
+
 it("shows monthly gifts in place of an empty earlier list", () => {
   state.query = { isPending: false, isError: false, data: [gift] };
   show(false);
@@ -287,7 +297,7 @@ it.each([false, true])(
   },
 );
 
-it.each(["Stop failed", "Cancelled"])(
+it.each(["Stop failed", "Cancelled", "Access denied"])(
   "refreshes a pending stop only until it reports %s",
   async (outcome) => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
@@ -305,7 +315,9 @@ it.each(["Stop failed", "Cancelled"])(
         }),
       )
       .mockResolvedValueOnce(
-        Response.json({ commitments: [settled], nextCursor: null }),
+        outcome === "Access denied"
+          ? Response.json({ error: "Access denied" }, { status: 403 })
+          : Response.json({ commitments: [settled], nextCursor: null }),
       );
     showFromApi();
     expect(await screen.findByText("Stop pending")).toBeTruthy();
@@ -313,7 +325,14 @@ it.each(["Stop failed", "Cancelled"])(
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
-    expect(await screen.findByText(outcome)).toBeTruthy();
+
+    if (outcome === "Access denied") {
+      expect(await screen.findByRole("alert")).toBeTruthy();
+      expect(screen.queryByText("$25.00 a month")).toBeNull();
+    } else {
+      expect(await screen.findByText(outcome)).toBeTruthy();
+    }
+
     expect(Boolean(screen.queryByRole("button", { name: "Retry stop" }))).toBe(
       outcome === "Stop failed",
     );

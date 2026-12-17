@@ -108,6 +108,7 @@ const commitment = z.object({
 });
 
 export const DonorCommitment = commitment.extend({
+  can_edit: z.boolean().optional(),
   card_change: z
     .enum(["pending", "succeeded", "failed", "uncertain"])
     .nullish(),

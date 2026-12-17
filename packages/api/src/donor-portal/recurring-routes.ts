@@ -9,6 +9,25 @@ import { withOperation } from "../shared/with-operation";
 import { createStripeClient } from "../stripe/client";
 import { assertStripeTestModeKey } from "../stripe/test-mode-key";
 
+function readCursor(value: string | null) {
+  if (value === null) {
+    return null;
+  }
+
+  const separator = value.indexOf(":");
+  const id = z.uuid().parse(value.slice(separator + 1));
+
+  if (separator === -1) {
+    return { id, current: null };
+  }
+
+  const bucket = z
+    .enum(["current", "history"])
+    .parse(value.slice(0, separator));
+
+  return { id, current: bucket === "current" };
+}
+
 function stripe() {
   return createSetupAdapter(
     createStripeClient(
@@ -23,7 +42,7 @@ function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
     async ({ request, auth, sessionClient }, context) => {
       const after =
         action === "list"
-          ? z.uuid().nullable().parse(request.nextUrl.searchParams.get("after"))
+          ? readCursor(request.nextUrl.searchParams.get("after"))
           : null;
 
       const portal = donorRecurring({
@@ -31,9 +50,15 @@ function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
         rpc: (name, args) => {
           const query = sessionClient.rpc(name, args);
 
-          return after
-            ? query.setHeader("x-asym-recurring-after", after)
-            : query;
+          if (!after) {
+            return query;
+          }
+
+          const page = query.setHeader("x-asym-recurring-after", after.id);
+
+          return after.current === null
+            ? page
+            : page.setHeader("x-asym-recurring-current", String(after.current));
         },
         adapter: {
           createSetupIntent: (input) => stripe().createSetupIntent(input),
@@ -45,13 +70,19 @@ function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
         const pageSize = 50;
         const rows = await portal.list(pageSize + 1);
         const commitments = rows.slice(0, pageSize);
+        const last = commitments.at(-1);
+        let nextCursor = null;
+
+        if (rows.length > pageSize && last) {
+          const current = ["active", "past_due", "stop_pending"].includes(
+            last.status,
+          );
+
+          nextCursor = `${current ? "current" : "history"}:${last.group_id}`;
+        }
 
         return NextResponse.json(
-          {
-            commitments,
-            nextCursor:
-              rows.length > pageSize ? commitments.at(-1)?.group_id : null,
-          },
+          { commitments, nextCursor },
           { headers: SESSION_CACHE_HEADERS },
         );
       }
