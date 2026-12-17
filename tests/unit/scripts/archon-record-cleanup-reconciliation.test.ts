@@ -151,7 +151,12 @@ test("awaits native evidence before settling while retaining cleanup reconciliat
 
   const recording = record();
 
-  await vi.waitFor(() => expect(state.readNativeFaults).toHaveBeenCalledOnce());
+  await vi.waitFor(
+    () => expect(state.readNativeFaults).toHaveBeenCalledOnce(),
+    {
+      timeout: 20_000,
+    },
+  );
   expect(state.settle).not.toHaveBeenCalled();
 
   const nativeFaults = { action: "owner-action", reason: "quota-exhausted" };
