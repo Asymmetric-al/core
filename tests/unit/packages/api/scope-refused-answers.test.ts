@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import {
   afterAll,
@@ -38,13 +39,13 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
 
   return {
     ...sdk,
-    createClient: (...args: Parameters<typeof sdk.createClient>) => {
+    createClient: (...args: Parameters<typeof sdk.createClient<Database>>) => {
       if (args[1] === "refusal-forbidden") {
         clientAccess();
         throw new Error("Unexpected service-role client");
       }
 
-      return sdk.createClient(...args);
+      return sdk.createClient<Database>(...args);
     },
   };
 });

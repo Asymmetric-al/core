@@ -10,7 +10,7 @@ import {
   requestWorkflowDispatch,
 } from "../../../../packages/api/src/workflows/ledger";
 import type { Database } from "@asym/database/types";
-import { partialRpcArgs } from "@asym/database/types";
+import { partialRpcArgs, rpcArgs } from "@asym/database/types";
 import { fixtureSetting } from "../issue-2678/harness";
 import { WorkflowLedgerTable } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import {
@@ -83,7 +83,7 @@ describe.skipIf(!ready)(
     const db = new Client({ connectionString: database });
 
     const clientFor = (key: string) =>
-      createClient(fixtureSetting(url), key, {
+      createClient<Database>(fixtureSetting(url), key, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -308,14 +308,17 @@ describe.skipIf(!ready)(
     it("refuses the anonymous key and leaves the request as it was", async () => {
       const request = await seedRequest();
 
-      const result = await clientFor(fixtureSetting(anon)).rpc(COMMAND, {
-        p_request_id: request.id,
-        p_dispatched: true,
-        p_event_ids: ["evt-a"],
-        p_error_code: null,
-        p_error_message: null,
-        p_retry_backoff_seconds: null,
-      });
+      const result = await clientFor(fixtureSetting(anon)).rpc(
+        COMMAND,
+        rpcArgs(COMMAND, {
+          p_request_id: request.id,
+          p_dispatched: true,
+          p_event_ids: ["evt-a"],
+          p_error_code: null,
+          p_error_message: null,
+          p_retry_backoff_seconds: null,
+        }),
+      );
 
       expect(result.data).toBeNull();
       expect(result.error?.code).toBe("42501");
@@ -337,18 +340,22 @@ describe.skipIf(!ready)(
 
       const model = new WorkflowLedgerTable().client();
 
-      const withNull = await clientFor(fixtureSetting(service)).rpc(COMMAND, {
-        p_request_id: request.id,
-        p_dispatched: true,
-        p_event_ids: ["evt-a", null],
-        p_error_code: null,
-        p_error_message: null,
-        p_retry_backoff_seconds: null,
-      });
+      const withNull = await clientFor(fixtureSetting(service)).rpc(
+        COMMAND,
+        rpcArgs(COMMAND, {
+          p_request_id: request.id,
+          p_dispatched: true,
+          // @ts-expect-error AL-2728: The command must reject a null element in the string array with 22023.
+          p_event_ids: ["evt-a", null],
+          p_error_code: null,
+          p_error_message: null,
+          p_retry_backoff_seconds: null,
+        }),
+      );
 
       const shortCall = await clientFor(fixtureSetting(service)).rpc(
         COMMAND,
-        short,
+        partialRpcArgs(COMMAND, short),
       );
 
       expect(withNull.error).toMatchObject({

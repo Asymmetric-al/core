@@ -12,6 +12,7 @@ import path from "node:path";
 
 import { z } from "zod";
 
+import type { Database } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
 import {
   assert,
@@ -173,7 +174,7 @@ function serverClientAt(origin: string, jar = new Map<string, string>()) {
     },
   });
 
-  const client = createServerClient(PROJECT, "fixture-anon-key", {
+  const client = createServerClient<Database>(PROJECT, "fixture-anon-key", {
     ...session.options,
     global: { fetch: providerFetch() },
   });

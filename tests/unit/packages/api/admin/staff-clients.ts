@@ -1,6 +1,24 @@
+import type { Database, RpcFunctionName } from "@asym/database/types";
 import type { CookieMethodsServer } from "@supabase/ssr";
-import type { SupabaseClientOptions } from "@supabase/supabase-js";
+import type {
+  PostgrestSingleResponse,
+  SupabaseClientOptions,
+} from "@supabase/supabase-js";
 import { afterAll, afterEach, assert, beforeEach, vi } from "vitest";
+
+type Functions = Database["public"]["Functions"];
+
+export interface SessionRpc {
+  rpc: <Name extends RpcFunctionName>(
+    name: Name,
+    args?: Functions[Name]["Args"],
+    options?: {
+      count?: "exact" | "planned" | "estimated";
+      get?: boolean;
+      head?: boolean;
+    },
+  ) => PromiseLike<PostgrestSingleResponse<Functions[Name]["Returns"]>>;
+}
 
 const { serviceClient, scopedClient } = vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "staff-service-fixture");
@@ -22,10 +40,10 @@ vi.mock("@supabase/supabase-js", async (original) => {
 
   return {
     ...sdk,
-    createClient: (...args: Parameters<typeof sdk.createClient>) =>
+    createClient: (...args: Parameters<typeof sdk.createClient<Database>>) =>
       args[1] === "staff-service-fixture"
         ? serviceClient()
-        : sdk.createClient(...args),
+        : sdk.createClient<Database>(...args),
   };
 });
 
@@ -52,7 +70,7 @@ vi.mock("@supabase/ssr", async (original) => {
         scopedClient(headers, options);
       }
 
-      return sdk.createServerClient(url, key, options);
+      return sdk.createServerClient<Database>(url, key, options);
     },
   };
 });

@@ -15,7 +15,8 @@ import {
 import { withRequestStore } from "../../../../../packages/api/tests/unit/next-request-store";
 import { callerFetch } from "./organization-funds-fixture";
 import type { Caller } from "./organization-funds-fixture";
-import type { JsonObject } from "@asym/database/types";
+import type { SessionRpc } from "./staff-clients";
+import type { Database, JsonObject } from "@asym/database/types";
 
 import { contributionActionHandler } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
@@ -35,9 +36,13 @@ export const unexpectedTransport = vi.fn(
   },
 );
 
-const sdk = createServerClient("http://127.0.0.1:54321", "test-anon-key", {
-  cookies: { getAll: () => [] },
-});
+const sdk = createServerClient<Database>(
+  "http://127.0.0.1:54321",
+  "test-anon-key",
+  {
+    cookies: { getAll: () => [] },
+  },
+);
 
 function hasSessionMethods(
   value: unknown,
@@ -53,7 +58,7 @@ function observeRpc() {
   }
 
   return {
-    rpc: vi.spyOn(prototype, "rpc"),
+    rpc: vi.spyOn<SessionRpc, "rpc">(prototype, "rpc"),
     from: vi.spyOn(prototype, "from"),
   };
 }

@@ -96,7 +96,7 @@ async function donorIdsOnParties(
       throw new ApiHttpError(500, error.message);
     }
 
-    donorIds.push(...((data ?? []) as { id: string }[]).map((row) => row.id));
+    donorIds.push(...(data ?? []).map((row) => row.id));
   }
 
   return donorIds;

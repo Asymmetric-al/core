@@ -203,7 +203,7 @@ export async function routeInboundToSupportHub(
     );
   }
 
-  if ((tenantStatus.data as { status?: string } | null)?.status !== "active") {
+  if (tenantStatus.data?.status !== "active") {
     throw new Error("inbound_tenant_inactive");
   }
 

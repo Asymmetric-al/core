@@ -24,7 +24,7 @@ import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import { requireRoleClass } from "@asym/auth/context";
 import type { AuthenticatedContext } from "@asym/auth/context";
-import type { Json } from "@asym/database/types";
+import type { Database, Json } from "@asym/database/types";
 
 type Row = Record<string, Json | undefined>;
 
@@ -762,7 +762,7 @@ describe("#2406 PATCH /api/profile", () => {
       type: "image/webp",
     });
 
-    const url = createClient(ORIGIN, "anon-key")
+    const url = createClient<Database>(ORIGIN, "anon-key")
       .storage.from("profiles")
       .getPublicUrl(key).data.publicUrl;
 

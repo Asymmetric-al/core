@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
+import type { SessionRpc } from "./admin/staff-clients";
+import type { Database } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
 import { AuthClient, SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
@@ -155,9 +157,13 @@ function hasMethod<T extends object, K extends keyof T>(
 }
 
 function observeClients() {
-  const client = createServerClient("http://127.0.0.1:54321", "test-anon-key", {
-    cookies: { getAll: () => [] },
-  });
+  const client = createServerClient<Database>(
+    "http://127.0.0.1:54321",
+    "test-anon-key",
+    {
+      cookies: { getAll: () => [] },
+    },
+  );
 
   const prototype = Reflect.getPrototypeOf(client);
 
@@ -178,7 +184,7 @@ function observeClients() {
     auth: vi.spyOn(AuthClient.prototype, "onAuthStateChange"),
     session: vi.spyOn(auth, "onAuthStateChange"),
     from: vi.spyOn(prototype, "from"),
-    rpc: vi.spyOn(prototype, "rpc"),
+    rpc: vi.spyOn<SessionRpc, "rpc">(prototype, "rpc"),
     directFrom: vi.spyOn(SupabaseClient.prototype, "from"),
     directRpc: vi.spyOn(SupabaseClient.prototype, "rpc"),
   };

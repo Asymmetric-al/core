@@ -2,6 +2,7 @@ import {
   queryOnce,
   supabaseCollectionOptions,
 } from "../../../../packages/database/node_modules/@supabase-labs/tanstack-db/dist/index.mjs";
+import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { isText } from "../../../../packages/auth/guards";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
@@ -116,7 +117,7 @@ function table(
     readError: false,
   };
 
-  const supabase = createClient(
+  const supabase = createClient<Database>(
     "https://adapter-test.invalid",
     "fixture-anon-key",
     {

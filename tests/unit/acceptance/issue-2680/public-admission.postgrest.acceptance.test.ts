@@ -1,4 +1,6 @@
 import { readInteger, readText } from "../../../fixtures/pg-results";
+import { rpcArgs } from "@asym/database/types";
+import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -114,12 +116,15 @@ describe.skipIf(!required && !(url && anon && database))(
       ["the legacy anon key", () => anon],
     ] as const)("with %s", (_name, key) => {
       const client = () =>
-        createClient(readText(url), readText(key()), {
+        createClient<Database>(readText(url), readText(key()), {
           auth: { persistSession: false, autoRefreshToken: false },
         });
 
       const admit = (host: string | null, path: string | null) =>
-        client().rpc("admit_public_request", { p_host: host, p_path: path });
+        client().rpc(
+          "admit_public_request",
+          rpcArgs("admit_public_request", { p_host: host, p_path: path }),
+        );
 
       it("admits a live page with its release and its listing, and status alone with neither", async () => {
         const page = await admit(id.hosts.a, "/about-us");
@@ -205,7 +210,10 @@ describe.skipIf(!required && !(url && anon && database))(
         expect(answer.data).toEqual([]);
       });
 
-      it.each([...ADMISSION_TABLES, "tenants"])(
+      it.each([
+        ...ADMISSION_TABLES,
+        "tenants",
+      ] satisfies (keyof Database["public"]["Tables"])[])(
         "reads nothing of %s directly",
         async (table) => {
           const { data, error } = await client()
@@ -219,6 +227,7 @@ describe.skipIf(!required && !(url && anon && database))(
       );
 
       it("cannot call the servable rule", async () => {
+        // @ts-expect-error AL-2728: The private rule must be absent from the public RPCs and unreachable with either anonymous key.
         const { error } = await client().rpc("site_release_servable", {
           p_tenant_id: id.TA,
           p_worker_ids: [],

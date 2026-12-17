@@ -1,5 +1,5 @@
 import { rpcArgs, toJsonObject } from "@asym/database/types";
-import type { JsonObject } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 
 import { buildMissionaryPortalSnapshot, mapMissionaryTask } from "./model";
 import type {
@@ -20,6 +20,7 @@ import {
   logApiError,
   toApiHttpError,
 } from "../shared/http-errors";
+import { isRecord, isText } from "../shared/json-coerce";
 import { loadPostedEffectiveLinesForMissionary } from "../shared/line-based-gifts";
 import { readAllPages } from "../shared/read-all-pages";
 
@@ -217,27 +218,52 @@ type ScopedClient = MissionaryScope & {
   assignment?: PortalAssignment | null;
 };
 
+function readPublicProfile(value: Json) {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  return {
+    ...value,
+    story: isText(value.story) ? value.story : null,
+    tagline: isText(value.tagline) ? value.tagline : null,
+    photo_url: isText(value.photo_url) ? value.photo_url : null,
+  };
+}
+
 export async function resolveMissionaryPortalContext(
   input: ScopedClient,
 ): Promise<MissionaryPortalContext> {
-  const profile = assertResult(
-    (await input.sessionClient
-      .from("profiles")
-      .select(PROFILE_SELECT)
-      .eq("id", input.profileId)
-      .single()) as SupabaseResult<MissionaryPortalProfileRow>,
-    "Missionary profile not found",
-  );
+  const profileResult = await input.sessionClient
+    .from("profiles")
+    .select(PROFILE_SELECT)
+    .eq("id", input.profileId)
+    .single();
+
+  const profile = assertResult(profileResult, "Missionary profile not found");
+
+  const missionaryResult = await input.sessionClient
+    .rpc("missionary_own_workspace_record")
+    .select(MISSIONARY_SELECT)
+    .single();
 
   const missionary = assertResult(
-    (await input.sessionClient
-      .rpc("missionary_own_workspace_record")
-      .select(MISSIONARY_SELECT)
-      .single()) as SupabaseResult<MissionaryPortalMissionaryRow>,
+    missionaryResult,
     "Missionary record not found",
   );
 
-  return { profile, missionary };
+  return {
+    profile,
+    missionary: {
+      ...missionary,
+      worker_public_profile: readPublicProfile(
+        missionary.worker_public_profile,
+      ),
+      social_links: isRecord(missionary.social_links)
+        ? missionary.social_links
+        : null,
+    },
+  };
 }
 
 export async function getMissionaryPortalSnapshot(

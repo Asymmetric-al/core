@@ -67,17 +67,18 @@ import { isRefusalOf, qualifiedName, readAllPages } from "./isolation-probe";
 import type { Relation } from "./isolation-probe";
 import {
   adminDatabase,
-  anonClient,
   claimsClient,
   claimsOfUser,
   describeLive,
+  sweepClients,
   userClient,
 } from "./live-stack";
+import type { DataApiClient } from "./live-stack";
 import { readBoolean, readColumn } from "../../fixtures/pg-results";
 import { RULED_PUBLIC_READS } from "./ruled-public-reads";
 import { readApiSettings } from "../../../scripts/api-contract/stack.mjs";
 
-import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import type { PostgrestError } from "@supabase/supabase-js";
 import type pg from "pg";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
@@ -126,9 +127,8 @@ const REQUIRED_EVIDENCE = {
  */
 const CLAIM_GATED_READS = ["funds", "campaigns", "assets"] as const;
 
-type Caller = {
+type Caller = ReturnType<typeof sweepClients> & {
   name: string;
-  client: SupabaseClient;
   role: "authenticated" | "anon";
   /** null for anon: every row is someone else's. */
   tenantId: string | null;
@@ -214,7 +214,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
 
     const callerA: TenantCaller = {
       name: "tenant A",
-      client: await userClient(stack, db, a.userId, {
+      ...sweepClients(stack, await claimsOfUser(db, a.userId), {
         "x-asym-tenant": a.tenantId,
         "x-asym-assignment": aStaffMembershipId,
       }),
@@ -225,7 +225,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
 
     const callerB: TenantCaller = {
       name: "tenant B",
-      client: await userClient(stack, db, b.userId, {
+      ...sweepClients(stack, await claimsOfUser(db, b.userId), {
         "x-asym-tenant": b.tenantId,
         "x-asym-assignment": bStaffMembershipId,
       }),
@@ -236,7 +236,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
 
     const anon: Caller = {
       name: "anon",
-      client: anonClient(stack),
+      ...sweepClients(stack, { role: "anon" }),
       role: "anon",
       tenantId: null,
       userId: null,
@@ -260,11 +260,11 @@ describeLive("tenant isolation through the Data API", (stack) => {
     }
   });
 
-  const api = (client: SupabaseClient, relation: Relation) =>
-    (relation.schema === "public"
-      ? client
-      : client.schema(relation.schema)
-    ).from(relation.table);
+  const api = (caller: Caller, relation: Relation) =>
+    caller.probeRelation(
+      relation.schema === "public" ? null : relation.schema,
+      relation.table,
+    );
 
   /** The ruling's row predicate for `relation`, or `false` when none. */
   const publicRows = (relation: Relation) =>
@@ -315,7 +315,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
   ): Promise<{ values: string[] } | { error: PostgrestError }> {
     const read = await readAllPages<string, PostgrestError>(
       async (from, to) => {
-        let query = api(caller.client, relation)
+        let query = api(caller, relation)
           .select(column)
           .order(column)
           .range(from, to);
@@ -409,7 +409,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
 
       refusal = read.error;
     } else {
-      let query = api(caller.client, relation).select("tenant_id", {
+      let query = api(caller, relation).select("tenant_id", {
         count: "exact",
       });
 
@@ -572,7 +572,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
    *   that tenant, as every tenant-gated policy the sweep relies on needs.
    */
   async function identityProblems(
-    client: SupabaseClient,
+    client: DataApiClient,
     userId: string,
     tenantId: string,
   ): Promise<string[]> {

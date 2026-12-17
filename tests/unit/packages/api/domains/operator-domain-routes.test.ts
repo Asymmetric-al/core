@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import type { CookieMethodsServer } from "@supabase/ssr";
 import type { SupabaseClientOptions } from "@supabase/supabase-js";
 import { domainWorker } from "./worker-transport";
@@ -61,7 +62,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
     ) => {
       sessionClient(options.global?.headers);
 
-      return sdk.createServerClient(url, key, options);
+      return sdk.createServerClient<Database>(url, key, options);
     },
   };
 });

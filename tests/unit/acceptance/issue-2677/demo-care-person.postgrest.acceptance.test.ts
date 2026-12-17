@@ -15,6 +15,7 @@ import { readRequiredRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
+import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
@@ -122,7 +123,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
     async function signIn(email: string, password: string) {
       assert.isDefined(url);
 
-      const client = createClient(url, anonKey, {
+      const client = createClient<Database>(url, anonKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 

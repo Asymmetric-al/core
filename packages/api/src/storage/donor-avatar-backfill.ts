@@ -687,8 +687,7 @@ export async function runLegacyDonorAvatarBackfill(
       continue;
     }
 
-    const profileAvatar =
-      (profileRow as { avatar_url?: string | null } | null)?.avatar_url ?? null;
+    const profileAvatar = profileRow?.avatar_url ?? null;
 
     const tenantAvatar = donor.avatar_url ?? null;
     let candidateUrl: string | null = null;

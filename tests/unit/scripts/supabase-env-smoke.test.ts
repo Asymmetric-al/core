@@ -1,3 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import {
   afterEach,
   assert,
@@ -5,6 +10,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 import { isNumber } from "../helpers/workflow-values";
@@ -20,9 +26,6 @@ const supabase = vi.hoisted(() => ({
   serviceHead: { error: null, count: 3 } as QueryResult,
   clients: [] as { key: string; selects: unknown[][] }[],
 }));
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The smoke script loads the developer's .env.local on import. Keep the anonymous and privileged probe branches confined to their fixture environment.
-vi.mock("dotenv", () => ({ config: vi.fn() }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Observe which key constructs each client and whether campaigns receives a limited ID probe or an exact head count, including the unused anonymous client in service mode.
 vi.mock("@supabase/supabase-js", () => ({
@@ -64,6 +67,7 @@ beforeEach(() => {
   logs = [];
   errors = [];
   vi.resetModules();
+  vi.spyOn(process, "loadEnvFile").mockReturnValue(undefined);
 
   for (const name of [
     "SUPABASE_SERVICE_ROLE_KEY",
@@ -117,6 +121,43 @@ async function runSmoke(): Promise<number | undefined> {
     throw error;
   }
 }
+
+test("starts the plain Node command with or without a local environment file", ({
+  onTestFinished,
+}) => {
+  const cwd = mkdtempSync(path.join(tmpdir(), "supabase-smoke-"));
+  onTestFinished(() => rmSync(cwd, { force: true, recursive: true }));
+
+  const script = path.resolve(
+    import.meta.dirname,
+    "../../../scripts/supabase-env-smoke.mjs",
+  );
+
+  const start = (env: Record<string, string> = {}) =>
+    spawnSync(process.execPath, [script], {
+      cwd,
+      env: { NODE_ENV: "test", ...env },
+      encoding: "utf-8",
+    });
+
+  const empty = start();
+  expect(empty.status).toBe(1);
+  expect(empty.stderr).toContain("FAIL: NEXT_PUBLIC_SUPABASE_URL is missing");
+
+  writeFileSync(
+    path.join(cwd, ".env.local"),
+    "NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:9\n",
+  );
+  const file = start();
+  expect(file.status).toBe(1);
+  expect(file.stderr).toContain("FAIL: Missing NEXT_PUBLIC_SUPABASE_ANON_KEY");
+
+  const explicit = start({ NEXT_PUBLIC_SUPABASE_URL: "" });
+  expect(explicit.status).toBe(1);
+  expect(explicit.stderr).toContain(
+    "FAIL: NEXT_PUBLIC_SUPABASE_URL is missing",
+  );
+});
 
 describe("supabase-env-smoke anon campaigns probe (#2312)", () => {
   it.each([

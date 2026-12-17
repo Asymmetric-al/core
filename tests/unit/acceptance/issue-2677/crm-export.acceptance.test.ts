@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import { GET as mountedExport } from "../../../../apps/admin/app/api/admin/crm/reports/export/route";
@@ -57,7 +58,7 @@ const auditUrl = vi.hoisted(() => {
 
 stubSupabasePublicEnv(auditUrl, "test-anon-key");
 
-const session = createServerClient(auditUrl, "test-anon-key", {
+const session = createServerClient<Database>(auditUrl, "test-anon-key", {
   cookies: { getAll: () => [] },
 });
 
@@ -80,7 +81,18 @@ if (!hasSessionMethods(prototype)) {
   throw new Error("Session methods unavailable");
 }
 
-const rpc = vi.spyOn(prototype, "rpc");
+type ObservedRpc =
+  | "check_staff_session"
+  | "posted_gift_effective_lines_for_staff";
+
+type ExportRpc = {
+  [Name in ObservedRpc]: typeof session.rpc<
+    Name,
+    Database["public"]["Functions"][Name]["Args"]
+  >;
+}[ObservedRpc];
+
+const rpc = vi.spyOn<{ rpc: ExportRpc }, "rpc">(prototype, "rpc");
 const from = vi.spyOn(prototype, "from");
 
 function verifiedSession() {

@@ -2,6 +2,7 @@ import { readColumn, readRowId, readRows } from "../../../fixtures/pg-results";
 import { z } from "zod";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 
+import type { Database } from "@asym/database/types";
 import { createClient as createSupabase } from "@supabase/supabase-js";
 import {
   afterAll,
@@ -267,7 +268,7 @@ describe.skipIf(!READY)(
     }
 
     async function staffMember(email: string) {
-      const admin = createSupabase(API, SERVICE, {
+      const admin = createSupabase<Database>(API, SERVICE, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
