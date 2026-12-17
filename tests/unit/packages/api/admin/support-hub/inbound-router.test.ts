@@ -168,6 +168,24 @@ describe("routeInboundToSupportHub", () => {
     );
   });
 
+  it("routes an email into its existing conversation when the reply reports nothing created", async () => {
+    rpcReply = {
+      outcome: "routed",
+      conversation_id: "conv-thread-3",
+      message_id: "msg-inbound-thread-3",
+      created: false,
+    };
+
+    await expect(routeValidEnvelope()).resolves.toEqual({
+      status: "routed",
+      conversationId: "conv-thread-3",
+      messageId: "msg-inbound-thread-3",
+      reason:
+        "threaded inbound email into an existing Support Hub conversation.",
+    });
+    expect(rpcMock).toHaveBeenCalledOnce();
+  });
+
   it("returns 'skipped' for a malformed envelope", async () => {
     const result = await routeInboundToSupportHub({
       // @ts-expect-error — intentionally malformed
@@ -254,7 +272,7 @@ describe("routeInboundToSupportHub", () => {
       withheld: ["42", "msg-reply-7"],
     },
   ])(
-    "fails the step instead of reporting a routing reply that $fault as routed, without echoing the reply",
+    "rejects a routing reply that $fault with inbound_route_reply_invalid, without echoing the reply",
     async ({ reply, withheld }) => {
       rpcReply = reply;
 
@@ -288,7 +306,7 @@ describe("routeInboundToSupportHub", () => {
       moment: "after creating a conversation",
     },
   ])(
-    "holds the email when the routing reply reports an inactive organization $moment",
+    "rejects with inbound_tenant_inactive when the routing reply reports an inactive organization $moment",
     async ({ reply }) => {
       rpcReply = reply;
 
