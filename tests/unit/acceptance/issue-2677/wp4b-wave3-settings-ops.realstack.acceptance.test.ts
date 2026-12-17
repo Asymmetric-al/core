@@ -446,19 +446,22 @@ describe.skipIf(!ADMIN_URL)(
           for (const subrole of subroles) {
             await expect(
               rowsFor(await member(A, "staff", subrole)),
+              `${subrole} staff of the organization`,
             ).resolves.toEqual([{ tenant: A }]);
             await expect(
               rowsFor(await member(B, "staff", subrole)),
+              `${subrole} staff of another organization`,
             ).resolves.toEqual([]);
           }
 
           for (const role of ["donor", "missionary"] as const) {
-            for (const [tenant] of [
+            for (const [tenant, where] of [
               [A, "the organization"],
               [B, "another organization"],
             ] as const) {
               await expect(
                 rowsFor(await member(tenant, role)),
+                `${role} of ${where}`,
               ).resolves.toEqual([]);
             }
           }

@@ -228,7 +228,7 @@ describe.skipIf(!ADMIN_URL)(
         const spelled = spell(id.hosts.a);
         const spelledAnswers = await answers(spelled);
         const canonicalAnswers = await answers(id.hosts.a);
-        expect(spelledAnswers).toEqual(canonicalAnswers);
+        expect(spelledAnswers, spelled).toEqual(canonicalAnswers);
       },
     );
 
@@ -240,7 +240,7 @@ describe.skipIf(!ADMIN_URL)(
       "the name %s reaches nothing through all four",
       async (_label, spell) => {
         const spelled = spell(id.hosts.a);
-        await expect(answers(spelled)).resolves.toEqual({
+        await expect(answers(spelled), String(spelled)).resolves.toEqual({
           verified: [],
           home: [],
           admitted: [],

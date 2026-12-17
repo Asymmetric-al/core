@@ -340,6 +340,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await expect(
             signedInConfig({ fund: w.A.fund }, linkedUnnamed),
+            JSON.stringify(blankName),
           ).resolves.toMatchObject({ needs_legal_name: false });
 
           const begun = await signedInBegin(w.A, linkedUnnamed, {
@@ -356,7 +357,10 @@ describe.skipIf(!ADMIN_URL)(
             await giftOf(db, readText(begun.donation_id)),
           );
 
-          await expect(autoPost(staged.id)).resolves.toMatchObject({
+          await expect(
+            autoPost(staged.id),
+            JSON.stringify(blankName),
+          ).resolves.toMatchObject({
             outcome: "held",
             recorded: ["donor_legal_name_missing"],
             staged_gift_id: staged.id,

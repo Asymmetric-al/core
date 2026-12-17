@@ -206,6 +206,7 @@ describe.skipIf(!ADMIN_URL)(
               [org.tenantId, attemptId],
             ),
           ),
+          `staff TXT check ${_label}`,
         ).resolves.toBe("23514 website only");
         await expect(
           websiteOnlyRefusal(
@@ -216,6 +217,7 @@ describe.skipIf(!ADMIN_URL)(
               [org.tenantId, attemptId],
             ),
           ),
+          `operator TXT check ${_label}`,
         ).resolves.toBe("23514 website only");
         await expect(
           websiteOnlyRefusal(
@@ -226,6 +228,7 @@ describe.skipIf(!ADMIN_URL)(
               [attemptId],
             ),
           ),
+          `claim ${_label}`,
         ).resolves.toBe("23514 website only");
         await expect(attemptState(attemptId)).resolves.toEqual(before);
 
@@ -253,6 +256,7 @@ describe.skipIf(!ADMIN_URL)(
               [claimed.tenantId, claimed.host, "attach an older name"],
             ),
           ),
+          `attachment ${_label}`,
         ).resolves.toBe("23514 website only");
         await expect(nameState(claimed)).resolves.toEqual(claimedBefore);
 
@@ -261,10 +265,12 @@ describe.skipIf(!ADMIN_URL)(
         const readyBefore = await nameState(ready);
         await expect(
           websiteOnlyRefusal(w.record(s1, ready, [FAIL_REFUSALS])),
+          `check ${_label}`,
         ).resolves.toBe("23514 website only");
-        await expect(websiteOnlyRefusal(w.activate(ready))).resolves.toBe(
-          "23514 website only",
-        );
+        await expect(
+          websiteOnlyRefusal(w.activate(ready)),
+          `activation ${_label}`,
+        ).resolves.toBe("23514 website only");
         await expect(nameState(ready)).resolves.toEqual(readyBefore);
       },
     );
@@ -338,6 +344,7 @@ describe.skipIf(!ADMIN_URL)(
             [staffOrg.tenantId, staffOrg.host, staffOrg.siteId],
           ),
         ),
+        "staff first challenge",
       ).resolves.toBe("23514 website only");
       await expect(attemptRow(staffAttempt)).resolves.toEqual(staffBefore);
 
@@ -361,6 +368,7 @@ describe.skipIf(!ADMIN_URL)(
             [opOrg.tenantId, opOrg.host, opOrg.siteId],
           ),
         ),
+        "operator first challenge",
       ).resolves.toBe("23514 website only");
       await expect(attemptRow(opAttempt)).resolves.toEqual(opBefore);
 

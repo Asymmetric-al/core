@@ -2009,6 +2009,7 @@ describe.skipIf(!ADMIN_URL)(
 
             await expect(
               scopedAuditCounts(connA, raceAuditScope),
+              `${cmdName} vs ${raceName} baseline logs`,
             ).resolves.toEqual({ audit_count: 0, cmd_count: 0 });
 
             await connA.query("begin");
@@ -2144,6 +2145,7 @@ describe.skipIf(!ADMIN_URL)(
 
             await expect(
               scopedAuditCounts(connA, raceAuditScope),
+              `${cmdName} vs ${raceName} audit logs`,
             ).resolves.toEqual({ audit_count: 0, cmd_count: 0 });
           }
         }

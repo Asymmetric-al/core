@@ -129,6 +129,7 @@ describe.skipIf(!ADMIN_URL)(
         const site = await s.site(A);
         await expect(
           s.settle(s.page(A, site.id, { slug })),
+          `create ${slug}`,
         ).resolves.toMatchObject({ ok: true });
       }
     });

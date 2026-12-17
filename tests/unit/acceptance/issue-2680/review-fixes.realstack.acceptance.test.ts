@@ -720,11 +720,11 @@ describe.skipIf(!ADMIN_URL)(
             status,
             moderated,
           ]);
-          await expect(sees(reviewer, moderated)).resolves.toBe(true);
+          await expect(sees(reviewer, moderated), status).resolves.toBe(true);
           await anonRefused(moderated);
 
           for (const caller of [follower, nonFollower]) {
-            await expect(sees(caller, moderated)).resolves.toBe(false);
+            await expect(sees(caller, moderated), status).resolves.toBe(false);
           }
         }
       }));

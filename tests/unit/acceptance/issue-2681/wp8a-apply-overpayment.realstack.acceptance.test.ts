@@ -190,9 +190,10 @@ describe.skipIf(!ADMIN_URL)(
             reason: "amount_mismatch",
           };
 
-          await expect(work(db, event.id)).resolves.toMatchObject(
-            contradiction,
-          );
+          await expect(
+            work(db, event.id),
+            `${refusal.name} must be refused as amount_mismatch`,
+          ).resolves.toMatchObject(contradiction);
           await expect(eventRow(db, event.id)).resolves.toMatchObject({
             processing_status: "processed",
             processing_outcome: contradiction,

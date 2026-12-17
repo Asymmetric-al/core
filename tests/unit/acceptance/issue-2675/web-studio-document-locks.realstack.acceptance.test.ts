@@ -835,7 +835,7 @@ describe.skipIf(!ADMIN_URL)(
               patchRes.headers.get("cache-control"),
               `PATCH ${query}`,
             ).toBe("no-store");
-            await expect(patchRes.json()).resolves.toEqual({
+            await expect(patchRes.json(), `PATCH ${query}`).resolves.toEqual({
               errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
             });
 
@@ -858,7 +858,7 @@ describe.skipIf(!ADMIN_URL)(
               deleteRes.headers.get("cache-control"),
               `DELETE ${query}`,
             ).toBe("no-store");
-            await expect(deleteRes.json()).resolves.toEqual({
+            await expect(deleteRes.json(), `DELETE ${query}`).resolves.toEqual({
               errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
             });
           }

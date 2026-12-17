@@ -118,6 +118,7 @@ describe.skipIf(!ADMIN_URL)(
       for (const role of ["authenticated", "service_role"]) {
         await expect(
           body(id.hosts.a, "/about-us", release, role),
+          role,
         ).resolves.toEqual([
           { body: { marker: readRequiredRow(bodies[release]).marker } },
         ]);

@@ -858,7 +858,9 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             recordChange(linkOf(first), firstLanding, first, who),
           ).resolves.toEqual({ status: "waiting" });
-          await expect(emailOf(who)).resolves.toBe(who.email);
+          await expect(emailOf(who), order.join(" then ")).resolves.toBe(
+            who.email,
+          );
           await expect(requestOf(request.current)).resolves.toMatchObject({
             status: "pending",
           });
@@ -1036,7 +1038,10 @@ describe.skipIf(!ADMIN_URL)(
         await completing.query("begin");
         await complete(completing);
         const issued = settled(issueIn(issuing, who, newAddress(), epoch));
-        await expect(waitsFor(issuingPid, completingPid)).resolves.toBe(true);
+        await expect(
+          waitsFor(issuingPid, completingPid),
+          "the issue waits for the epoch lock",
+        ).resolves.toBe(true);
         await completing.query("commit");
 
         return { epoch, issued: await issued };
@@ -1510,7 +1515,10 @@ describe.skipIf(!ADMIN_URL)(
             [older.current.selector],
           );
           const newer = settled(issueIn(issuing, who, newAddress(), epoch));
-          await expect(waitsFor(issuingPid, pressingPid)).resolves.toBe(true);
+          await expect(
+            waitsFor(issuingPid, pressingPid),
+            "the newer request waits for the press's row",
+          ).resolves.toBe(true);
           await pressing.query("set local role service_role");
 
           const recorded = await settled(
@@ -1614,16 +1622,16 @@ describe.skipIf(!ADMIN_URL)(
             issued: true,
             deliver_new: false,
           });
-          await expect(stored(request.current)).resolves.toMatchObject({
+          await expect(stored(request.current), label).resolves.toMatchObject({
             status: "issued",
           });
-          await expect(stored(request.fresh)).resolves.toEqual({
+          await expect(stored(request.fresh), label).resolves.toEqual({
             status: "replaced",
             landing_digest: null,
             sealed_credential: null,
             seal_version: null,
           });
-          await expect(press(request.fresh, landing())).resolves.toEqual(
+          await expect(press(request.fresh, landing()), label).resolves.toEqual(
             refused,
           );
         }

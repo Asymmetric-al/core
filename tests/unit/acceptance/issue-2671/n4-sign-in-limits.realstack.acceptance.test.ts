@@ -202,7 +202,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (let i = 0; i < 40; i += 1) {
           const account = `signed-in-${i}@example.test`;
-          await expect(take(account, address)).resolves.toBe(true);
+          await expect(take(account, address), String(i)).resolves.toBe(true);
           await release(account, address, true);
         }
 
@@ -235,7 +235,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         for (const address of ["198.51.100.1", "203.0.113.9"]) {
-          await expect(take(account, address)).resolves.toBe(false);
+          await expect(take(account, address), address).resolves.toBe(false);
         }
 
         await expect(take("other@example.test", "198.51.100.1")).resolves.toBe(

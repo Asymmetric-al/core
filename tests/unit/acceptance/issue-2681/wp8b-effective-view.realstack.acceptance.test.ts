@@ -5187,7 +5187,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         for (const sig of addedFns) {
-          await expect(fnState(sig)).resolves.toBeNull();
+          await expect(
+            fnState(sig),
+            `${sig} should be dropped`,
+          ).resolves.toBeNull();
         }
 
         for (const item of restored) {

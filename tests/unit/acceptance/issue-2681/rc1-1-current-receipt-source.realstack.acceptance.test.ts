@@ -867,9 +867,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       ]) {
         await db.query("savepoint damage");
         await copyInitial(f, patch);
-        await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
-          withheld("inconsistent"),
-        );
+        await expect(
+          source(f.A.tenant, f.gift),
+          JSON.stringify(patch),
+        ).resolves.toEqual(withheld("inconsistent"));
         await db.query("rollback to damage");
       }
     }));

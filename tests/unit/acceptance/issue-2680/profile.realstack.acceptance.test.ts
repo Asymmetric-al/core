@@ -159,14 +159,18 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     await expectAnonDenied(revision, asset);
 
     for (const [name, caller] of callers) {
-      await expect(rows(caller, revision)).resolves.toEqual(
+      await expect(
+        rows(caller, revision),
+        `${expected.state} record ${name}`,
+      ).resolves.toEqual(
         expected.recordFor.includes(name)
           ? [{ story: expected.story, review_state: expected.state }]
           : [],
       );
-      await expect(media(caller, asset)).resolves.toBe(
-        expected.photoFor.includes(name),
-      );
+      await expect(
+        media(caller, asset),
+        `${expected.state} photo ${name}`,
+      ).resolves.toBe(expected.photoFor.includes(name));
     }
   };
 
@@ -250,7 +254,10 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     await expectAnonDenied(null, firstPhoto);
 
     for (const [name, caller] of callers) {
-      await expect(media(caller, firstPhoto)).resolves.toBe(name === "author");
+      await expect(
+        media(caller, firstPhoto),
+        `unsubmitted photo ${name}`,
+      ).resolves.toBe(name === "author");
     }
 
     const first = await submit("First story", firstPhoto);
@@ -665,7 +672,9 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
 
       expect(direct.code, label).toBeNull();
       expect(direct.rows, label).toEqual([]);
-      await expect(media(caller, asset)).resolves.toBe(label !== "outsider");
+      await expect(media(caller, asset), `photo for ${label}`).resolves.toBe(
+        label !== "outsider",
+      );
     }
 
     for (const [label, caller] of [

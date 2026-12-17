@@ -572,13 +572,18 @@ describe.skipIf(!ADMIN_URL)(
               ),
               `${table} fixture`,
             ).toBeGreaterThan(0);
-            await expect(count(adminA, "aal1", table, A)).resolves.toBe(0);
-            await expect(count(adminA, "aal2", table, A)).resolves.toBe(0);
-            await expect(count(opA, "aal1", table, A)).resolves.toBe(0);
-            await expect(count(opA, "aal2", table, A)).resolves.toBeGreaterThan(
+            await expect(count(adminA, "aal1", table, A), table).resolves.toBe(
               0,
             );
-            await expect(count(opB, "aal2", table, A)).resolves.toBe(0);
+            await expect(count(adminA, "aal2", table, A), table).resolves.toBe(
+              0,
+            );
+            await expect(count(opA, "aal1", table, A), table).resolves.toBe(0);
+            await expect(
+              count(opA, "aal2", table, A),
+              table,
+            ).resolves.toBeGreaterThan(0);
+            await expect(count(opB, "aal2", table, A), table).resolves.toBe(0);
           }
         }));
 

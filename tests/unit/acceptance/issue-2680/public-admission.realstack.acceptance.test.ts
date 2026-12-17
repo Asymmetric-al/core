@@ -106,7 +106,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("answers the same to authenticated and service_role", async () => {
       for (const role of ["authenticated", "service_role"]) {
-        await expect(admit(id.hosts.a, "/about-us", role)).resolves.toEqual([
+        await expect(
+          admit(id.hosts.a, "/about-us", role),
+          role,
+        ).resolves.toEqual([
           {
             tenant_id: id.TA,
             release_id: seeded.releases["/about-us"],

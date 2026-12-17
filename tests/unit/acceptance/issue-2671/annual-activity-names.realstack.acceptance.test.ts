@@ -604,7 +604,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           definition.replace(written, "worker_names\n    AS\tMATERIALIZED"),
         );
-        await expect(check()).resolves.toEqual({ names_once: true });
+        await expect(
+          check(),
+          "the Check block reads the new definition the same with a line break and a tab between worker_names, AS and MATERIALIZED",
+        ).resolves.toEqual({ names_once: true });
         await db.query(transactionBody(block("Down")));
         await expect(check()).resolves.toEqual({ names_once: false });
         await expect(catalog()).resolves.toEqual(current);
@@ -1151,7 +1154,10 @@ describe.skipIf(!ADMIN_URL)(
         const previous = await read();
         await db.query(transactionBody(block("Down")));
         await db.query("SET LOCAL statement_timeout = 0");
-        await expect(read()).resolves.toEqual(previous);
+        await expect(
+          read(),
+          "20270150010000 still matches the 20270131010000 baseline on every viewer and year",
+        ).resolves.toEqual(previous);
 
         const expectedCurrent = structuredClone(previous);
 

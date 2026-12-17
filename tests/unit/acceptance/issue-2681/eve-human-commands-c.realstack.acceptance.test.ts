@@ -2474,6 +2474,7 @@ describe.skipIf(!ADMIN_URL)(
           ]) {
             await expect(
               asRoleInTx(db, "service_role", sql),
+              sql,
             ).resolves.toMatchObject({ ok: false, code: "42501" });
           }
 
@@ -2484,6 +2485,7 @@ describe.skipIf(!ADMIN_URL)(
                 "service_role",
                 `SELECT count(*) FROM public.${table}`,
               ),
+              table,
             ).resolves.toMatchObject({ ok: true });
           }
 
@@ -2510,6 +2512,7 @@ describe.skipIf(!ADMIN_URL)(
             for (const roleName of ["service_role", "anon"] as const) {
               await expect(
                 asRoleInTx(db, roleName, call),
+                `${roleName}: ${call}`,
               ).resolves.toMatchObject({ ok: false, code: "42501" });
             }
           }
@@ -2541,7 +2544,7 @@ describe.skipIf(!ADMIN_URL)(
           "public.create_eve_launch_manifest(uuid, jsonb, jsonb, text)",
           "public.activate_eve_launch_manifest(uuid, text, text, text, text, text, bigint, text, text, bigint, text)",
         ]) {
-          await expect(present(gone)).resolves.toBe(false);
+          await expect(present(gone), gone).resolves.toBe(false);
         }
 
         for (const kept of [
@@ -2549,7 +2552,7 @@ describe.skipIf(!ADMIN_URL)(
           "public.expire_eve_launch_canaries()",
           "public.assert_eve_launch_profile(uuid, uuid, text)",
         ]) {
-          await expect(present(kept)).resolves.toBe(true);
+          await expect(present(kept), kept).resolves.toBe(true);
         }
       });
 

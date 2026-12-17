@@ -741,7 +741,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             });
 
             expect(res.status, `${call.rpc} ${variant.label}`).toBe(403);
-            await expect(res.json()).resolves.toMatchObject({
+            await expect(
+              res.json(),
+              `${call.rpc} ${variant.label}`,
+            ).resolves.toMatchObject({
               code: "42501",
               message: call.message,
             });
@@ -753,7 +756,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           });
 
           expect(bad.status, `${call.rpc} malformed`).toBe(400);
-          await expect(bad.json()).resolves.toMatchObject({
+          await expect(
+            bad.json(),
+            `${call.rpc} malformed`,
+          ).resolves.toMatchObject({
             code: "22P02",
             message: "authz: the tenant header is not a UUID",
           });

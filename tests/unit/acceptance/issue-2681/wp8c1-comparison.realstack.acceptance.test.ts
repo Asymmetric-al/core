@@ -536,6 +536,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const odd of [bound + 0.5, String(bound), -1, true]) {
           await expect(
             compare(accountRow, bounded(page([], false, a.id), odd)),
+            JSON.stringify(odd),
           ).resolves.toEqual({ refusal: "22023 comparison_page_malformed" });
         }
 
@@ -579,6 +580,7 @@ describe.skipIf(!ADMIN_URL)(
               accountRow,
               continuing(page([b], false, b.id), bound, stale),
             ),
+            JSON.stringify(stale),
           ).resolves.toEqual({ refusal: "22023 comparison_cursor_changed" });
         }
 
@@ -598,6 +600,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const odd of ["ch_notapayment", 7, true]) {
           await expect(
             compare(accountRow, continuing(page([], false, a.id), bound, odd)),
+            JSON.stringify(odd),
           ).resolves.toEqual({ refusal: "22023 comparison_page_malformed" });
         }
       }));

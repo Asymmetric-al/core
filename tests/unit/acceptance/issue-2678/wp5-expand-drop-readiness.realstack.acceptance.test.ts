@@ -639,7 +639,10 @@ describe.skipIf(!ADMIN_URL)(
         await expect(builtDynamicSql()).resolves.toEqual(
           [...DYNAMIC_SQL_ROUTINES.keys()].sort(),
         );
-        await expect(pinProblems()).resolves.toEqual([]);
+        await expect(
+          pinProblems(),
+          "A pinned dynamic-SQL routine changed, or one builds SQL from values without a pin: read each named routine again, then update its digest and reason in DYNAMIC_SQL_ROUTINES",
+        ).resolves.toEqual([]);
 
         for (const { digest, reason } of DYNAMIC_SQL_ROUTINES.values()) {
           expect(digest).toMatch(/^[0-9a-f]{32}$/);

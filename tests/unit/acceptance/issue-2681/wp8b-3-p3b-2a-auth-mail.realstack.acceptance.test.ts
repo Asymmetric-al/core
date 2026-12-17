@@ -898,13 +898,16 @@ describe.skipIf(!ADMIN_URL)(
             anchor: { selector: "unused" },
           };
 
-          await expect(refuseIssuedMail(request)).resolves.toMatchObject({
-            status: "not_sent",
-            called: false,
-            recordId: "",
-          });
+          await expect(refuseIssuedMail(request), email).resolves.toMatchObject(
+            {
+              status: "not_sent",
+              called: false,
+              recordId: "",
+            },
+          );
           await expect(
             deliverIssuedMail(request, recoveryMail("Org Bare", LINK)),
+            email,
           ).resolves.toMatchObject({
             status: "not_sent",
             called: false,

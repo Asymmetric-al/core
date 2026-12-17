@@ -428,7 +428,9 @@ describe.skipIf(!ADMIN_URL)(
         const anon = await worker(...onA("/w-ok"));
 
         for (const role of ["authenticated", "service_role"]) {
-          await expect(worker(...onA("/w-ok"), role)).resolves.toEqual(anon);
+          await expect(worker(...onA("/w-ok"), role), role).resolves.toEqual(
+            anon,
+          );
         }
       });
 
@@ -543,7 +545,7 @@ describe.skipIf(!ADMIN_URL)(
           "/w-dnp",
           "/w-unreviewed",
         ]) {
-          await expect(worker(...onA(path))).resolves.toEqual([]);
+          await expect(worker(...onA(path)), path).resolves.toEqual([]);
         }
       });
 
@@ -657,6 +659,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const path of ["/p-open", "/about-us", "/", "/withdrawn"]) {
           await expect(
             worker(id.hosts.a, path, pages[path] ?? randomUUID()),
+            path,
           ).resolves.toEqual([]);
         }
       });
@@ -800,7 +803,7 @@ describe.skipIf(!ADMIN_URL)(
           "/p-dnp",
           "/p-unreviewed",
         ]) {
-          await expect(project(...onA(path))).resolves.toEqual([]);
+          await expect(project(...onA(path)), path).resolves.toEqual([]);
         }
       });
 
@@ -845,6 +848,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const path of ["/w-ok", "/about-us", "/", "/p-closed"]) {
           await expect(
             project(id.hosts.a, path, pages[path] ?? randomUUID()),
+            path,
           ).resolves.toEqual([]);
         }
       });
@@ -876,6 +880,7 @@ describe.skipIf(!ADMIN_URL)(
           ] as const) {
             await expect(
               frame(host, requestedPath, requestedRelease),
+              JSON.stringify([host, requestedPath, requestedRelease]),
             ).resolves.toEqual([]);
           }
 

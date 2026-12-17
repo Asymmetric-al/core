@@ -1961,7 +1961,7 @@ describe.skipIf(!ADMIN_URL)(
                 sql,
               );
 
-              expect(blank).toEqual(omitted);
+              expect(blank, `${sub} ${sql}`).toEqual(omitted);
             }
           }
 
@@ -1985,7 +1985,7 @@ describe.skipIf(!ADMIN_URL)(
           for (const sub of ["UP", "USG"] as User[]) {
             const blank = await outcome(sub, { "x-asym-tenant": " " }, donors);
             const omitted = await outcome(sub, undefined, donors);
-            expect(blank).toEqual(omitted);
+            expect(blank, sub).toEqual(omitted);
           }
         }));
 
@@ -2336,7 +2336,10 @@ describe.skipIf(!ADMIN_URL)(
             expect(readInteger(readRow(there[0]).n), t).toBeGreaterThan(0);
 
             for (const [u, headers] of callers) {
-              await expect(count(u, headers, t)).resolves.toBe(0);
+              await expect(
+                count(u, headers, t),
+                `${t} ${u} ${JSON.stringify(headers)}`,
+              ).resolves.toBe(0);
             }
           }
 
@@ -2735,7 +2738,7 @@ describe.skipIf(!ADMIN_URL)(
 
           // With UP's row in TA live, the object moves.
           for (const o of objects) {
-            await expect(moved(o)).resolves.toBe(true);
+            await expect(moved(o), o.bucket).resolves.toBe(true);
           }
 
           await db.query(
@@ -2745,7 +2748,7 @@ describe.skipIf(!ADMIN_URL)(
 
           // Revoked in TA and live in TB: it does not.
           for (const o of objects) {
-            await expect(moved(o)).resolves.toBe(false);
+            await expect(moved(o), o.bucket).resolves.toBe(false);
           }
 
           // And both update policies test the path's tenant in USING.

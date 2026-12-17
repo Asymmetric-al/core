@@ -427,6 +427,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
               U,
               `select count(*)::int n from public.${t} where tenant_id = $1`,
             ),
+            t,
           ).resolves.toEqual({
             code: null,
             rows: [{ n: t === "crm_command_logs" ? 1 : 0 }],
@@ -443,6 +444,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
         for (const t of LIVE_CRM_TABLES) {
           await expect(
             as("anon", sub, `select count(*)::int n from public.${t}`),
+            `anon ${t}`,
           ).resolves.toEqual({ code: null, rows: [{ n: 0 }] });
         }
       }

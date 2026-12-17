@@ -826,14 +826,17 @@ describe.skipIf(!ADMIN_URL)(
             await work(db, (await decline(w.A, gift.pi)).id);
           }
 
-          await expect(replay(db, gift.request)).resolves.toMatchObject({
-            outcome: "replayed",
-            donation_id: gift.donationId,
-            gift_state: "unconfirmed",
-            payment_intent: gift.pi,
-          });
+          await expect(replay(db, gift.request), ending).resolves.toMatchObject(
+            {
+              outcome: "replayed",
+              donation_id: gift.donationId,
+              gift_state: "unconfirmed",
+              payment_intent: gift.pi,
+            },
+          );
           await expect(
             beganOnce(db, gift.request, gift.donationId),
+            ending,
           ).resolves.toEqual({ keyed: 1, creates: 1 });
 
           if (ending === "cancel confirmed") {

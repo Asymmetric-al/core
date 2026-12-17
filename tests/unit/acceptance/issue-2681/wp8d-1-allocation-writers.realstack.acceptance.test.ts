@@ -340,7 +340,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "GRANT UPDATE (fund_id) ON public.staged_gift_allocations TO authenticated",
         );
-        await expect(writesHeld()).resolves.toEqual([
+        await expect(
+          writesHeld(),
+          "a column-only grant is a write the signed-in role holds",
+        ).resolves.toEqual([
           "authenticated public.staged_gift_allocations UPDATE",
         ]);
       } finally {

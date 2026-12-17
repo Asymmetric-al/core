@@ -1712,8 +1712,10 @@ describe.skipIf(!ADMIN_URL)(
 
         await restrict(worker.party);
 
-        for (const [, doc] of docs) {
-          await expect(statusOf(doc)).resolves.toBe("withdrawn");
+        for (const [label, doc] of docs) {
+          await expect(statusOf(doc), JSON.stringify(label)).resolves.toBe(
+            "withdrawn",
+          );
         }
       });
 
@@ -2090,8 +2092,8 @@ describe.skipIf(!ADMIN_URL)(
         await restrict(first.party);
         await restrict(second.party);
 
-        for (const [, doc] of docs) {
-          await expect(statusOf(doc)).resolves.toBe("withdrawn");
+        for (const [label, doc] of docs) {
+          await expect(statusOf(doc), label).resolves.toBe("withdrawn");
         }
       });
     });

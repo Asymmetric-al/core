@@ -110,6 +110,7 @@ describe.skipIf(!ADMIN_URL)(
               db,
               `update public.parties set ${set} where id = '${id.pDA}'`,
             ),
+            set,
           ).resolves.toBe(code);
         }
 
@@ -124,24 +125,28 @@ describe.skipIf(!ADMIN_URL)(
             db,
             `insert into public.missionaries (tenant_id, legal_entity_id, party_id) values ('${id.TA}', '${id.TA}', '${id.pMA}')`,
           ),
+          "one assignment per tenant and Party",
         ).resolves.toBe("23505");
         await expect(
           failure(
             db,
             `update public.donors set party_id = '${id.pDAB}' where id = '${id.dA}'`,
           ),
+          "a donor's Party is in its tenant",
         ).resolves.toBe("23503");
         await expect(
           failure(
             db,
             `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ('${id.TA}', '${id.US}', '${id.pDAB}', 'account_claim')`,
           ),
+          "a link's Party is in its tenant",
         ).resolves.toBe("23503");
         await expect(
           failure(
             db,
             `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ('${id.TA}', '${id.UDA}', '${id.pD2}', 'account_claim')`,
           ),
+          "one link per login and tenant",
         ).resolves.toBe("23505");
       });
     });
@@ -332,7 +337,10 @@ describe.skipIf(!ADMIN_URL)(
               where not exists (select 1 from public.donors where tenant_id = $1 and profile_id = $2)`,
             [id.TA, id.UDA],
           );
-          await expect(parties()).resolves.toBe(startParties + 1);
+          await expect(
+            parties(),
+            "gifts that meet existing donors make no Party",
+          ).resolves.toBe(startParties + 1);
 
           const atomicUser = randomUUID();
           await db.query(
@@ -361,12 +369,14 @@ describe.skipIf(!ADMIN_URL)(
               db,
               `insert into public.donors (tenant_id, profile_id, giving_preferences, total_given) values ('${id.TA}', null, '{}'::jsonb, 0)`,
             ),
+            "r5b refuses a donor insert without party_id",
           ).resolves.toBe("23502");
           await expect(
             failure(
               db,
               "insert into public.donors (name, email) values ('No tenant', 'acc2678-no-tenant-' || gen_random_uuid() || '@example.test')",
             ),
+            "r5b refuses a donor insert with neither tenant nor Party",
           ).resolves.toBe("23502");
           await expect(parties()).resolves.toBe(startParties + 3);
 
@@ -386,7 +396,10 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(byId[readRowId(inserted.rows[0])]).toEqual([true, true]);
           expect(filled.rows).toHaveLength(2);
-          await expect(links()).resolves.toBe(startLinks);
+          await expect(
+            links(),
+            "the trigger never links an account",
+          ).resolves.toBe(startLinks);
 
           const orphans = await db.query(
             `select count(*) n from public.parties p

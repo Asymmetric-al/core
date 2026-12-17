@@ -44,7 +44,10 @@ async function authorizeBot(id: number): Promise<boolean> {
 
 describe("issue #2183 done criterion 2", () => {
   it('criterion 2: "`authorizeEveGithubActor` returns `false` for actor `301_899_336` ... with `APPROVED_PR_AUTOMATION_BOT_IDS`"', async () => {
-    await expect(authorizeBot(RETIRED_PR_LOOP_BOT_ID)).resolves.toBe(false);
+    await expect(
+      authorizeBot(RETIRED_PR_LOOP_BOT_ID),
+      "retired Core PR Loop bot 301_899_336 is still authorized",
+    ).resolves.toBe(false);
     expect(APPROVED_PR_AUTOMATION_BOT_IDS.has(RETIRED_PR_LOOP_BOT_ID)).toBe(
       false,
     );
@@ -53,7 +56,10 @@ describe("issue #2183 done criterion 2", () => {
   it.each(KEPT_BOT_IDS)(
     'criterion 2: "and still returns `true` for `206_951_365`, `199_175_422` and `299_239_962` with `APPROVED_PR_AUTOMATION_BOT_IDS`" (%i)',
     async (id) => {
-      await expect(authorizeBot(id)).resolves.toBe(true);
+      await expect(
+        authorizeBot(id),
+        `approved bot account ${id} is no longer authorized`,
+      ).resolves.toBe(true);
     },
   );
 

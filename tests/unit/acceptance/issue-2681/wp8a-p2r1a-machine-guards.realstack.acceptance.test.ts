@@ -367,7 +367,7 @@ describe.skipIf(!ADMIN_URL)(
           const before = await rowOf(db, operationId);
           const r = await tryReport(db, operationId, attemptNumber, result);
           got.push(`${label}: ${refusal(r)}`);
-          await expect(rowOf(db, operationId)).resolves.toEqual(before);
+          await expect(rowOf(db, operationId), label).resolves.toEqual(before);
         };
 
         const linked = await guardIntake(db, fx.A);

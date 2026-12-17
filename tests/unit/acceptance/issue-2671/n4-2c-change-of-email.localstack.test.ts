@@ -565,7 +565,10 @@ describe.skipIf(!READY)(
         vi.stubGlobal("fetch", realFetch);
       }
 
-      await expect(sessions(person.user)).resolves.toBe(before);
+      await expect(
+        sessions(person.user),
+        "the change adds no live session of the login (PR 1's rule)",
+      ).resolves.toBe(before);
       await expect(requestStatus(fresh)).resolves.toBe("applied");
       await expect(emailOf(person.user)).resolves.toBe(newEmail);
       await expect(login(newEmail)).resolves.toMatchObject({ confirmed: true });

@@ -280,7 +280,7 @@ describe.skipIf(!ADMIN_URL)(
         ["a revoked member", revoked],
         ["a login with no membership", stranger],
       ] as const) {
-        await expect(admit(tenantA, who.email)).resolves.toBe(false);
+        await expect(admit(tenantA, who.email), label).resolves.toBe(false);
         expect((await issue(who)).answer, label).toEqual({ issued: false });
       }
 
@@ -321,6 +321,7 @@ describe.skipIf(!ADMIN_URL)(
       for (const surface of ["missionary", "donor_account"]) {
         await expect(
           redeem(first, CORE, landing(), { surface }),
+          surface,
         ).resolves.toEqual(refused);
       }
 
@@ -411,20 +412,26 @@ describe.skipIf(!ADMIN_URL)(
         { surface: "missionary" },
         { surface: "donor_account" },
       ]) {
-        await expect(read(link, mine, CORE, [], options)).resolves.toEqual(
-          refused,
-        );
+        const label = JSON.stringify(options);
+        await expect(
+          read(link, mine, CORE, [], options),
+          label,
+        ).resolves.toEqual(refused);
         await expect(
           open(link, mine, CORE, ["recovery"], options),
+          label,
         ).resolves.toEqual(refused);
         await expect(
           confirm(link, mine, CORE, ["recovery", who.user], options),
+          label,
         ).resolves.toEqual(refused);
         await expect(
           consume(link, mine, CORE, ["recovery", who.user], options),
+          label,
         ).resolves.toEqual(refused);
         await expect(
           seal(link, mine, CORE, [randomBytes(70)], options),
+          label,
         ).resolves.toEqual(refused);
       }
 
@@ -689,6 +696,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       await expect(
         consume(link, mine, CORE, ["recovery", who.user]),
+        "nothing is used before it is opened",
       ).resolves.toEqual({ status: "refused" });
       await expect(open(link, mine, CORE, ["registration"])).resolves.toEqual({
         status: "refused",
@@ -748,6 +756,7 @@ describe.skipIf(!ADMIN_URL)(
       await open(opened, openedMine, CORE, ["recovery"]);
       await expect(
         confirm(opened, openedMine, CORE, ["recovery", opener.user]),
+        "opened before the move",
       ).resolves.toEqual({ status: "opened" });
       const refused = { status: "refused" };
 
@@ -780,7 +789,10 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         for (const link of [fresh, pressed, landed, opened]) {
-          await expect(origin(link.selector)).resolves.toEqual([]);
+          await expect(
+            origin(link.selector),
+            "no name answers it",
+          ).resolves.toEqual([]);
         }
 
         await expect(redeem(fresh, CORE, landing())).resolves.toEqual(refused);
@@ -800,6 +812,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual(refused);
         await expect(
           consume(opened, openedMine, CORE, ["recovery", opener.user]),
+          "a landing opened before the move is not used during it",
         ).resolves.toEqual(refused);
       } finally {
         await admin.query(
@@ -814,6 +827,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await expect(
         consume(opened, openedMine, CORE, ["recovery", opener.user]),
+        "the landing opened before the move is used once the name is back",
       ).resolves.toEqual({ status: "landed" });
       await expect(read(landed, mine, CORE)).resolves.toMatchObject({
         status: "live",

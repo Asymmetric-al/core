@@ -291,7 +291,10 @@ describe.skipIf(!ADMIN_URL)(
             expect(refused.hint, sql).toBe("FRESH_PROOF_REQUIRED");
           });
           await inStaffTx(org, async () => {
-            await expect(codeOf(s1.query(sql, params))).resolves.toBeNull();
+            await expect(
+              codeOf(s1.query(sql, params)),
+              sql,
+            ).resolves.toBeNull();
           });
         }
       },
