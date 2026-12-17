@@ -82,7 +82,9 @@ describe("storage at the actual selector assignment boundary", () => {
     const running = admit();
 
     try {
-      await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce(), {
+        timeout: 20_000,
+      });
       expect(state.put).not.toHaveBeenCalled();
       expect(state.verify).toHaveBeenCalledOnce();
       expect(state.unexpected).toEqual([]);

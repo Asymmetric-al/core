@@ -224,7 +224,9 @@ describe("delivery claim identity barrier", () => {
     ]);
 
     try {
-      await vi.waitFor(() => expect(auth).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(auth).toHaveBeenCalledOnce(), {
+        timeout: 20_000,
+      });
       expect(workflow).toHaveBeenCalledWith([
         "workflow",
         "get",

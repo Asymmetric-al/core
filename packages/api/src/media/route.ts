@@ -457,7 +457,6 @@ export interface MediaRouteContext {
 }
 
 interface MediaDependencies {
-  checkCapability?: typeof requireCapability;
   readVariant: typeof readMediaVariant;
   readAuth: typeof getAuthContext;
   openSession: typeof createRequestSessionClient;
@@ -564,10 +563,7 @@ export async function getMedia(
   }
 
   try {
-    const check: typeof requireCapability =
-      dependencies.checkCapability ?? requireCapability;
-
-    check(authContext, "web_studio.edit");
+    requireCapability(authContext, "web_studio.edit");
   } catch {
     return emptyResponse(404);
   }

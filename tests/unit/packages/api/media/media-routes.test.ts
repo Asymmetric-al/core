@@ -1,7 +1,7 @@
 import { SupabaseClient } from "../../../../../packages/database/node_modules/@supabase/supabase-js/dist/index.cjs";
 import "../../../helpers/isolated-next-config";
 import { stubSupabasePublicEnv } from "../../../helpers/supabase-public-env";
-import { requireCapability } from "@asym/auth/context";
+import { hasContextCapability } from "@asym/auth/context";
 import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import type { createRequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
 import { randomUUID } from "node:crypto";
@@ -71,8 +71,6 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
   };
 });
 
-const checkCapability = vi.fn(requireCapability);
-
 const startMediaPost = createStartMediaPost(
   mocks.getAuthContext,
   mocks.issueSignedUpload,
@@ -91,7 +89,6 @@ function mediaGet(
 ) {
   return getMedia(request, context, {
     readAuth: mocks.getAuthContext,
-    checkCapability,
     openSession: mocks.createRequestSessionClient,
     readVariant: mocks.readMediaVariant,
   });
@@ -353,6 +350,7 @@ function makeMemberAuth(
 function makeStaffAuth(
   tenantId: string,
   assignmentId: string,
+  staffRole: "development" | null = "development",
 ): AuthenticatedContext {
   const userId = randomUUID();
 
@@ -367,7 +365,7 @@ function makeStaffAuth(
       {
         tenantId,
         role: "staff",
-        staffRole: "development",
+        staffRole,
         isActive: true,
         isTenantAdmin: false,
       },
@@ -378,7 +376,7 @@ function makeStaffAuth(
       tenantId,
       revision: "rev-1",
       membershipRole: "staff",
-      staffRole: "development",
+      staffRole,
       isTenantAdmin: false,
     },
   };
@@ -566,16 +564,12 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
   });
 
   it("refuses with 404 when resolved context lacks web_studio.edit", async () => {
-    const authNoCap = makeStaffAuth(tenantA, assignmentA);
-    const allowed = new Set(["admin.dashboard.access"]);
+    const authNoCap = makeStaffAuth(tenantA, assignmentA, null);
 
-    checkCapability.mockImplementationOnce((ctx, capability) => {
-      requireCapability(ctx, capability);
-
-      if (!allowed.has(capability)) {
-        throw new Error(`Forbidden: missing capability ${capability}`);
-      }
-    });
+    expect(hasContextCapability(authNoCap, "web_studio.edit")).toBe(false);
+    expect(hasContextCapability(authNoCap, "contributions.view_detail")).toBe(
+      true,
+    );
 
     mocks.sessionGetUser.mockResolvedValue({
       data: { user: { id: authNoCap.userId } },
@@ -592,10 +586,6 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
       { params: Promise.resolve({ assetId }) },
     );
 
-    expect(checkCapability).toHaveBeenCalledExactlyOnceWith(
-      authNoCap,
-      "web_studio.edit",
-    );
     expect(response.status).toBe(404);
     expect(mocks.readMediaVariant).not.toHaveBeenCalled();
   });
@@ -1152,7 +1142,6 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
       });
       expect(response.headers.get("cache-control")).toContain("no-store");
       expect(mocks.sessionRpc).toHaveBeenCalledTimes(kind === "staff" ? 1 : 2);
-      expect(checkCapability).not.toHaveBeenCalled();
       expect(mocks.readMediaVariant).not.toHaveBeenCalled();
     },
   );
