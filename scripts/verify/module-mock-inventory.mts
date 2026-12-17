@@ -338,11 +338,31 @@ export function checkModuleMockInventory(
   }
 }
 
+export function moduleMockPolicyOffenders(inventory: MockInventory) {
+  return inventory.entries.filter(
+    (entry) =>
+      entry.kind === "namespace-spy" || entry.category !== "external-boundary",
+  );
+}
+
+export function moduleMockPolicyFailure(offenders: MockEntry[]) {
+  return [
+    ...offenders.map(
+      (entry) =>
+        `${entry.file}:${entry.line}:${entry.column} ${entry.method} ${entry.specifier} ${entry.category}`,
+    ),
+    "Design L6 of openspec/changes/adopt-ultracite-quality-toolchain/design.md lets a test mock only a real external boundary, so repair each mock of a Core-owned module, each mock whose target cannot be read and each namespace spy listed above (section 4.5).",
+  ];
+}
+
 if (import.meta.main) {
   const mode = process.argv[2] ?? "--check";
 
-  if (!["--check", "--write"].includes(mode) || process.argv.length > 3) {
-    throw new Error("Expected --check or --write");
+  if (
+    !["--check", "--write", "--policy"].includes(mode) ||
+    process.argv.length > 3
+  ) {
+    throw new Error("Expected --check, --write or --policy");
   }
 
   const files = execFileSync(
@@ -357,16 +377,24 @@ if (import.meta.main) {
   const current = collectModuleMocks(repo, files);
   const target = path.join(repo, record);
 
+  const offenders =
+    mode === "--policy" ? moduleMockPolicyOffenders(current) : [];
+
   if (mode === "--write") {
     writeFileSync(
       target,
       await formatSource(target, JSON.stringify(current), "trusted"),
     );
-  } else {
+  } else if (mode === "--check") {
     checkModuleMockInventory(current, readFileSync(target, "utf-8"));
   }
 
-  console.log(
-    `Module mock inventory: ${current.summary.total} entries (${current.summary.moduleMocks} module mocks, ${current.summary.namespaceSpies} namespace spies; core-internal=${current.summary.byCategory["core-internal"]}, external-boundary=${current.summary.byCategory["external-boundary"]}, dynamic=${current.summary.byCategory.dynamic})`,
-  );
+  if (offenders.length > 0) {
+    console.error(moduleMockPolicyFailure(offenders).join("\n"));
+    process.exitCode = 1;
+  } else {
+    console.log(
+      `Module mock inventory: ${current.summary.total} entries (${current.summary.moduleMocks} module mocks, ${current.summary.namespaceSpies} namespace spies; core-internal=${current.summary.byCategory["core-internal"]}, external-boundary=${current.summary.byCategory["external-boundary"]}, dynamic=${current.summary.byCategory.dynamic})`,
+    );
+  }
 }
