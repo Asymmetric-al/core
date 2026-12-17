@@ -6056,7 +6056,7 @@
     },
     {
       "file": "tests/unit/packages/api/donor-portal/recurring.test.ts",
-      "line": 186,
+      "line": 213,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -6066,7 +6066,7 @@
     },
     {
       "file": "tests/unit/packages/api/donor-portal/recurring.test.ts",
-      "line": 191,
+      "line": 218,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -6076,7 +6076,7 @@
     },
     {
       "file": "tests/unit/packages/api/donor-portal/recurring.test.ts",
-      "line": 201,
+      "line": 228,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
