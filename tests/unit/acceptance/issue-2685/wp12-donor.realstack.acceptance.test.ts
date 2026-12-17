@@ -85,6 +85,35 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     await db.end();
   });
 
+  it("runs each monthly donor RPC through a guard-owned command with an invoker wrapper", async () => {
+    const names = [
+      "attach_recurring_setup",
+      "cancel_recurring",
+      "change_recurring_amount",
+      "donor_recurring_commitments",
+      "prepare_recurring_pm_setup",
+      "set_recurring_pm",
+    ];
+
+    const result = await db.query<{ name: string }>(
+      `select p.proname as name
+         from pg_catalog.pg_proc p
+         join pg_catalog.pg_proc g on g.proname = p.proname and g.proargtypes = p.proargtypes
+        where p.pronamespace = 'public'::regnamespace
+          and g.pronamespace = 'tenant_guard'::regnamespace
+          and p.proname = any($1::text[])
+          and not p.prosecdef and g.prosecdef and g.proowner = 'tenant_guard'::regrole
+          and has_function_privilege('authenticated', p.oid, 'execute')
+          and has_function_privilege('authenticated', g.oid, 'execute')
+          and not has_function_privilege('anon', g.oid, 'execute')
+          and not has_function_privilege('service_role', g.oid, 'execute')
+        order by p.proname`,
+      [names],
+    );
+
+    expect(result.rows.map((row) => row.name)).toEqual(names);
+  });
+
   it("answers only the signed-in donor's own assignment, never the service role", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db);
@@ -316,8 +345,33 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     workerName?: string,
     cents = 500,
     beforeAttach?: (tenant: string) => Promise<void>,
+    livemode = false,
   ) {
-    const { A } = await seedTwoTenants(db);
+    const { A: seeded } = await seedTwoTenants(db);
+    const A = livemode ? { ...seeded, binding: randomUUID() } : seeded;
+
+    if (livemode) {
+      const intent = randomUUID();
+      await db.query(
+        `INSERT INTO public.payment_onboarding_intents
+          (id,tenant_id,legal_entity_id,livemode,version,status,reason,created_by,assignment_id,provider_account_id,confirmed_at)
+         VALUES ($1,$2,$3,true,1,'confirmed','Monthly fixture',gen_random_uuid(),gen_random_uuid(),$4,now())`,
+        [intent, A.tenant, A.entity, A.account],
+      );
+      await db.query(
+        `INSERT INTO public.payment_provider_accounts
+          (tenant_id,legal_entity_id,provider_account_id,livemode,onboarding_intent_id,confirmed_at)
+         VALUES ($1,$2,$3,true,$4,now())`,
+        [A.tenant, A.entity, A.account, intent],
+      );
+      await db.query(
+        `INSERT INTO public.payment_account_bindings
+          (id,tenant_id,legal_entity_id,version,status,provider_account_ref,livemode,onboarding_intent_id,activated_at)
+         VALUES ($1,$2,$3,1,'active',$4,true,$5,now())`,
+        [A.binding, A.tenant, A.entity, A.account, intent],
+      );
+    }
+
     const owner = await person(db, A, { link: true, donor: true });
 
     const recipient = workerName
@@ -334,7 +388,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     await db.query(
       `insert into public.recurring_groups
       (tenant_id,id,party_id,donor_id,legal_entity_id,binding_id,provider_account_id,livemode,currency,cadence,cover_fees,pm_class,is_anonymous,surface,key_digest,req_digest,needs_proof,commitment_status,commitment_revision)
-      values ($1,$2,$3,$4,$5,$6,$7,false,'usd','monthly',false,'card',false,'website',$2::uuid::text,'digest',false,'active',1)`,
+      values ($1,$2,$3,$4,$5,$6,$7,$8,'usd','monthly',false,'card',false,'website',$2::uuid::text,'digest',false,'active',1)`,
       [
         A.tenant,
         group,
@@ -343,12 +397,13 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         A.entity,
         A.binding,
         A.account,
+        livemode,
       ],
     );
     await db.query(
       `insert into public.recurring_cohorts(tenant_id,id,group_id,binding_id,provider_account_id,livemode,customer_id,ctrl_state,cohort_rev)
-      values($1,$2,$3,$4,$5,false,'cus_Example','managed',1)`,
-      [A.tenant, cohort, group, A.binding, A.account],
+      values($1,$2,$3,$4,$5,$6,'cus_Example','managed',1)`,
+      [A.tenant, cohort, group, A.binding, A.account, livemode],
     );
     await db.query(
       `insert into public.recurring_schedule_epochs(tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date)
@@ -357,8 +412,8 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     );
     await db.query(
       `insert into public.recurring_execution_legs(tenant_id,id,cohort_id,leg_index,binding_epoch,provider_account_id,livemode,sub_id,is_current)
-      values($1,$2,$3,1,1,$4,false,'sub_Example',true)`,
-      [A.tenant, leg, cohort, A.account],
+      values($1,$2,$3,1,1,$4,$5,'sub_Example',true)`,
+      [A.tenant, leg, cohort, A.account, livemode],
     );
     await db.query(
       `insert into public.recurring_lines(tenant_id,id,group_id,legal_entity_id,line_num,fund_id,missionary_id,is_fee_cover,status)
@@ -377,6 +432,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     );
 
     const codes: (string | undefined)[] = [];
+    const dispatched: string[] = [];
     const rpc = callerRpc(db, login);
 
     const portal = donorRecurring({
@@ -387,6 +443,13 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         return answer;
       },
       tenantId: A.tenant,
+      dispatch: {
+        sendOperation: async (id) => {
+          dispatched.push(id);
+
+          return null;
+        },
+      },
       adapter: {
         createSetupIntent: async ({ idempotencyKey }) => {
           await beforeAttach?.(A.tenant);
@@ -452,6 +515,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       leg,
       line,
       portal,
+      dispatched,
       refusal,
       ops,
       revision,
@@ -847,17 +911,34 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         await expect(ops()).resolves.toHaveLength(1);
       }));
 
-    it.each(["pending", "disconnected"])(
-      "keeps the gift readable without controls on a %s binding",
-      (status) =>
+    it.each([
+      { status: "pending", livemode: false },
+      { status: "active", livemode: true },
+      { status: "disconnected", livemode: true },
+    ])(
+      "keeps a $status binding readable without controls when livemode is $livemode",
+      ({ status, livemode }) =>
         inTx(db, async () => {
-          const { A, group, portal, refusal, ops } = await stoppableGift();
+          const { A, group, portal, refusal, ops } = await stoppableGift(
+            undefined,
+            500,
+            undefined,
+            livemode,
+          );
+
           await db.query(
-            "UPDATE public.payment_account_bindings SET status=$3 WHERE tenant_id=$1 AND id=$2",
+            `UPDATE public.payment_account_bindings
+                SET status=$3, disconnected_at=CASE WHEN $3='disconnected' THEN now() END
+              WHERE tenant_id=$1 AND id=$2`,
             [A.tenant, A.binding, status],
           );
           await expect(portal.list()).resolves.toMatchObject([
-            { group_id: group, ctrl_state: "control_lost", can_edit: false },
+            {
+              group_id: group,
+              ctrl_state: "control_lost",
+              can_edit: false,
+              can_request_stop: false,
+            },
           ]);
           await expect(
             refusal(() =>
@@ -867,6 +948,137 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
           await expect(ops()).resolves.toEqual([]);
         }),
     );
+
+    it("records a donor stop after disconnection once, without dispatch or a false cancellation", () =>
+      inTx(db, async () => {
+        const {
+          A,
+          group,
+          cohort,
+          login,
+          portal,
+          request,
+          refusal,
+          ops,
+          dispatched,
+          readStaff,
+          readSupport,
+        } = await monthly();
+
+        const command = { revision: 1, key: randomUUID() };
+        const other = await person(db, A, { link: true, donor: true });
+        const outsider = await donorLogin(db, A, other);
+
+        await db.query(
+          "UPDATE public.payment_account_bindings SET status='disconnected', disconnected_at=now() WHERE tenant_id=$1 AND id=$2",
+          [A.tenant, A.binding],
+        );
+
+        const control = await db.query(
+          "SELECT ctrl_state FROM public.recurring_cohorts WHERE tenant_id=$1 AND id=$2",
+          [A.tenant, cohort],
+        );
+
+        expect(control.rows).toEqual([{ ctrl_state: "control_lost" }]);
+        const before = await portal.list();
+        await expect(refusal(request)).resolves.toBe("55000");
+        await expect(
+          refusal(() => portal.setup(group, { revision: 1 })),
+        ).resolves.toBe("55000");
+        await expect(
+          asCaller(db, outsider, "SELECT public.cancel_recurring($1,$2,1,$3)", [
+            A.tenant,
+            group,
+            command.key,
+          ]),
+        ).resolves.toMatchObject({ ok: false, code: "P0002" });
+        await expect(ops()).resolves.toEqual([]);
+
+        const stop = await portal.cancel(group, command);
+        expect(stop).toMatchObject({
+          outcome: "parked",
+          group_id: group,
+          status: "stop_pending",
+          revision: 2,
+        });
+        expect(before).toMatchObject([
+          {
+            group_id: group,
+            status: "active",
+            amount_cents: 5000,
+            revision: 1,
+            ctrl_state: "control_lost",
+            can_edit: false,
+            can_request_stop: true,
+          },
+        ]);
+
+        const recorded = async () =>
+          (
+            await db.query(
+              `SELECT g.commitment_status, g.commitment_revision, g.cancel_kind, g.cancel_user_id,
+                    g.cancel_at IS NOT NULL AS requested, g.ended_at, g.ended_reason,
+                    o.id, o.cohort_id, o.binding_id, o.provider_account_id, o.request_kind,
+                    o.status, o.park_reason, o.parked_at::text, o.attempts, o.sent_at, o.lease_at
+               FROM public.recurring_groups g
+               JOIN public.recurring_provider_ops o ON o.tenant_id=g.tenant_id AND o.group_id=g.id
+              WHERE g.tenant_id=$1 AND g.id=$2`,
+              [A.tenant, group],
+            )
+          ).rows;
+
+        const saved = await recorded();
+        expect(saved).toEqual([
+          {
+            commitment_status: "stop_pending",
+            commitment_revision: 2,
+            cancel_kind: "donor",
+            cancel_user_id: login.user,
+            requested: true,
+            ended_at: null,
+            ended_reason: null,
+            id: stop.op_id,
+            cohort_id: cohort,
+            binding_id: A.binding,
+            provider_account_id: A.account,
+            request_kind: "cancel_subscription",
+            status: "parked",
+            park_reason: "binding_disconnected",
+            parked_at: expect.any(String),
+            attempts: 0,
+            sent_at: null,
+            lease_at: null,
+          },
+        ]);
+        await expect(portal.cancel(group, command)).resolves.toEqual(stop);
+        expect(dispatched).toEqual([]);
+        const claim = claimArgs(stop.op_id);
+        await expect(
+          service("SELECT public.claim_recurring_op($1,$2) AS answer", [
+            claim.p_op,
+            claim.p_lease,
+          ]),
+        ).resolves.toEqual({ outcome: "not_due", op_id: stop.op_id });
+        await expect(recorded()).resolves.toEqual(saved);
+
+        const pending = {
+          group_id: group,
+          status: "stop_pending",
+          revision: 2,
+          amount_cents: 5000,
+          ctrl_state: "control_lost",
+          stop_failed: false,
+          next_date: null,
+        };
+
+        await expect(portal.list()).resolves.toMatchObject([
+          { ...pending, can_edit: false, can_request_stop: false },
+        ]);
+        await expect(readStaff()).resolves.toMatchObject([pending]);
+        await expect(readSupport()).resolves.toMatchObject([
+          { status: "stop_pending", amount_cents: 5000, next_date: null },
+        ]);
+      }));
 
     it("reports the latest card attempt separately from the confirmed card and never labels an unknown outcome a refusal", () =>
       inTx(db, async () => {

@@ -32,6 +32,14 @@ const intent = {
 const key = randomUUID();
 const confirm = { revision: 2, key, setupId, setupIntentId: intent.id };
 
+const parkedStop = {
+  group_id: groupId,
+  op_id: randomUUID(),
+  outcome: "parked",
+  status: "stop_pending",
+  revision: 3,
+};
+
 function recurringResult(name: string) {
   if (name === "prepare_recurring_pm_setup") {
     return {
@@ -95,6 +103,25 @@ test("creates and binds a setup on the commitment account without exposing the c
     p_setup: setupId,
     p_setup_intent_id: intent.id,
   });
+});
+
+test("records a disconnected donor stop without dispatching a provider operation", async () => {
+  const { adapter, dispatch } = fixture();
+  const rpc = vi.fn(async () => ({ data: parkedStop, error: null }));
+  const portal = donorRecurring({ tenantId, rpc, adapter, dispatch });
+
+  await expect(portal.cancel(groupId, { revision: 2, key })).resolves.toEqual(
+    parkedStop,
+  );
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("cancel_recurring", {
+    p_tenant: tenantId,
+    p_group: groupId,
+    p_rev: 2,
+    p_key: key,
+  });
+  expect(dispatch.sendOperation).not.toHaveBeenCalled();
+  expect(adapter.createSetupIntent).not.toHaveBeenCalled();
+  expect(adapter.retrieveSetupIntent).not.toHaveBeenCalled();
 });
 
 test("uses the verified card only, even when the dispatcher is unavailable", async () => {
@@ -303,10 +330,26 @@ test("allows the signed-in donor to request a stop on their own session", async 
   expect(endpoint.stripe).not.toHaveBeenCalled();
 });
 
-test("returns a bounded first page with a cursor only when another monthly gift exists", async () => {
+test("returns a parked stop as pending without disclosing the operation or calling Stripe", async () => {
   signIn("donor");
+  endpoint.rpc.mockResolvedValueOnce({ data: parkedStop, error: null });
 
-  const rows = Array.from({ length: 51 }, () => ({
+  const response = await routes.cancelRecurring(
+    request(`/${groupId}/cancel`, { revision: 2, key }),
+    { params: Promise.resolve({ groupId }) },
+  );
+
+  expect(response.status).toBe(202);
+  await expect(response.json()).resolves.toEqual({
+    outcome: "parked",
+    status: "stop_pending",
+    revision: 3,
+  });
+  expect(endpoint.stripe).not.toHaveBeenCalled();
+});
+
+function monthlyCommitment() {
+  return {
     group_id: randomUUID(),
     status: "active",
     can_edit: false,
@@ -324,7 +367,34 @@ test("returns a bounded first page with a cursor only when another monthly gift 
     pm_last4: null,
     pm_exp_month: null,
     pm_exp_year: null,
-  }));
+  };
+}
+
+test("keeps the stop permission separate from lost control and edit permission", async () => {
+  signIn("donor");
+  const gift = { ...monthlyCommitment(), ctrl_state: "control_lost" };
+
+  const commitments = [
+    { ...gift, can_request_stop: true },
+    { ...gift, group_id: randomUUID(), can_request_stop: false },
+    { ...gift, group_id: randomUUID() },
+  ];
+
+  endpoint.rpc.mockResolvedValueOnce({ data: commitments, error: null });
+
+  const response = await routes.getDonorRecurring(request(""));
+
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toEqual({
+    commitments,
+    nextCursor: null,
+  });
+});
+
+test("returns a bounded first page with a cursor only when another monthly gift exists", async () => {
+  signIn("donor");
+
+  const rows = Array.from({ length: 51 }, monthlyCommitment);
 
   endpoint.rpc.mockResolvedValueOnce({ data: rows, error: null });
   const page = await routes.getDonorRecurring(request(""));
