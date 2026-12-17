@@ -1,6 +1,6 @@
 ## AL-2685 WP12 donor monthly gifts
 
-The six public functions keep the invoker wrappers from `20270230010000`. Migration `20270233010000` replaces the guarded command bodies. Only a signed-in donor can use these commands for their own linked record.
+Only a signed-in donor can use these commands for their own linked record.
 
 | Function                                                                                | Security | EXECUTE grantees (exact)                |
 | --------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
@@ -25,7 +25,7 @@ The six public functions keep the invoker wrappers from `20270230010000`. Migrat
 | `tenant_guard.prepare_recurring_pm_setup(uuid, uuid, integer)`                          | DEFINER  | `authenticated`, `tenant_guard` (owner) |
 | `tenant_guard.set_recurring_pm(uuid, uuid, uuid, text, jsonb, integer, text)`           | DEFINER  | `authenticated`, `tenant_guard` (owner) |
 
-Each command enters the organization on the caller’s token. The command requires a donor assignment and checks that exact assignment under lock. The donor ID comes from the account link. A mismatched organization or role returns 42501. A missing link gives an empty list or P0002 on writes. Gifts awaiting proof stay hidden.
+Migration `20270233010000_wp12_donor.sql` replaces the six guarded command bodies and keeps the public invoker wrappers from `20270230010000_wp12_schema.sql`. Each command uses the caller’s session and checks the selected donor assignment under lock. The donor ID comes from the account link. A mismatched organization or role returns 42501. A missing link gives an empty list or P0002 on writes. Gifts awaiting proof stay hidden.
 
 The donor can change amounts and cards for managed test-mode gifts on active bindings. Restricted bindings still permit stops. A verified donor can record a stop after disconnection. The request stays parked and the gift stays pending, since the provider may still charge the donor. Pending bindings, live mode and quarantined cohorts refuse new requests. The revision trigger expires unused card setups and preserves applied setups for exact retries.
 
