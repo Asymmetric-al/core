@@ -24,12 +24,13 @@ import {
   organizationNameRefusal,
 } from "@asym/auth/organization-name";
 import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
+import type { parseTenantAddress } from "@asym/auth/tenant-address";
 import {
   APP_BASE_PATHS,
   isServeUnderPathsEnabled,
 } from "@asym/database/document-reload";
 import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
+import type { NextFetchEvent, NextRequest } from "next/server";
 
 import { legacyRedirects } from "./lib/legacy-redirects";
 import { isString } from "./lib/value-guards";
@@ -172,7 +173,11 @@ function refuseNextTraversal(request: NextRequest): NextResponse | null {
   return null;
 }
 
-export async function proxy(request: NextRequest) {
+export async function proxy(
+  request: NextRequest,
+  _event?: NextFetchEvent,
+  parseAddress?: typeof parseTenantAddress,
+) {
   const serviceWorkerRefusal = refuseServiceWorker(request);
 
   if (serviceWorkerRefusal) {
@@ -215,7 +220,11 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!isServeUnderPathsEnabled()) {
-    return await authProxy(withoutFrontHeaders(request));
+    return await authProxy(
+      withoutFrontHeaders(request),
+      undefined,
+      parseAddress,
+    );
   }
 
   const operationsSignIn = await admitOperationsSignIn(request, process.env);
