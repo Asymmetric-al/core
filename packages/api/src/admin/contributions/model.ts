@@ -210,6 +210,10 @@ function normalizeType(
 function normalizePaymentMethod(
   paymentMethod: string | null | undefined,
 ): ContributionGridPaymentMethod {
+  if (paymentMethod === null || paymentMethod === undefined) {
+    return "Other";
+  }
+
   switch (paymentMethod) {
     case "card":
     case "credit_card":
@@ -247,6 +251,10 @@ function normalizePaymentMethod(
 function normalizeSource(
   source: string | null | undefined,
 ): ContributionGridSource {
+  if (source === null || source === undefined) {
+    return "Online";
+  }
+
   switch (source) {
     case "mobile":
     case "Mobile": {
@@ -364,7 +372,7 @@ export function buildContributionGridRow({
   const receiptStatus = shared.receiptStatus;
   const receiptSent = receiptStatus === "sent";
 
-  return {
+  const beforeLineBased = {
     shared,
     id: donation.id,
     donorId: shared.donorId,
@@ -406,9 +414,9 @@ export function buildContributionGridRow({
     stagedGiftId: stagedGift?.id ?? null,
     stagedGiftStatus: normalizeStagedGiftStatus(stagedGift?.status),
     stagedGiftReviewReason: stagedGift?.review_reason ?? null,
-    ...(donation.intake_format === "line_based"
-      ? { isLineBasedGift: true }
-      : {}),
+  };
+
+  const afterLineBased = {
     crmPostStatus: shared.crmPostStatus,
     annualStatementEligible: true,
     entryMethod: normalizeEntryMethod(donation.source),
@@ -422,5 +430,18 @@ export function buildContributionGridRow({
     notes: donation.notes,
     notesPreview: donation.notes?.trim() || donor?.notes?.trim() || null,
     isAnonymous: !donation.donor_id,
+  };
+
+  if (donation.intake_format === "line_based") {
+    return {
+      ...beforeLineBased,
+      isLineBasedGift: true,
+      ...afterLineBased,
+    };
+  }
+
+  return {
+    ...beforeLineBased,
+    ...afterLineBased,
   };
 }

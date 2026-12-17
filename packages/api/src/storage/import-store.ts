@@ -1,5 +1,7 @@
 import "server-only";
 
+import { z } from "zod";
+
 import { getAdminClient } from "@asym/database/supabase/admin";
 
 import {
@@ -84,31 +86,29 @@ async function exactBytes(response: Response, length: number) {
   }
 }
 
-function hasStorageTransport(files: object): files is { fetch: typeof fetch } {
-  return "fetch" in files && typeof files.fetch === "function";
+type SigningBucket = Pick<ReturnType<typeof bucket>, "createSignedUrl">;
+
+const storageTransport = z.object({ fetch: z.function() });
+
+function hasStorageTransport(
+  files: SigningBucket,
+): files is SigningBucket & { fetch: typeof fetch } {
+  return storageTransport.safeParse(files).success;
 }
 
-function missingObject(error: unknown) {
-  if (!error || typeof error !== "object") {
-    return false;
-  }
+const missingMessage = z
+  .string()
+  .regex(/^(?:object not found|no such (?:key|object))\.?$/i);
 
-  if ("code" in error && error.code === "NoSuchKey") {
-    return true;
-  }
-
-  return (
-    (("statusCode" in error && error.statusCode === "404") ||
-      ("status" in error && error.status === 404)) &&
-    "message" in error &&
-    typeof error.message === "string" &&
-    /^(?:object not found|no such (?:key|object))\.?$/i.test(error.message)
-  );
-}
+const missingObject = z.union([
+  z.object({ code: z.literal("NoSuchKey") }),
+  z.object({ statusCode: z.literal("404"), message: missingMessage }),
+  z.object({ status: z.literal(404), message: missingMessage }),
+]);
 
 async function fetchRange(key: string, start: number, maxBytes: number) {
   const signal = AbortSignal.timeout(IMPORT_READ_TIMEOUT_MS);
-  const files = bucket();
+  const files: SigningBucket = bucket();
 
   if (!hasStorageTransport(files)) {
     return null;
@@ -121,7 +121,7 @@ async function fetchRange(key: string, start: number, maxBytes: number) {
 
   const { data, error } = await files.createSignedUrl(key, 60);
 
-  if (!signal.aborted && missingObject(error)) {
+  if (!signal.aborted && missingObject.safeParse(error).success) {
     return "upload_missing" as const;
   }
 
@@ -129,7 +129,7 @@ async function fetchRange(key: string, start: number, maxBytes: number) {
     return null;
   }
 
-  return fetch(data.signedUrl, {
+  return await fetch(data.signedUrl, {
     headers: {
       Range: `bytes=${start}-${start + maxBytes - 1}`,
       "Accept-Encoding": "identity",
@@ -160,7 +160,7 @@ export const importStore: ImportStore = {
 
     const response = await fetchRange(key, start, maxBytes).catch(() => null);
 
-    if (!response) {
+    if (response === null) {
       throw new Error("import_read_failed");
     }
 

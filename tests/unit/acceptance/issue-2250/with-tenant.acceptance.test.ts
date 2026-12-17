@@ -130,7 +130,7 @@ describe("#2250 claims routed through withTenant (criterion 10)", () => {
 
   it("acquireWorkClaim with an invalid tenant id throws before the client is called", async () => {
     await expect(
-      (await claims()).acquireWorkClaim(client as never, input("nope")),
+      (await claims()).acquireWorkClaim(client, input("nope")),
     ).rejects.toThrow();
     expect(rpc).not.toHaveBeenCalled();
   });
@@ -138,7 +138,7 @@ describe("#2250 claims routed through withTenant (criterion 10)", () => {
   it("acquireWorkClaim fails closed on a mismatched echo", async () => {
     answer({ acquired: true, claim_id: CLAIM, tenant_id: B });
     await expect(
-      (await claims()).acquireWorkClaim(client as never, input(A)),
+      (await claims()).acquireWorkClaim(client, input(A)),
     ).rejects.toThrow();
   });
 
@@ -146,10 +146,7 @@ describe("#2250 claims routed through withTenant (criterion 10)", () => {
     const { releaseWorkClaim } = await claims();
 
     const release = () =>
-      releaseWorkClaim(
-        client as never,
-        { tenantId: A, claimId: CLAIM } as never,
-      );
+      releaseWorkClaim(client, { tenantId: A, claimId: CLAIM });
 
     await expect(release()).resolves.toBe(true);
     expect(rpc).toHaveBeenCalledWith(REL, {

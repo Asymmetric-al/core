@@ -63,7 +63,9 @@ export async function runImports(db: WorkerImports, store: ImportStore) {
       idle < IMPORT_ACTIVE_PHASES.length &&
       Date.now() + WRITE_BUDGET_MS < deadline
     ) {
-      const phase = IMPORT_ACTIVE_PHASES[turn++ % IMPORT_ACTIVE_PHASES.length]!;
+      const phase =
+        IMPORT_ACTIVE_PHASES[turn++ % IMPORT_ACTIVE_PHASES.length] ??
+        IMPORT_ACTIVE_PHASES[0];
 
       if (phase === "validate" && Date.now() > latestReadStart) {
         idle++;

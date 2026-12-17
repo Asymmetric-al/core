@@ -6,12 +6,16 @@ import { z } from "zod";
 import { readCommentAuthors } from "./authors";
 import type { CommentAuthor } from "./authors";
 import { runCommand } from "../../shared/command-rpc";
-import { ensureJsonBody } from "../../shared/http-errors";
+import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
 type CommentContext = { params: Promise<{ commentId: string }> };
 
 const NOT_FOUND = "Comment not found";
+
+const updatedCommentSchema = z.looseObject({
+  user_id: z.string().nullable().optional(),
+});
 
 const patchCommentBodySchema = z.object({
   content: z.string().nullable().optional(),
@@ -37,7 +41,7 @@ export const PATCH = withOperation<CommentContext>(
       );
     }
 
-    const comment = await runCommand<{ user_id?: string | null } | null>(
+    const reply = await runCommand(
       sessionClient.rpc(
         "update_admin_post_comment",
         rpcArgs("update_admin_post_comment", {
@@ -49,9 +53,17 @@ export const PATCH = withOperation<CommentContext>(
       { notFound: NOT_FOUND, fallback: "Failed to update comment" },
     );
 
-    if (!comment) {
+    if (reply === null) {
       return NextResponse.json({ error: NOT_FOUND }, { status: 404 });
     }
+
+    const parsed = updatedCommentSchema.safeParse(reply);
+
+    if (!parsed.success) {
+      throw new ApiHttpError(500, "Failed to update comment");
+    }
+
+    const comment = parsed.data;
 
     const authors = comment.user_id
       ? await readCommentAuthors(sessionClient, [comment.user_id])

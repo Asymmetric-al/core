@@ -1,3 +1,4 @@
+import { callerHeaders, offlineCaller, tenantId } from "./offline-supabase";
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -35,54 +36,18 @@ type SourceCodeRpcResponse = {
   error: { code?: string; message: string } | null;
 };
 
-type FakeSessionClient = {
-  from: (table: string) => {
-    select: () => {
-      order: () => Promise<{ data: SourceCodeFixtureRow[]; error: null }>;
-    };
-  };
-  rpc: (fn: string, args: SourceCodeRpcArgs) => Promise<SourceCodeRpcResponse>;
-};
-
 const listResponseSchema = z.object({
   sourceCodes: z.array(z.object({ code: z.string(), label: z.string() })),
 });
 
-type SourceCodeAuthState = {
-  tenantId: string;
-  userId: string;
-  sessionClient: FakeSessionClient | null;
-  capturedCapabilities: (string | undefined)[];
-};
-
-const authState = vi.hoisted((): SourceCodeAuthState => ({
-  tenantId: "00000000-0000-0000-0000-000000000001",
-  userId: "11111111-1111-1111-1111-111111111111",
-  sessionClient: null,
-  capturedCapabilities: [],
-}));
-
-vi.mock("../../src/shared/with-operation", () => ({
-  withOperation: (
-    handler: (ctx: {
-      auth: { tenantId: string; userId: string };
-      request: NextRequest;
-      requestId: string;
-      sessionClient: FakeSessionClient | null;
-    }) => Promise<Response>,
-    options?: { capability?: string },
-  ) => {
-    authState.capturedCapabilities.push(options?.capability);
-
-    return async (request: NextRequest) =>
-      await handler({
-        auth: { tenantId: authState.tenantId, userId: authState.userId },
-        request,
-        requestId: "req-source-codes-test",
-        sessionClient: authState.sessionClient,
-      });
-  },
-}));
+const sourceArgs = z.strictObject({
+  p_tenant_id: z.string(),
+  p_code: z.string().optional(),
+  p_source_code_id: z.string().optional(),
+  p_label: z.string().nullish(),
+  p_is_active: z.boolean().nullish(),
+  p_reason: z.string(),
+});
 
 function makeFakeSession(options: {
   rows?: SourceCodeFixtureRow[];
@@ -90,46 +55,61 @@ function makeFakeSession(options: {
     fn: string,
     args: SourceCodeRpcArgs,
   ) => Promise<SourceCodeRpcResponse>;
-}): FakeSessionClient {
-  const rows = options.rows ?? [];
+}) {
+  offlineCaller(
+    async (url, request) => {
+      if (url.pathname === "/rest/v1/giving_source_codes") {
+        z.literal("code.asc").parse(url.searchParams.get("order"));
 
-  return {
-    from: vi.fn((table: string) => {
-      if (table !== "giving_source_codes") {
-        throw new Error(`Unexpected table ${table}`);
+        return Response.json(options.rows ?? []);
       }
 
-      return {
-        select: () => ({
-          order: async () => ({ data: rows, error: null }),
-        }),
-      };
-    }),
-    rpc: vi.fn(async (fn: string, args: SourceCodeRpcArgs) => {
-      if (options.rpcHandler) {
-        return await options.rpcHandler(fn, args);
+      if (!options.rpcHandler) {
+        throw new Error("Unexpected source code mutation");
       }
 
-      return { data: null, error: null };
-    }),
-  };
+      const result = await options.rpcHandler(
+        url.pathname.replace("/rest/v1/rpc/", ""),
+        sourceArgs.parse(await request.json()),
+      );
+
+      return result.error
+        ? Response.json(result.error, { status: 400 })
+        : Response.json(result.data);
+    },
+    { admin: true },
+  );
 }
 
 describe("Mission Control giving source codes route (Item 8)", () => {
-  it("guards all handlers with contributions.manage_settings on the caller lane", () => {
-    expect(authState.capturedCapabilities).toEqual([
-      "contributions.manage_settings",
-      "contributions.manage_settings",
-      "contributions.manage_settings",
-    ]);
+  it("guards all handlers with contributions.manage_settings on the caller lane", async () => {
+    offlineCaller(() => {
+      throw new Error(
+        "A finance user without settings access reached the handler",
+      );
+    });
+
+    for (const [method, handler] of Object.entries({ GET, POST, PATCH })) {
+      const response = await handler(
+        new NextRequest("https://admin.asymmetric.al/api/admin/source-codes", {
+          method,
+          headers: callerHeaders(),
+        }),
+      );
+
+      expect(response.status).toBe(403);
+      await expect(response.json()).resolves.toMatchObject({
+        error: "Forbidden: requires contributions.manage_settings",
+      });
+    }
   });
 
   it("lists tenant source codes on GET via sessionClient", async () => {
-    authState.sessionClient = makeFakeSession({
+    makeFakeSession({
       rows: [
         {
           id: "00000000-0000-0000-0000-000000000201",
-          tenant_id: authState.tenantId,
+          tenant_id: tenantId,
           code: "spring_2026",
           label: "Spring Appeal",
           is_active: true,
@@ -140,7 +120,9 @@ describe("Mission Control giving source codes route (Item 8)", () => {
     });
 
     const res = await GET(
-      new NextRequest("https://admin.asymmetric.al/api/admin/source-codes"),
+      new NextRequest("https://admin.asymmetric.al/api/admin/source-codes", {
+        headers: callerHeaders(),
+      }),
     );
 
     expect(res.status).toBe(200);
@@ -180,12 +162,12 @@ describe("Mission Control giving source codes route (Item 8)", () => {
       },
     );
 
-    authState.sessionClient = makeFakeSession({ rpcHandler: rpc });
+    makeFakeSession({ rpcHandler: rpc });
 
     const created = await POST(
       new NextRequest("https://admin.asymmetric.al/api/admin/source-codes", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { ...callerHeaders(), "content-type": "application/json" },
         body: JSON.stringify({
           code: "Spring_2026",
           label: "Spring Mailer",
@@ -196,7 +178,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
 
     expect(created.status).toBe(201);
     expect(rpc).toHaveBeenCalledWith("create_giving_source_code", {
-      p_tenant_id: authState.tenantId,
+      p_tenant_id: tenantId,
       p_code: "Spring_2026",
       p_label: "Spring Mailer",
       p_reason: "Launch spring appeal",
@@ -205,7 +187,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
     const dup = await POST(
       new NextRequest("https://admin.asymmetric.al/api/admin/source-codes", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { ...callerHeaders(), "content-type": "application/json" },
         body: JSON.stringify({
           code: "duplicate",
           label: "Dup",
@@ -219,7 +201,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
     const blankReason = await POST(
       new NextRequest("https://admin.asymmetric.al/api/admin/source-codes", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { ...callerHeaders(), "content-type": "application/json" },
         body: JSON.stringify({
           code: "autumn",
           label: "Autumn",
@@ -258,12 +240,12 @@ describe("Mission Control giving source codes route (Item 8)", () => {
       },
     );
 
-    authState.sessionClient = makeFakeSession({ rpcHandler: rpc });
+    makeFakeSession({ rpcHandler: rpc });
 
     const patched = await PATCH(
       new NextRequest("https://admin.asymmetric.al/api/admin/source-codes", {
         method: "PATCH",
-        headers: { "content-type": "application/json" },
+        headers: { ...callerHeaders(), "content-type": "application/json" },
         body: JSON.stringify({
           id: okId,
           is_active: false,
@@ -274,7 +256,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
 
     expect(patched.status).toBe(200);
     expect(rpc).toHaveBeenCalledWith("update_giving_source_code", {
-      p_tenant_id: authState.tenantId,
+      p_tenant_id: tenantId,
       p_source_code_id: okId,
       p_label: null,
       p_is_active: false,
@@ -284,7 +266,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
     const notFound = await PATCH(
       new NextRequest("https://admin.asymmetric.al/api/admin/source-codes", {
         method: "PATCH",
-        headers: { "content-type": "application/json" },
+        headers: { ...callerHeaders(), "content-type": "application/json" },
         body: JSON.stringify({
           id: missingId,
           label: "Renamed",
@@ -298,7 +280,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
     const noFields = await PATCH(
       new NextRequest("https://admin.asymmetric.al/api/admin/source-codes", {
         method: "PATCH",
-        headers: { "content-type": "application/json" },
+        headers: { ...callerHeaders(), "content-type": "application/json" },
         body: JSON.stringify({
           id: okId,
           reason: "Nothing changed",

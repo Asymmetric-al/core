@@ -1,14 +1,13 @@
-import { directContributionCapabilityForAction } from "./action-capabilities";
 import { resolveCorrectionApprovalPolicy } from "./approval-policy";
 import {
   buildCorrectionActionAvailability,
-  CRM_INLINE_CONTRIBUTION_ACTION_TYPES,
+  CONTRIBUTION_OPERATION_CAPABILITY,
+  isContributionOperationActionType,
   isCorrectionRequestActionType,
   viewerCanUseContributionOperation,
 } from "./viewer-action-availability";
 
 import type { ContributionActionAvailability } from "./action-availability";
-import type { ContributionCapability } from "./action-capabilities";
 import type { CorrectionApprovalPolicy } from "./approval-policy";
 import type {
   CrmGiftInlineActionEntry,
@@ -28,15 +27,9 @@ import type {
  */
 
 /** Capability a viewer needs before an operation is surfaced inline. */
-export const INLINE_ACTION_CAPABILITY: Record<
-  CrmGiftInlineActionType,
-  ContributionCapability
-> = Object.fromEntries(
-  CRM_INLINE_CONTRIBUTION_ACTION_TYPES.map((actionType) => [
-    actionType,
-    directContributionCapabilityForAction(actionType),
-  ]),
-) as Record<CrmGiftInlineActionType, ContributionCapability>;
+export const INLINE_ACTION_CAPABILITY = {
+  ...CONTRIBUTION_OPERATION_CAPABILITY,
+};
 
 /**
  * Only low-risk workflow actions are ever promoted to the row's single
@@ -51,9 +44,7 @@ const NEXT_BEST_PRIORITY: CrmGiftInlineActionType[] = [
 export function isInlineContributionActionType(
   actionType: string,
 ): actionType is CrmGiftInlineActionType {
-  return (CRM_INLINE_CONTRIBUTION_ACTION_TYPES as readonly string[]).includes(
-    actionType,
-  );
+  return isContributionOperationActionType(actionType);
 }
 
 export function pickNextBestInlineContributionAction(

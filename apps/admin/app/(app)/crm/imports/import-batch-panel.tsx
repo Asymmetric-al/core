@@ -336,16 +336,16 @@ function BatchActions({ status }: { status: Status }) {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    if (!canReverse(status, now) || !status.reverse_until) {
-      return;
+    let timer: number | undefined;
+
+    if (canReverse(status, now) && status.reverse_until) {
+      const remaining = Date.parse(status.reverse_until) - Date.now();
+
+      timer = window.setTimeout(
+        () => setNow(Date.now()),
+        Math.min(Math.max(remaining, 0), 2_147_483_647),
+      );
     }
-
-    const remaining = Date.parse(status.reverse_until) - Date.now();
-
-    const timer = window.setTimeout(
-      () => setNow(Date.now()),
-      Math.min(Math.max(remaining, 0), 2_147_483_647),
-    );
 
     return () => window.clearTimeout(timer);
   }, [status, now]);

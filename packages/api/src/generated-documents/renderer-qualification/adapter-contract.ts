@@ -4,7 +4,7 @@ import {
   isQualificationRecord,
 } from "./canonical";
 
-import type { QualificationValue } from "./canonical";
+import type { QualificationFields, QualificationValue } from "./canonical";
 import type { RendererAdapterContract } from "./types";
 
 const ADAPTER_CONTRACT_DIGEST_KIND = "phase-18-renderer-adapter-contract";
@@ -116,7 +116,13 @@ const protocolContract = {
 export const PHASE_18_RENDERER_ADAPTER_CONTRACT =
   deepFreezeContract(protocolContract);
 
-export function digestRendererAdapterContract(contract: unknown): string {
+export function digestRendererAdapterContract<T>(
+  contract: object &
+    (
+      | QualificationValue
+      | (keyof T extends never ? never : QualificationFields<T>)
+    ),
+): string {
   return digestQualificationValue({
     kind: ADAPTER_CONTRACT_DIGEST_KIND,
     serializer_version: RENDERER_QUALIFICATION_SERIALIZER_VERSION,
@@ -133,17 +139,17 @@ type ProtocolValue =
   | readonly string[]
   | { readonly [key: string]: ProtocolValue };
 
-function isProtocolArray(
-  value: QualificationValue,
-): value is readonly QualificationValue[] {
+function isProtocolArray(value: ProtocolValue): value is readonly string[];
+function isProtocolArray(value: unknown): value is readonly unknown[];
+function isProtocolArray(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);
 }
 
-function hasExactProtocolValue(
-  actual: QualificationValue,
-  expected: ProtocolValue,
+function hasExactProtocolValue<Expected extends ProtocolValue>(
+  actual: unknown,
+  expected: Expected,
   ancestors = new WeakSet(),
-): boolean {
+): actual is Expected {
   if (actual === expected) {
     return true;
   }

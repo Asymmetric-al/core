@@ -13,6 +13,7 @@ import type {
   Status,
   SignedUpload,
 } from "./contract";
+import type { Json } from "@asym/database/types";
 
 const batch = { p_batch_id: z.uuid() };
 const reason = { ...batch, p_reason: z.string().trim().min(1) };
@@ -75,7 +76,7 @@ export function readImport(db: HumanImports, query: URLSearchParams) {
 export async function changeImport(
   db: HumanImports,
   sign: ImportStore["sign"],
-  input: unknown,
+  input: Json,
 ): Promise<Status | SignedUpload> {
   const command = methodSchema.parse(input);
 
@@ -88,19 +89,23 @@ export async function changeImport(
     }
 
     case "start_import_dry_run": {
-      return db.start_import_dry_run(command.args);
+      return await db.start_import_dry_run(command.args);
     }
 
     case "commit_import": {
-      return db.commit_import(command.args);
+      return await db.commit_import(command.args);
     }
 
     case "reverse_import": {
-      return db.reverse_import(command.args);
+      return await db.reverse_import(command.args);
     }
 
     case "resume_import": {
-      return db.resume_import(command.args);
+      return await db.resume_import(command.args);
+    }
+
+    default: {
+      throw new SyntaxError("Invalid import request.");
     }
   }
 }

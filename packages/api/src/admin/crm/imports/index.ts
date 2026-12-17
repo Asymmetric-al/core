@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { IMPORT_CAPABILITY } from "./contract";
+import type { SignedUpload, Status } from "./contract";
 import { humanImports, ImportRpcError } from "./rpc";
 import { changeImport, readImport } from "./service";
 import { withOperation } from "../../../shared/with-operation";
@@ -15,7 +16,7 @@ const access = {
 
 const headers = { "Cache-Control": "private, no-store" };
 
-async function respond(run: () => Promise<unknown>) {
+async function respond(run: () => Promise<Status | SignedUpload>) {
   try {
     return NextResponse.json(await run(), { headers });
   } catch (error) {
@@ -45,7 +46,7 @@ async function respond(run: () => Promise<unknown>) {
 
 export const GET = withOperation(
   async ({ sessionClient, request }) =>
-    respond(() =>
+    await respond(() =>
       readImport(
         humanImports(sessionClient),
         new URL(request.url).searchParams,
@@ -56,12 +57,13 @@ export const GET = withOperation(
 
 export const POST = withOperation(
   async ({ sessionClient, request }) =>
-    respond(async () =>
-      changeImport(
-        humanImports(sessionClient),
-        signImportUpload,
-        await request.json(),
-      ),
+    await respond(
+      async () =>
+        await changeImport(
+          humanImports(sessionClient),
+          signImportUpload,
+          z.json().parse(await request.json()),
+        ),
     ),
   access,
 );

@@ -58,9 +58,9 @@ export const canonicalizeDocumentPurposeValue =
     ? (value: unknown): string => JSON.stringify(reverseCanonicalize(value))
     : real.canonicalizeDocumentPurposeValue;
 
-export const digestDocumentPurposeValue =
+export const digestDocumentPurposeValue: typeof real.digestDocumentPurposeValue =
   mutation === "canonical_order"
-    ? (value: unknown): string =>
+    ? (value): string =>
         createHash("sha256")
           .update(canonicalizeDocumentPurposeValue(value))
           .digest("hex")

@@ -12,7 +12,7 @@ export const importSchedule = inngest.createFunction(
     concurrency: [{ limit: 1 }],
   },
   async () =>
-    runImports(
+    await runImports(
       workerImports(requireWorkflowAdminClient("import_schedule")),
       importStore,
     ),

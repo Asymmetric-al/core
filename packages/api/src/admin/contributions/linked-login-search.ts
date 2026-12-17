@@ -43,7 +43,7 @@ async function organizationLinksAfter(
     throw new ApiHttpError(500, error.message);
   }
 
-  return (data ?? []) as LinkRow[];
+  return data ?? [];
 }
 
 async function linksOfMatchingLogins(
@@ -142,7 +142,13 @@ export async function donorIdsLinkedToMatchingLogins(
         LINKED_LOGIN_MATCH_CAP - donorIds.length,
       )),
     );
-    after = links[links.length - 1]!.user_id;
+    const lastLink = links.at(-1);
+
+    if (!lastLink) {
+      break;
+    }
+
+    after = lastLink.user_id;
   }
 
   return donorIds;
