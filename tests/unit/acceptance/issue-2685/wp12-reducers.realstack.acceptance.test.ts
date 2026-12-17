@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   adoptInvoiceCase,
+  staffCancelArgs,
   staffCommitmentsArgs,
 } from "../../../../packages/api/src/admin/recurring/service";
 import {
@@ -1892,6 +1893,81 @@ describe.skipIf(!ADMIN_URL)(
         expect(await giftsOf(A)).toEqual([]);
         expect(await opsOf(A)).toEqual([]);
         expect(await tasksOf(A)).toEqual([]);
+      }));
+
+    it("keeps a requested stop pending across an unpaid report until cancellation is confirmed", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { status: "past_due" });
+        const finance = await staff(db, A, "finance");
+
+        const args = staffCancelArgs(A.tenant, c.group, {
+          reason: "Donor requested a stop",
+          revision: 1,
+          key: randomUUID(),
+        });
+
+        const request = outcomeOf(
+          await asCaller(
+            db,
+            finance,
+            "SELECT public.cancel_recurring_staff($1,$2,$3,$4,$5) AS r",
+            [
+              args.p_tenant,
+              args.p_group,
+              args.p_reason,
+              args.p_rev,
+              args.p_key,
+            ],
+          ),
+        );
+
+        expect(request).toMatchObject({
+          outcome: "stop_requested",
+          status: "stop_pending",
+          revision: 2,
+        });
+
+        const unpaid = await subscriptionEvent(c, "unpaid", {
+          created: T0 + 2,
+        });
+
+        expect(unpaid).toMatchObject({
+          outcome: "applied",
+          p_status: "unpaid",
+          status: "stop_pending",
+        });
+        expect(await groupOf(c)).toMatchObject({
+          status: "stop_pending",
+          ended_reason: null,
+          cancel_kind: "staff",
+          revision: 2,
+        });
+        expect(
+          await rows(
+            "SELECT p_status FROM public.recurring_execution_legs WHERE tenant_id = $1 AND id = $2",
+            [A.tenant, c.leg],
+          ),
+        ).toEqual([{ p_status: "unpaid" }]);
+
+        const down = migrationBody(
+          "supabase/migrations/rollback_20270234010000_wp12_staff_msn.sql",
+        );
+
+        await db.query("SAVEPOINT pending_stop");
+        await expect(db.query(down)).rejects.toMatchObject({
+          code: "55000",
+          message: expect.stringMatching(/stops still need confirmation/i),
+        });
+        await db.query("ROLLBACK TO SAVEPOINT pending_stop");
+        expect(
+          await subscriptionEvent(c, "canceled", { created: T0 + 3 }),
+        ).toMatchObject({ status: "cancelled", p_status: "canceled" });
+        expect(await groupOf(c)).toMatchObject({
+          status: "cancelled",
+          ended_reason: "staff_cancelled",
+          revision: 3,
+        });
       }));
 
     it("a subscription that goes past due, recovers and goes past due again shows each state; trialing and paused change nothing; the provider's cancellation after failed renewals ends the commitment", () =>
