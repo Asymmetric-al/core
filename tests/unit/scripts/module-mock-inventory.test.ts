@@ -17,6 +17,7 @@ import {
   collectModuleMocks,
   moduleMockPolicyFailure,
   moduleMockPolicyOffenders,
+  workspacePackageNames,
 } from "../../../scripts/verify/module-mock-inventory.mts";
 
 function scan(files: Record<string, string>) {
@@ -51,6 +52,92 @@ describe("MK-1 module mock inventory", () => {
       classifySpecifier("../../../../packages/ui/node_modules/recharts"),
     ).toBe("external-boundary");
     expect(classifySpecifier(null)).toBe("dynamic");
+  });
+
+  it("classifies a path through node_modules by the package after its last node_modules", () => {
+    expect(
+      classifySpecifier(
+        "../../apps/admin/node_modules/@asym/api/shared/http-errors",
+      ),
+    ).toBe("core-internal");
+    expect(classifySpecifier("node_modules/@asym/ui/components/button")).toBe(
+      "core-internal",
+    );
+    expect(
+      classifySpecifier(
+        "../node_modules/@payloadcms/ui/node_modules/@asym/lib/format",
+      ),
+    ).toBe("core-internal");
+    expect(
+      classifySpecifier("../node_modules/@asym/ui/node_modules/recharts"),
+    ).toBe("external-boundary");
+    expect(
+      classifySpecifier(
+        "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
+      ),
+    ).toBe("external-boundary");
+  });
+
+  it("classifies a workspace package outside the @asym scope as Core-owned", () => {
+    const packages = ["give-hope-tools"];
+
+    expect(
+      classifySpecifier("../node_modules/give-hope-tools/index.js", packages),
+    ).toBe("core-internal");
+    expect(classifySpecifier("give-hope-tools", packages)).toBe(
+      "core-internal",
+    );
+    expect(classifySpecifier("give-hope-tools/lib/run", packages)).toBe(
+      "core-internal",
+    );
+    expect(
+      classifySpecifier("../node_modules/give-hope-toolset/index.js", packages),
+    ).toBe("external-boundary");
+    expect(classifySpecifier("give-hope-toolset", packages)).toBe(
+      "external-boundary",
+    );
+  });
+
+  it("reads the workspace package names from the workspaces' manifests", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "module-mock-workspaces-"));
+
+    const write = (file: string, contents: string) => {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), contents);
+    };
+
+    try {
+      write(
+        "package.json",
+        JSON.stringify({ name: "root", workspaces: ["apps/*", "tooling/one"] }),
+      );
+      write("apps/a/package.json", JSON.stringify({ name: "@asym/a" }));
+      write("apps/b/package.json", JSON.stringify({ name: "plain-name" }));
+      write("apps/README.md", "# Apps\n");
+      mkdirSync(path.join(root, "apps/no-manifest"));
+      write("tooling/one/package.json", JSON.stringify({ name: "@asym/one" }));
+
+      expect(workspacePackageNames(root)).toEqual([
+        "@asym/a",
+        "@asym/one",
+        "plain-name",
+      ]);
+
+      write(
+        "package.json",
+        JSON.stringify({ workspaces: { packages: ["apps/*"] } }),
+      );
+      expect(() => workspacePackageNames(root)).toThrow(/workspaces/);
+
+      write("package.json", JSON.stringify({ workspaces: ["apps/**"] }));
+      expect(() => workspacePackageNames(root)).toThrow(/apps\/\*\*/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+
+    expect(workspacePackageNames(path.resolve("."))).toEqual(
+      expect.arrayContaining(["@asym/api", "@asym/missionary-app"]),
+    );
   });
 
   it("collects module mocks and namespace spies sorted deterministically", () => {
@@ -193,6 +280,7 @@ describe("design L6 module mock policy", () => {
           `vi.doMock("../lib/auth", () => ({}));`,
           `vi.mock(import("@/lib/client"), () => ({}));`,
           `vi.mock("@payload-config", () => ({}));`,
+          `vi.mock("../../apps/admin/node_modules/@asym/api/shared/http-errors");`,
         ].join("\n"),
       }),
     );
@@ -233,6 +321,12 @@ describe("design L6 module mock policy", () => {
         line: 6,
         method: "vi.mock",
         specifier: "@payload-config",
+        category: "core-internal",
+      },
+      {
+        line: 7,
+        method: "vi.mock",
+        specifier: "../../apps/admin/node_modules/@asym/api/shared/http-errors",
         category: "core-internal",
       },
     ]);
