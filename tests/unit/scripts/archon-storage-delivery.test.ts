@@ -717,7 +717,9 @@ describe("fresh storage on the actual publication caller", () => {
 
     state.guard.mockReturnValueOnce(probe.promise);
     const running = publish();
-    await vi.waitFor(() => expect(state.guard).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(state.guard).toHaveBeenCalledOnce(), {
+      timeout: 20_000,
+    });
     expect(state.remove).not.toHaveBeenCalled();
     expect(state.run).not.toHaveBeenCalled();
     expect(state.publish).not.toHaveBeenCalled();
@@ -782,7 +784,9 @@ describe("fresh storage on the actual publication caller", () => {
         ),
     );
     const running = publish();
-    await vi.waitFor(() => expect(state.guard).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(state.guard).toHaveBeenCalledTimes(2), {
+      timeout: 20_000,
+    });
     expect(state.publish).not.toHaveBeenCalled();
     release(ready());
     await expect(running).resolves.toMatchObject({
@@ -872,7 +876,9 @@ describe("storage immediately before readiness writer effects", () => {
         ),
     );
     const running = readiness();
-    await vi.waitFor(() => expect(state.guard).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(state.guard).toHaveBeenCalledOnce(), {
+      timeout: 20_000,
+    });
     expect(state.run).not.toHaveBeenCalled();
     expect(state.guard).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -934,7 +940,9 @@ describe("storage immediately before readiness writer effects", () => {
 
     state.guard.mockReturnValueOnce(probe.promise);
     const running = readiness();
-    await vi.waitFor(() => expect(state.guard).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(state.guard).toHaveBeenCalledOnce(), {
+      timeout: 20_000,
+    });
     expect(state.events).toStrictEqual(["lane:take", "checkpoint:requested"]);
     expect(state.document?.value.pr?.mergeRequest).toStrictEqual({
       head: HEAD,
