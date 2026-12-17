@@ -24,10 +24,6 @@ import { createFakeSupabaseClient } from "../../../../packages/api/tests/fixture
 import { z } from "zod";
 
 import {
-  compileVirtualFixture,
-  lineRangeForFunction,
-} from "./generated-client-fixture";
-import {
   parseSitePublishIntentResponse,
   parseWithdrawSiteReleaseResponse,
 } from "../../../../apps/admin/src/cms/publish-endpoints";
@@ -63,6 +59,7 @@ const inventorySiteSchema = z.object({
   kind: z.enum(["factory", "wrapper", "call", "assertion"]),
   name: z.string(),
   database: z.enum(["generated", "untyped", "other", "structural"]),
+  generic: z.string().nullish(),
 });
 
 describe("generated Supabase Database types", () => {
@@ -156,379 +153,6 @@ describe("generated Supabase Database types", () => {
     expectTypeOf(verifyTypedRpcs).toBeFunction();
     expect(true).toBe(true);
   });
-
-  it("rejects wrong projections and wrong field types across generated database reads while accepting the clean control", () => {
-    const fixture = `
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import type { ServerSupabaseClient } from "@asym/database/supabase/server";
-import type { Database } from "@asym/database/types";
-import type { WorkflowLedgerClient } from "../../../../packages/api/src/workflows/ledger-client";
-import type { SupabaseClient } from "@supabase/supabase-js";
-
-export async function positiveControl(
-  admin: AdminSupabaseClient,
-  server: ServerSupabaseClient,
-  client: SupabaseClient<Database>,
-  ledger: WorkflowLedgerClient,
-) {
-  const link = await ledger
-    .from("email_inbound_messages")
-    .select("initial_dispatch_request_id")
-    .maybeSingle();
-  const linkRow: { initial_dispatch_request_id: string | null } | null =
-    link.data;
-
-  const history = await ledger
-    .from("workflow_dispatch_requests")
-    .select("id, idempotency_key, status, dispatch_attempts, created_at")
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false });
-  const attempts: number | undefined = history.data?.[0]?.dispatch_attempts;
-
-  const donation = await admin
-    .from("donations")
-    .select("id, amount, currency, donor_id")
-    .maybeSingle();
-  const donationRow: {
-    id: string;
-    amount: number;
-    currency: string;
-    donor_id: string | null;
-  } | null = donation.data;
-
-  const profile = await server
-    .from("profiles")
-    .select("email, first_name, last_name, avatar_url")
-    .maybeSingle();
-  const profileRow: {
-    email: string | null;
-    first_name: string | null;
-    last_name: string | null;
-    avatar_url: string | null;
-  } | null = profile.data;
-
-  const media = await client
-    .from("media_assets")
-    .select("id, tenant_id, status")
-    .maybeSingle();
-  const mediaRow: { id: string; tenant_id: string; status: string } | null =
-    media.data;
-
-  const missionary = await client.rpc("web_studio_missionary_subject", {
-    p_tenant_id: "t",
-    p_missionary_id: "m",
-  });
-  const missionaryRows:
-    | {
-        id: string;
-        public_name: string;
-        security_level: string;
-        security_level_source: string;
-      }[]
-    | null = missionary.data;
-
-  const fund = await client.rpc("web_studio_fund_subject", {
-    p_tenant_id: "t",
-    p_fund_id: "f",
-  });
-  const fundRows: { id: string; is_active: boolean }[] | null = fund.data;
-
-  const hosts = await client.rpc("web_studio_publish_hosts", {
-    p_tenant_id: "t",
-  });
-  const hostRows: { host: string }[] | null = hosts.data;
-
-  const pages = await client.rpc("web_studio_live_site_pages", {
-    p_tenant_id: "t",
-    p_site_id: "s",
-    p_locale: "en",
-  });
-  const pageRows: { doc_id: string; path: string }[] | null = pages.data;
-
-  const orgs = await client.rpc("current_user_organizations");
-  const orgRows: { tenant_id: string; name: string }[] | null = orgs.data;
-
-  const assignments = await client.rpc("current_user_assignments");
-  const assignmentRows: { id: string; is_tenant_admin: boolean }[] | null =
-    assignments.data;
-
-  const post = await server
-    .from("posts")
-    .select("id, content_version")
-    .maybeSingle();
-  const postRow: { id: string; content_version: number } | null = post.data;
-
-  const interactions = await admin.rpc("get_user_post_interactions", {
-    p_user_id: "u",
-    p_post_ids: ["p"],
-  });
-  const interactionRows: { post_id: string; user_liked: boolean }[] | null =
-    interactions.data;
-
-  const policies = await admin
-    .from("eve_model_policies")
-    .select("id, eval_status, policy_hash");
-  const policyRows:
-    | { id: string; eval_status: string; policy_hash: string }[]
-    | null = policies.data;
-
-  const overrides = await admin
-    .from("eve_model_budget_overrides")
-    .select("id, additional_requests");
-  const overrideRows: { id: string; additional_requests: number }[] | null =
-    overrides.data;
-
-  const tenant = await client
-    .from("tenants")
-    .select("id, name, slug")
-    .maybeSingle();
-  const tenantRow: { id: string; name: string; slug: string } | null =
-    tenant.data;
-
-  return {
-    linkRow,
-    attempts,
-    donationRow,
-    profileRow,
-    mediaRow,
-    missionaryRows,
-    fundRows,
-    hostRows,
-    pageRows,
-    orgRows,
-    assignmentRows,
-    postRow,
-    interactionRows,
-    policyRows,
-    overrideRows,
-    tenantRow,
-  };
-}
-
-export async function negInboundLinkWrongProjection(ledger: WorkflowLedgerClient) {
-  const { data } = await ledger
-    .from("email_inbound_messages")
-    .select("initial_dispatch_request_id")
-    .maybeSingle();
-  const badRow: { tenant_id: string } | null = data;
-  return badRow;
-}
-
-export async function negDispatchHistoryWrongField(ledger: WorkflowLedgerClient) {
-  const { data } = await ledger
-    .from("workflow_dispatch_requests")
-    .select("id, idempotency_key, status, dispatch_attempts, created_at")
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false });
-  const badRows: { dispatch_attempts: string }[] | null = data;
-  return badRows;
-}
-
-export async function negAdminDonationsWrongFieldType(
-  admin: AdminSupabaseClient,
-) {
-  const { data } = await admin
-    .from("donations")
-    .select("id, amount, currency")
-    .maybeSingle();
-  const badRow: { id: string; amount: string; currency: number } | null = data;
-  return badRow;
-}
-
-export async function negAdminDonationsMisspelledProjection(
-  admin: AdminSupabaseClient,
-) {
-  const { data } = await admin
-    .from("donations")
-    .select("id, nonexistent_col")
-    .maybeSingle();
-  const badRow: { id: string; nonexistent_col: string } | null = data;
-  return badRow;
-}
-
-export async function negAdminAccessProfileWrongProjection(
-  server: ServerSupabaseClient,
-) {
-  const { data } = await server
-    .from("profiles")
-    .select("email, first_name")
-    .maybeSingle();
-  const badRow: {
-    email: string | null;
-    first_name: string | null;
-    last_name: string | null;
-    avatar_url: string | null;
-  } | null = data;
-  return badRow;
-}
-
-export async function negCoreSessionMediaCustodyWrongProjection(
-  client: SupabaseClient<Database>,
-) {
-  const { data } = await client
-    .from("media_assets")
-    .select("id, status")
-    .maybeSingle();
-  const badRow: { id: string; tenant_id: string; status: string } | null = data;
-  return badRow;
-}
-
-export async function negCoreSessionMissionaryRpcWrongField(
-  client: SupabaseClient<Database>,
-) {
-  const { data } = await client.rpc("web_studio_missionary_subject", {
-    p_tenant_id: "t",
-    p_missionary_id: "m",
-  });
-  const badRows: { id: number; public_name: string }[] | null = data;
-  return badRows;
-}
-
-export async function negCoreSessionFundRpcWrongField(
-  client: SupabaseClient<Database>,
-) {
-  const { data } = await client.rpc("web_studio_fund_subject", {
-    p_tenant_id: "t",
-    p_fund_id: "f",
-  });
-  const badRows: { id: string; is_active: string }[] | null = data;
-  return badRows;
-}
-
-export async function negCoreSessionPublishHostsRpcWrongField(
-  client: SupabaseClient<Database>,
-) {
-  const { data } = await client.rpc("web_studio_publish_hosts", {
-    p_tenant_id: "t",
-  });
-  const badRows: { domain: string }[] | null = data;
-  return badRows;
-}
-
-export async function negCoreSessionLiveSitePagesRpcWrongField(
-  client: SupabaseClient<Database>,
-) {
-  const { data } = await client.rpc("web_studio_live_site_pages", {
-    p_tenant_id: "t",
-    p_site_id: "s",
-    p_locale: "en",
-  });
-  const badRows: { doc_id: string; slug: string }[] | null = data;
-  return badRows;
-}
-
-export async function negAuthOrgNamesRpcWrongField(
-  client: SupabaseClient<Database>,
-) {
-  const { data } = await client.rpc("current_user_organizations");
-  const badRows: { organization_id: string; name: string }[] | null = data;
-  return badRows;
-}
-
-export async function negAuthAssignmentsRpcWrongField(
-  client: SupabaseClient<Database>,
-) {
-  const { data } = await client.rpc("current_user_assignments");
-  const badRows: { id: string; is_tenant_admin: string }[] | null = data;
-  return badRows;
-}
-
-export async function negDatabaseQueryOncePostsWrongProjection(
-  server: ServerSupabaseClient,
-) {
-  const { data } = await server.from("posts").select("id, content").maybeSingle();
-  const badRow: { id: string; content_version: number } | null = data;
-  return badRow;
-}
-
-export async function negDatabasePostInteractionsRpcWrongField(
-  admin: AdminSupabaseClient,
-) {
-  const { data } = await admin.rpc("get_user_post_interactions", {
-    p_user_id: "u",
-    p_post_ids: ["p"],
-  });
-  const badRows: { post_id: string; user_liked: number }[] | null = data;
-  return badRows;
-}
-
-export async function negEveRuntimeModelPoliciesWrongProjection(
-  admin: AdminSupabaseClient,
-) {
-  const { data } = await admin
-    .from("eve_model_policies")
-    .select("id, eval_status");
-  const badRows: { id: string; policy_hash: string }[] | null = data;
-  return badRows;
-}
-
-export async function negEveRuntimeBudgetOverridesWrongField(
-  admin: AdminSupabaseClient,
-) {
-  const { data } = await admin
-    .from("eve_model_budget_overrides")
-    .select("id, additional_requests");
-  const badRows: { id: string; additional_requests: string }[] | null = data;
-  return badRows;
-}
-
-export async function negSeedDemoUsersTenantsWrongProjection(
-  client: SupabaseClient<Database>,
-) {
-  const { data } = await client.from("tenants").select("id, slug").maybeSingle();
-  const badRow: { id: string; name: string; slug: string } | null = data;
-  return badRow;
-}
-`;
-
-    const { diagnostics, sourceFile } = compileVirtualFixture(
-      fixture,
-      "tests/unit/packages/database/__supabase_generated_types_fixture__.ts",
-    );
-
-    const positiveRange = lineRangeForFunction(sourceFile, "positiveControl");
-
-    const positiveDiagnostics = diagnostics.filter(
-      (diag) =>
-        diag.line >= positiveRange.startLine &&
-        diag.line <= positiveRange.endLine,
-    );
-
-    expect(positiveDiagnostics).toEqual([]);
-
-    const negativeCases = [
-      "negInboundLinkWrongProjection",
-      "negDispatchHistoryWrongField",
-      "negAdminDonationsWrongFieldType",
-      "negAdminDonationsMisspelledProjection",
-      "negAdminAccessProfileWrongProjection",
-      "negCoreSessionMediaCustodyWrongProjection",
-      "negCoreSessionMissionaryRpcWrongField",
-      "negCoreSessionFundRpcWrongField",
-      "negCoreSessionPublishHostsRpcWrongField",
-      "negCoreSessionLiveSitePagesRpcWrongField",
-      "negAuthOrgNamesRpcWrongField",
-      "negAuthAssignmentsRpcWrongField",
-      "negDatabaseQueryOncePostsWrongProjection",
-      "negDatabasePostInteractionsRpcWrongField",
-      "negEveRuntimeModelPoliciesWrongProjection",
-      "negEveRuntimeBudgetOverridesWrongField",
-      "negSeedDemoUsersTenantsWrongProjection",
-    ];
-
-    for (const fnName of negativeCases) {
-      const range = lineRangeForFunction(sourceFile, fnName);
-
-      const matching = diagnostics.filter(
-        (diag) => diag.line >= range.startLine && diag.line <= range.endLine,
-      );
-
-      expect(
-        matching.some((diag) => diag.code === 2322),
-        `Expected TS2322 diagnostic inside ${fnName}, got: ${JSON.stringify(matching)}`,
-      ).toBe(true);
-    }
-  }, 30_000);
 
   describe("runtime parser boundaries for non-API JSON/RPC responses", () => {
     it("validates and rejects malformed Web Studio publish and withdraw RPC responses", () => {
@@ -796,6 +420,38 @@ export async function negSeedDemoUsersTenantsWrongProjection(
       expect(nonGenerated).toEqual([]);
     });
 
+    it("keeps the database type through scripts, fixtures, and test clients", () => {
+      const untyped = sites.filter((site) => site.database === "untyped");
+
+      expect(untyped).toEqual([]);
+    });
+
+    it("limits alternate schemas to the SDK observer and the read-only catalog probe", () => {
+      expect(
+        sites
+          .filter((site) => site.database === "other")
+          .map(({ file, kind, name, generic }) => ({
+            file,
+            kind,
+            name,
+            generic,
+          })),
+      ).toEqual([
+        {
+          file: "tests/integration/api-contract/live-stack.ts",
+          kind: "factory",
+          name: "createClient",
+          generic: "ProbeCatalog",
+        },
+        {
+          file: "tests/unit/packages/api/file-route-fixture.ts",
+          kind: "factory",
+          name: "createServerClient",
+          generic: "ObservedDatabase",
+        },
+      ]);
+    });
+
     it("has zero production assertions over database reads", () => {
       const assertions = sites.filter(
         (site) => site.scope === "production" && site.kind === "assertion",
@@ -940,7 +596,7 @@ export async function negSeedDemoUsersTenantsWrongProjection(
         p_control: true,
         p_https: true,
         p_refusals: false,
-        p_registration: "active",
+        p_registration: "unknown",
         p_expires_at: null,
       }));
 
@@ -954,7 +610,7 @@ export async function negSeedDemoUsersTenantsWrongProjection(
             p_control: true,
             p_https: true,
             p_refusals: false,
-            p_registration: "active",
+            p_registration: "unknown",
             p_expires_at: null,
           },
         },

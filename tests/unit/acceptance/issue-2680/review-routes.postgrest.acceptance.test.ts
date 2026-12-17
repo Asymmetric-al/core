@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { NextRequest } from "next/server";
@@ -871,12 +872,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ).rows[0],
       );
 
-      const admin = createClient(readText(url), readText(service), {
+      const admin = createClient<Database>(readText(url), readText(service), {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
       try {
-        const listed = (key: string) =>
+        type PostKey = "post_id" | "post_comments_same_tenant_post_fkey";
+
+        const listed = (key: PostKey) =>
           admin
             .from("post_comments")
             .select(
@@ -886,7 +889,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             .order("created_at", { ascending: false })
             .order("id", { ascending: true });
 
-        const one = (key: string) =>
+        const one = (key: PostKey) =>
           admin
             .from("post_comments")
             .select(`*, post:posts!${key}(tenant_id)`)

@@ -61,7 +61,6 @@ import * as givingReceipts from "../../../../packages/api/src/giving/receipts";
 import { sessionCookiePolicy } from "../../../../packages/database/session-cookie";
 
 import type { NextConfig } from "next";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@asym/database/types";
 
 const signIn = vi.hoisted(() => ({
@@ -71,15 +70,15 @@ const signIn = vi.hoisted(() => ({
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The retired PDF proxy probe requires a signed-in staff session without contacting Supabase Auth and checks getUser and check_staff_session in order.
 vi.mock("@supabase/ssr", async (importOriginal) => {
-  const actual = await importOriginal<{
-    createServerClient: (...args: unknown[]) => SupabaseClient<Database>;
-  }>();
+  const actual = await importOriginal<typeof import("@supabase/ssr")>();
 
-  const createServerClient = (...args: unknown[]) => {
+  const createServerClient = (
+    ...args: Parameters<(typeof actual)["createServerClient"]>
+  ) => {
     const who = signIn.as;
 
     if (!who) {
-      return actual.createServerClient(...args);
+      return actual.createServerClient<Database>(...args);
     }
 
     return {
@@ -523,6 +522,7 @@ describe.skipIf(!ADMIN_URL)(
               contributionId: s.donation,
               command: {
                 type: "amount_correction",
+                // @ts-expect-error AL-2728: The retired payload must still return 410 before any receipt work.
                 payload: { amount: 2000, receiptDelivery },
               },
               reason: "Corrected amount",
@@ -581,6 +581,7 @@ describe.skipIf(!ADMIN_URL)(
               contributionId: s.donation,
               command: {
                 type: "amount_correction",
+                // @ts-expect-error AL-2728: The retired payload must still return 410 before any receipt work.
                 payload: { amount: 2100, receiptDelivery },
               },
               reason: "Historical correction",
@@ -656,6 +657,7 @@ describe.skipIf(!ADMIN_URL)(
             contributionId: s.donation,
             command: {
               type: "amount_correction",
+              // @ts-expect-error AL-2728: The retired payload must still return 410 before any receipt work.
               payload: { amount: 1900 },
             },
             reason: "Approved",

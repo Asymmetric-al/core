@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { callerFetch } from "../admin/organization-funds-fixture";
 import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 import { NextRequest } from "next/server";
@@ -37,13 +38,13 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
 
   return {
     ...sdk,
-    createClient: (...args: Parameters<typeof sdk.createClient>) => {
+    createClient: (...args: Parameters<typeof sdk.createClient<Database>>) => {
       if (args[1] === "add-partner-forbidden") {
         h.serviceKeyUsed();
         throw new Error("Unexpected service-role client");
       }
 
-      return sdk.createClient(...args);
+      return sdk.createClient<Database>(...args);
     },
   };
 });

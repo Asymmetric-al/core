@@ -113,17 +113,6 @@ type LoginLabel = {
   email: string | null;
 };
 
-type StagedGiftRow = {
-  id: string;
-  donation_id: string;
-  fund_id: string | null;
-  missionary_id: string | null;
-  status: string | null;
-  review_reason: string | null;
-  receipt_status: string | null;
-  crm_post_status: string | null;
-};
-
 const PENDING_STATUSES = ["pending", "processing"] as const;
 
 /**
@@ -204,7 +193,7 @@ async function resolveMatchingDonorIds(
   }
 
   const donorIds = new Set<string>(
-    ((donorsResult.data ?? []) as { id: string }[]).map((row) => row.id),
+    (donorsResult.data ?? []).map((row) => row.id),
   );
 
   for (const id of linkedDonorIds) {
@@ -480,7 +469,7 @@ async function fetchContributionRelations(
     throw new ApiHttpError(500, stagedGiftsResult.error.message);
   }
 
-  const donorRows = (donorsResult.data ?? []) as DonorRow[];
+  const donorRows: DonorRow[] = donorsResult.data ?? [];
 
   const loginByParty = await linkedLoginsByParty(
     sessionClient,
@@ -504,7 +493,7 @@ async function fetchContributionRelations(
     profileIds,
   );
 
-  const stagedGiftRows = (stagedGiftsResult.data ?? []) as StagedGiftRow[];
+  const stagedGiftRows = stagedGiftsResult.data ?? [];
 
   return {
     donorsById: new Map(donorRows.map((donor) => [donor.id, donor])),

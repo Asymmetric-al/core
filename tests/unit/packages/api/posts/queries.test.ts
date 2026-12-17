@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
@@ -11,7 +12,7 @@ type ReactionResult = {
 function createReactionClient(results: Record<string, ReactionResult>) {
   const requests: URL[] = [];
 
-  const supabase = createClient("https://example.test", "unit-test", {
+  const supabase = createClient<Database>("https://example.test", "unit-test", {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
       fetch: async (input) => {

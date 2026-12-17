@@ -1,5 +1,9 @@
-import { createFakeSupabaseClient } from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
-import type { Database, Tables } from "@asym/database/types";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictTableClient } from "../../../../../../packages/api/tests/fixtures/strict-table-client";
+import type { Database, JsonObject, Tables } from "@asym/database/types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -9,6 +13,7 @@ import {
 } from "../../../../../../packages/api/src/reads/member-care";
 
 const TENANT_ID = "00000000-0000-0000-0000-000000000001";
+const OTHER_TENANT_ID = "00000000-0000-0000-0000-000000000002";
 const MEMBER_ID = "33333333-3333-4333-8333-333333333333";
 const ACTOR_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -36,6 +41,7 @@ type LastContacts = {
 type Activity = Pick<
   Tables<"member_care_activities">,
   | "id"
+  | "tenant_id"
   | "missionary_id"
   | "author_user_id"
   | "author_name_snapshot"
@@ -58,7 +64,31 @@ afterEach(() => {
 function createFakeSession() {
   const rpcRows: QueryResult<DirectoryFixture> = { data: [], error: null };
   const lastContactsData: QueryResult<LastContacts> = { data: [], error: null };
-  const activity: QueryResult<Activity> = { data: [], error: null };
+  const activity: Activity[] = [];
+
+  const requirements: Pick<
+    Tables<"member_care_requirements">,
+    "id" | "tenant_id" | "missionary_id" | "activity_type" | "interval_days"
+  >[] = [];
+
+  const privateNotes: Pick<
+    Tables<"member_care_private_notes">,
+    | "id"
+    | "tenant_id"
+    | "missionary_id"
+    | "author_user_id"
+    | "content"
+    | "created_at"
+  >[] = [];
+
+  const rows = {
+    member_care_activities: activity,
+    member_care_goals: [],
+    member_care_private_notes: privateNotes,
+    member_care_requirements: requirements,
+  };
+
+  const tables = strictTableClient<JsonObject>(rows);
   const reads = new Map<string, URLSearchParams[]>();
   const rpc: unknown[] = [];
 
@@ -66,6 +96,10 @@ function createFakeSession() {
     try {
       const request = new Request(input, init);
       const url = new URL(request.url);
+
+      if (url.origin !== FAKE_SUPABASE_URL) {
+        throw new Error(`Unexpected care destination ${url.origin}`);
+      }
 
       if (
         request.method === "POST" &&
@@ -85,25 +119,31 @@ function createFakeSession() {
       queries.push(url.searchParams);
       reads.set(table, queries);
 
-      switch (table) {
-        case "missionaries": {
-          return Response.json(lastContactsData.data);
-        }
+      if (table === "missionaries") {
+        return Response.json(lastContactsData.data);
+      }
 
-        case "member_care_activities": {
-          return Response.json(activity.data);
-        }
+      if (!Object.hasOwn(rows, table)) {
+        throw new Error(`Unexpected care table ${table}`);
+      }
 
-        case "member_care_private_notes":
-        case "member_care_goals":
-        case "member_care_requirements": {
-          return Response.json([]);
-        }
+      const query = tables.from(table);
 
-        default: {
-          throw new Error(`Unexpected care table ${table}`);
+      for (const [key, value] of url.searchParams) {
+        if (key === "select") {
+          query.select(value);
+        } else if (key === "order" && value.endsWith(".desc")) {
+          query.order(value.slice(0, -5), { ascending: false });
+        } else if (key === "limit" && /^\d+$/.test(value)) {
+          query.limit(Number(value));
+        } else if (value.startsWith("eq.")) {
+          query.eq(key, value.slice(3));
+        } else {
+          throw new Error(`Unexpected care filter ${key}=${value}`);
         }
       }
+
+      return Response.json((await query).data);
     } catch (error) {
       rejected.push(error);
       throw error;
@@ -116,6 +156,8 @@ function createFakeSession() {
     rpcRows,
     lastContactsData,
     activity,
+    requirements,
+    privateNotes,
     rpc,
   };
 }
@@ -157,18 +199,24 @@ describe("Member Care read truth", () => {
         pastoral_note: [{ occurred_at: "2026-01-10T12:00:00Z" }],
       },
     ];
-    fake.activity.data = [
-      {
-        id: "post",
-        missionary_id: MEMBER_ID,
-        author_user_id: ACTOR_ID,
-        author_name_snapshot: "Care Worker",
-        type: "pastoral_note",
-        title: "Care thread update",
-        description: "Team note",
-        occurred_at: "2026-04-11T10:00:00Z",
-      },
-    ];
+
+    const post: Activity = {
+      id: "post",
+      tenant_id: TENANT_ID,
+      missionary_id: MEMBER_ID,
+      author_user_id: ACTOR_ID,
+      author_name_snapshot: "Care Worker",
+      type: "pastoral_note",
+      title: "Care thread update",
+      description: "Team note",
+      occurred_at: "2026-04-11T10:00:00Z",
+    };
+
+    fake.activity.push(post, {
+      ...post,
+      id: "foreign-post",
+      tenant_id: OTHER_TENANT_ID,
+    });
   });
 
   it("reads each member's latest contacts independently of the feed with tenant-scoped embeds", async () => {
@@ -277,12 +325,41 @@ describe("Member Care read truth", () => {
   });
 
   it("keeps profile activities and private notes scoped to the requested member and actor", async () => {
-    await readMemberCarePersonDetail(
+    const own = { tenant_id: TENANT_ID, missionary_id: MEMBER_ID };
+    const foreign = { ...own, tenant_id: OTHER_TENANT_ID };
+
+    const note = {
+      ...own,
+      author_user_id: ACTOR_ID,
+      content: "Care plan",
+      created_at: "2026-04-12T10:00:00Z",
+    };
+
+    fake.requirements.push(
+      { ...own, id: "check-in", activity_type: "check_in", interval_days: 7 },
+      {
+        ...foreign,
+        id: "foreign-check-in",
+        activity_type: "check_in",
+        interval_days: 14,
+      },
+    );
+    fake.privateNotes.push(
+      { ...note, id: "note" },
+      { ...note, ...foreign, id: "foreign-note" },
+      { ...note, id: "other-author", author_user_id: "other-worker" },
+    );
+
+    const detail = await readMemberCarePersonDetail(
       fake.client,
       TENANT_ID,
       MEMBER_ID,
       ACTOR_ID,
     );
+
+    expect(detail.activities.map(({ id }) => id)).toEqual(["post"]);
+    expect(detail.requirements.map(({ id }) => id)).toEqual(["check-in"]);
+    expect(detail.privateNotes.map(({ id }) => id)).toEqual(["note"]);
     expect(fake.rpc).toContainEqual({
       p_tenant_id: TENANT_ID,
       p_personnel_id: MEMBER_ID,

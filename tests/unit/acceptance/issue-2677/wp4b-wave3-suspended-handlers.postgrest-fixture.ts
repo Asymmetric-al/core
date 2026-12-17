@@ -1,4 +1,4 @@
-import type { Json } from "@asym/database/types";
+import type { Database, Json } from "@asym/database/types";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
@@ -301,7 +301,7 @@ export function suspendedHandlersFixture() {
       assert.isDefined(url);
       assert.isDefined(service);
 
-      const removed = await createClient(url, service, {
+      const removed = await createClient<Database>(url, service, {
         auth: { persistSession: false, autoRefreshToken: false },
       })
         .storage.from("email-assets")

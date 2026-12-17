@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 
@@ -13,7 +14,7 @@ import * as contributionOperationsStore from "../../../../../packages/api/src/ad
 
 describe("contribution action dependency factory", () => {
   it("does not wire retired CRM posting, legacy human refund, or legacy correction operations", () => {
-    const client = createClient("https://example.test", "unit-test", {
+    const client = createClient<Database>("https://example.test", "unit-test", {
       auth: { persistSession: false, autoRefreshToken: false },
       global: {
         fetch: async () => {

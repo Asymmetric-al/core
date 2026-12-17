@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 
+import { censusTables, databaseFactories } from "./client-runtime-sdk.mts";
 import {
   createTrackedFixtureRows,
   createTrackedFixtureUser,
@@ -85,8 +86,11 @@ async function verify(input) {
     new URL("../../../packages/database/package.json", import.meta.url),
   );
 
-  const { createClient } = require("@supabase/supabase-js");
-  const { createServerClient } = require("@supabase/ssr");
+  const { createClient, createServerClient } = databaseFactories(
+    require("@supabase/supabase-js").createClient,
+    require("@supabase/ssr").createServerClient,
+  );
+
   let simulateLostResponse = input.simulateLostUserCreationResponse === true;
   let simulateLostTableResponse = input.simulateLostTableCreationResponse;
 
@@ -230,7 +234,7 @@ async function verify(input) {
   const census = async (validate = successful) => {
     const counts = {};
     await Promise.all(
-      ["tenants", "profiles", "funds"].map(async (table) => {
+      censusTables.map(async (table) => {
         const result = await admin.from(table).select("id", {
           count: "exact",
           head: true,

@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 
-import { createClient } from "@supabase/supabase-js";
+import { createDatabaseClient } from "../lib/database-client.mts";
 
 import {
   assertMatchingDonorAvatarTarget,
@@ -187,7 +187,7 @@ async function main() {
     expectedProjectRef: options.expectedProjectRef,
   });
 
-  const client = createClient(supabaseUrl, apiKey, {
+  const client = createDatabaseClient(supabaseUrl, apiKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,

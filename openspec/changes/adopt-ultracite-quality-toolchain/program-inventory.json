@@ -15,13 +15,13 @@
     "vendored": "Unpacked third-party distributions.",
     "fixture": "Base UI browser fixtures outside that program's fixed include list (L9 keeps the program as it is). workspace-main.tsx needs Missionary's @/, which conflicts with the directory's @/ for the UI package (E40)."
   },
-  "trackedFiles": 6087,
+  "trackedFiles": 6095,
   "counts": {
-    "compiled": 2845,
+    "compiled": 2847,
     "compiled-elsewhere": 31,
     "negative-fixture": 4,
     "evidence": 3,
-    "lint-context": 3093,
+    "lint-context": 3099,
     "none": 111
   },
   "programs": [
@@ -61,7 +61,7 @@
       "config": "packages/api/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/api)",
-      "trackedMembers": 891,
+      "trackedMembers": 892,
       "importedOnly": 138,
       "reason": "Workspace program."
     },
@@ -149,8 +149,8 @@
       "config": "scripts/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 28,
-      "importedOnly": 15,
+      "trackedMembers": 30,
+      "importedOnly": 16,
       "reason": "Root configuration, scripts or tooling program (L9)."
     },
     {
@@ -189,8 +189,8 @@
       "config": "tests/tsconfig.json",
       "role": "lint-context",
       "gate": "typed lint",
-      "trackedMembers": 3889,
-      "importedOnly": 1652,
+      "trackedMembers": 3896,
+      "importedOnly": 1653,
       "reason": "Central tests that need no workspace alias (E40), with allowJs so imported scripts keep inferred types. Lint context only (L9): typed lint checks it strictly; it is not compiled as a gate until #2732 (Central test compiler coverage)."
     },
     {
@@ -353,7 +353,7 @@
     },
     {
       "path": "packages/api/**",
-      "files": 753,
+      "files": 754,
       "class": "compiled",
       "roots": "packages/api/tsconfig.json",
       "kind": ""
@@ -437,7 +437,7 @@
     },
     {
       "path": "scripts/**",
-      "files": 13,
+      "files": 14,
       "class": "compiled",
       "roots": "scripts/tsconfig.json",
       "kind": ""
@@ -514,7 +514,7 @@
     },
     {
       "path": "tests/**",
-      "files": 2224,
+      "files": 2230,
       "class": "lint-context",
       "roots": "tests/tsconfig.json",
       "kind": ""

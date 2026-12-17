@@ -133,7 +133,7 @@ const transport = callerTransport(caller, async (input, init) => {
 });
 
 function observeBucket() {
-  const { storage } = createServerClient(
+  const { storage } = createServerClient<Database>(
     "http://127.0.0.1:54321",
     "test-anon-key",
     { cookies: { getAll: () => [] } },

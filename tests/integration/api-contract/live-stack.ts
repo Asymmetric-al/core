@@ -12,7 +12,7 @@
  * (set by `stack.mjs test`), which turns a missing stack into a failure.
  */
 import { createClient } from "@supabase/supabase-js";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClientOptions } from "@supabase/supabase-js";
 import type { Database, JsonObject } from "../../../packages/database/types";
 import { jsonObjectSchema } from "../../../packages/database/types/json";
 import { isRecord } from "../../../packages/api/src/shared/json-coerce";
@@ -68,14 +68,13 @@ export function describeLive(
  * PostgREST. supabase-js addresses `<url>/rest/v1`; the fetch below maps that
  * prefix onto the bare PostgREST URL and changes nothing else.
  */
-export function dataApiClient(
-  stack: LiveStack,
-  token: string,
-  headers?: Record<string, string>,
-) {
-  const base = "http://api-contract.invalid";
+const base = "http://api-contract.invalid";
 
-  return createClient<Database>(base, token, {
+function dataApiOptions(
+  stack: LiveStack,
+  headers?: Record<string, string>,
+): SupabaseClientOptions<"public"> {
+  return {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
       ...(headers && { headers }),
@@ -88,14 +87,59 @@ export function dataApiClient(
           init,
         ),
     },
-  });
+  };
 }
 
-export const serviceClient = (stack: LiveStack): SupabaseClient =>
-  dataApiClient(stack, mintToken({ role: "service_role" }, stack.jwtSecret));
+export function dataApiClient(
+  stack: LiveStack,
+  token: string,
+  headers?: Record<string, string>,
+) {
+  return createClient<Database>(base, token, dataApiOptions(stack, headers));
+}
+
+export type DataApiClient = ReturnType<typeof dataApiClient>;
+
+type ProbeCatalog = Record<
+  string,
+  {
+    Tables: { [_ in never]: never };
+    Views: Record<string, { Row: JsonObject; Relationships: [] }>;
+    Functions: { [_ in never]: never };
+  }
+>;
+
+function tokenFor(stack: LiveStack, claims: JwtClaims) {
+  return mintToken(claims, stack.jwtSecret);
+}
+
+export function sweepClients(
+  stack: LiveStack,
+  claims: JwtClaims,
+  headers?: Record<string, string>,
+) {
+  const token = tokenFor(stack, claims);
+  const options = dataApiOptions(stack, headers);
+  const catalog = createClient<ProbeCatalog>(base, token, options);
+
+  function probeRelation(
+    schema: string | null,
+    table: string,
+  ): Pick<ReturnType<typeof catalog.from>, "select"> {
+    return (schema === null ? catalog : catalog.schema(schema)).from(table);
+  }
+
+  return {
+    client: createClient<Database>(base, token, options),
+    probeRelation,
+  };
+}
+
+export const serviceClient = (stack: LiveStack) =>
+  dataApiClient(stack, tokenFor(stack, { role: "service_role" }));
 
 export const anonClient = (stack: LiveStack) =>
-  dataApiClient(stack, mintToken({ role: "anon" }, stack.jwtSecret));
+  dataApiClient(stack, tokenFor(stack, { role: "anon" }));
 
 const authUser = z.looseObject({
   id: z.string(),
@@ -126,7 +170,7 @@ export const claimsClient = (
   stack: LiveStack,
   claims: JwtClaims,
   headers?: Record<string, string>,
-) => dataApiClient(stack, mintToken(claims, stack.jwtSecret), headers);
+) => dataApiClient(stack, tokenFor(stack, claims), headers);
 
 /** A client signed in as `userId`, with the claims GoTrue would issue. */
 export async function userClient(

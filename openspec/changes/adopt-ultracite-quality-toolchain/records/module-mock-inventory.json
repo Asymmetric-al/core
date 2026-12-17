@@ -1,14 +1,14 @@
 {
   "summary": {
-    "total": 334,
-    "moduleMocks": 334,
+    "total": 333,
+    "moduleMocks": 333,
     "namespaceSpies": 0,
     "byCategory": {
       "core-internal": 0,
-      "external-boundary": 334,
+      "external-boundary": 333,
       "dynamic": 0
     },
-    "byWorkspace": { "tests": 334 },
+    "byWorkspace": { "tests": 333 },
     "byExternalSpecifier": {
       "@supabase/ssr": 78,
       "next/headers": 59,
@@ -56,7 +56,6 @@
       "@stripe/react-stripe-js": 1,
       "@stripe/stripe-js": 1,
       "@supabase-labs/tanstack-db": 1,
-      "dotenv": 1,
       "next/link": 1,
       "web-vitals": 1
     }
@@ -364,7 +363,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2680/review-routes.postgrest.acceptance.test.ts",
-      "line": 42,
+      "line": 43,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -374,7 +373,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
-      "line": 73,
+      "line": 72,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1364,7 +1363,7 @@
     },
     {
       "file": "tests/unit/auth/doorway-invitation.test.ts",
-      "line": 157,
+      "line": 158,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1374,7 +1373,7 @@
     },
     {
       "file": "tests/unit/auth/doorway-invitation.test.ts",
-      "line": 162,
+      "line": 163,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1864,7 +1863,7 @@
     },
     {
       "file": "tests/unit/auth/supabase-response-headers.test.ts",
-      "line": 106,
+      "line": 107,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2534,7 +2533,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/staff-clients.ts",
-      "line": 20,
+      "line": 38,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2544,7 +2543,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/staff-clients.ts",
-      "line": 33,
+      "line": 51,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2564,7 +2563,7 @@
     },
     {
       "file": "tests/unit/packages/api/bearer-first-session-reads.test.ts",
-      "line": 44,
+      "line": 45,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2574,7 +2573,7 @@
     },
     {
       "file": "tests/unit/packages/api/domains/operator-domain-routes.test.ts",
-      "line": 50,
+      "line": 51,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2604,7 +2603,7 @@
     },
     {
       "file": "tests/unit/packages/api/donor-portal/billing-lookup-error.test.ts",
-      "line": 35,
+      "line": 36,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2614,7 +2613,7 @@
     },
     {
       "file": "tests/unit/packages/api/donor-portal/billing-unavailable.test.ts",
-      "line": 25,
+      "line": 26,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2624,7 +2623,7 @@
     },
     {
       "file": "tests/unit/packages/api/donor-portal/billing-unavailable.test.ts",
-      "line": 41,
+      "line": 42,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2634,7 +2633,7 @@
     },
     {
       "file": "tests/unit/packages/api/donor-portal/billing-unavailable.test.ts",
-      "line": 58,
+      "line": 59,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2654,7 +2653,7 @@
     },
     {
       "file": "tests/unit/packages/api/invitations/accept.test.ts",
-      "line": 34,
+      "line": 35,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2664,7 +2663,7 @@
     },
     {
       "file": "tests/unit/packages/api/invitations/accept.test.ts",
-      "line": 64,
+      "line": 65,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2704,7 +2703,7 @@
     },
     {
       "file": "tests/unit/packages/api/missionary-portal/add-partner.test.ts",
-      "line": 35,
+      "line": 36,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2714,7 +2713,7 @@
     },
     {
       "file": "tests/unit/packages/api/missionary-portal/workspace-routes.test.ts",
-      "line": 62,
+      "line": 64,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2764,7 +2763,7 @@
     },
     {
       "file": "tests/unit/packages/api/operator-mfa-verify-limit.test.ts",
-      "line": 49,
+      "line": 50,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2784,7 +2783,7 @@
     },
     {
       "file": "tests/unit/packages/api/scope-refused-answers.test.ts",
-      "line": 36,
+      "line": 37,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2794,7 +2793,7 @@
     },
     {
       "file": "tests/unit/packages/api/scope-refused-answers.test.ts",
-      "line": 53,
+      "line": 54,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2894,7 +2893,7 @@
     },
     {
       "file": "tests/unit/packages/database/session-cookie.test.ts",
-      "line": 56,
+      "line": 57,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3384,17 +3383,7 @@
     },
     {
       "file": "tests/unit/scripts/supabase-env-smoke.test.ts",
-      "line": 25,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "dotenv",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/supabase-env-smoke.test.ts",
-      "line": 28,
+      "line": 31,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

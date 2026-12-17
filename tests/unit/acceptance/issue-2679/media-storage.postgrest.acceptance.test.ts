@@ -367,7 +367,7 @@ describe.skipIf(!required && !configured)(
 
       const capturedCookies = new Map<string, string>();
 
-      const ssrClient = createServerClient(mediaUrl, uploadKey, {
+      const ssrClient = createServerClient<Database>(mediaUrl, uploadKey, {
         cookies: {
           getAll: () =>
             [...capturedCookies.entries()].map(([name, value]) => ({
@@ -810,7 +810,7 @@ describe.skipIf(!required && !configured)(
       const originalBytes = new Uint8Array(await createDirtyJpeg(32, 16));
 
       try {
-        const uploader = createClient(mediaUrl, uploadKey, {
+        const uploader = createClient<Database>(mediaUrl, uploadKey, {
           global: {
             headers: {
               Authorization: `Bearer ${staffA.accessToken}`,
@@ -873,7 +873,7 @@ describe.skipIf(!required && !configured)(
       );
       createdStorageKeys.add(started.stagingPath);
 
-      const userClient = createClient(mediaUrl, uploadKey, {
+      const userClient = createClient<Database>(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -1052,7 +1052,7 @@ describe.skipIf(!required && !configured)(
 
       const started = uploadStart.parse(await startRes.json());
 
-      const anonStorageClient = createClient(mediaUrl, uploadKey, {
+      const anonStorageClient = createClient<Database>(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -1072,7 +1072,7 @@ describe.skipIf(!required && !configured)(
 
       await trackAssetKeys(asset);
 
-      const signedInClient = createClient(mediaUrl, uploadKey, {
+      const signedInClient = createClient<Database>(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
         global: {
           headers: {
@@ -1185,7 +1185,7 @@ describe.skipIf(!required && !configured)(
 
         const sJson = uploadStart.parse(await s.json());
 
-        const c = createClient(mediaUrl, uploadKey, {
+        const c = createClient<Database>(mediaUrl, uploadKey, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
 
@@ -1514,7 +1514,7 @@ describe.skipIf(!required && !configured)(
     });
 
     it("refuses over-limit bytes, MIME and pixels at all three layers and keeps 25 MP w1600 under 4.5 MB (1030, W6-R5)", async () => {
-      const signedInClient = createClient(mediaUrl, uploadKey, {
+      const signedInClient = createClient<Database>(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
         global: {
           headers: {
@@ -1541,7 +1541,7 @@ describe.skipIf(!required && !configured)(
 
       expect(gifCmd.error?.code).toBe("22023");
 
-      const anonStorage = createClient(mediaUrl, uploadKey, {
+      const anonStorage = createClient<Database>(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -1761,7 +1761,7 @@ describe.skipIf(!required && !configured)(
     it("proves idempotent finalize across all objects, brand-new concurrent finalize, surviving shared bytes on delete, and mid-finalize tombstone key retention (1031, W6-R15)", async () => {
       const jpg = await createDirtyJpeg(800, 600, { r: 30, g: 90, b: 170 });
 
-      const anonStorage = createClient(mediaUrl, uploadKey, {
+      const anonStorage = createClient<Database>(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -2337,7 +2337,7 @@ describe.skipIf(!required && !configured)(
     });
 
     it("AL-2679 PR 1 local Storage proof: late-delete generation race, #2773 variant-bytes mismatch, shared/legacy purge, half-way exists() retry, and disposable guard", async () => {
-      const anonStorage = createClient(mediaUrl, uploadKey, {
+      const anonStorage = createClient<Database>(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -2696,7 +2696,7 @@ describe.skipIf(!required && !configured)(
       const editorKey = `editor/${tenantA}/${staffA.id}/${randomUUID()}.jpg`;
       const emailKey = `email-assets/${tenantA}/probe/${randomUUID()}.jpg`;
 
-      const donorStorageClient = createClient(mediaUrl, uploadKey, {
+      const donorStorageClient = createClient<Database>(mediaUrl, uploadKey, {
         global: {
           headers: {
             Authorization: `Bearer ${donorA.accessToken}`,
@@ -2704,7 +2704,7 @@ describe.skipIf(!required && !configured)(
         },
       });
 
-      const staffStorageClient = createClient(mediaUrl, uploadKey, {
+      const staffStorageClient = createClient<Database>(mediaUrl, uploadKey, {
         global: {
           headers: {
             Authorization: `Bearer ${staffA.accessToken}`,
@@ -2712,7 +2712,7 @@ describe.skipIf(!required && !configured)(
         },
       });
 
-      const anonStorage = createClient(mediaUrl, uploadKey, {
+      const anonStorage = createClient<Database>(mediaUrl, uploadKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 

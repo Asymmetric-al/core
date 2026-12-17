@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import {
   assert,
@@ -112,7 +113,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
       const options = args[2];
 
       if (options.global?.headers) {
-        return actual.createServerClient(...args);
+        return actual.createServerClient<Database>(...args);
       }
 
       return {

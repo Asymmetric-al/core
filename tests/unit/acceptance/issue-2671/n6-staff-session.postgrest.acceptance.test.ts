@@ -2,6 +2,12 @@ import { z } from "zod";
 import { readRow, readRows } from "../../../fixtures/pg-results";
 import { randomBytes, randomUUID } from "node:crypto";
 
+import { rpcArgs } from "@asym/database/types";
+import type {
+  Database,
+  NullableRpcArgs,
+  RpcFunctionName,
+} from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import {
@@ -15,6 +21,22 @@ import {
 } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../scripts/lib/psql.mjs";
+
+type Commands<Scope extends "p_tenant_id" | "p_personnel_id"> = {
+  [
+    Name in RpcFunctionName as Scope extends keyof NullableRpcArgs<Name>
+      ? Name
+      : never
+  ]?: Omit<NullableRpcArgs<Name>, Scope>;
+};
+
+function* commandEntries<T extends object>(commands: T) {
+  for (const name in commands) {
+    if (Object.hasOwn(commands, name)) {
+      yield { name, args: commands[name] };
+    }
+  }
+}
 
 const api = process.env.N4_SIGN_IN_IT_URL ?? "";
 const anon = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
@@ -47,7 +69,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
     log_care_activity: { p_type: "contact", p_content: "Fixture" },
     upsert_care_requirement: { p_activity_type: "contact", p_interval_days: 5 },
     set_manual_attention_flag: { p_manual_attention: true },
-  };
+  } satisfies Commands<"p_personnel_id">;
 
   let staffEmail: string;
   const options = { auth: { persistSession: false, autoRefreshToken: false } };
@@ -57,7 +79,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
   let connected = false;
 
   async function signIn(email: string) {
-    const client = createClient(api, anon, options);
+    const client = createClient<Database>(api, anon, options);
 
     const { data, error } = await client.auth.signInWithPassword({
       email,
@@ -87,7 +109,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
 
   async function identity(role: "staff" | "missionary" | "donor") {
     const email = `n6-session-${randomUUID()}@example.test`;
-    const admin = createClient(api, service, options);
+    const admin = createClient<Database>(api, service, options);
 
     const { data, error } = await admin.auth.admin.createUser({
       email,
@@ -120,7 +142,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
   }
 
   function as(session: typeof first, org: string = tenant) {
-    return createClient(api, anon, {
+    return createClient<Database>(api, anon, {
       ...options,
       accessToken: async () => session.token,
       global: { headers: { "x-asym-tenant": org } },
@@ -130,7 +152,11 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
   async function reads(session: typeof first) {
     const sizes = [];
 
-    for (const table of ["donors", "donations", "site_release_heads"]) {
+    for (const table of [
+      "donors",
+      "donations",
+      "site_release_heads",
+    ] satisfies (keyof Database["public"]["Tables"])[]) {
       const { data, error } = await as(session)
         .from(table)
         .select("tenant_id")
@@ -355,10 +381,11 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
 
       const signOut =
         ending === "signed out"
-          ? await createClient(api, service, options).auth.admin.signOut(
-              first.token,
-              "local",
-            )
+          ? await createClient<Database>(
+              api,
+              service,
+              options,
+            ).auth.admin.signOut(first.token, "local")
           : undefined;
 
       expect(signOut?.error).toBe(ending === "signed out" ? null : undefined);
@@ -394,13 +421,16 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         approve_ministry_update: { p_post_id: null, p_version: null },
         delete_media_asset: { p_asset_id: null },
         contain_media_asset: { p_asset_id: null, p_reason: null },
-      };
+      } satisfies Commands<"p_tenant_id">;
 
-      for (const [name, args] of Object.entries(commands)) {
-        const { error } = await as(first).rpc(name, {
-          ...args,
-          p_tenant_id: tenant,
-        });
+      for (const { name, args } of commandEntries(commands)) {
+        const { error } = await as(first).rpc(
+          name,
+          rpcArgs(name, {
+            ...args,
+            p_tenant_id: tenant,
+          }),
+        );
 
         expect(error, name).toMatchObject({
           code: "42501",
@@ -448,7 +478,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
       [first.id],
     );
 
-    for (const [name, args] of Object.entries(careCalls)) {
+    for (const { name, args } of commandEntries(careCalls)) {
       const { error } = await as(first).rpc(name, {
         p_personnel_id: worker,
         ...args,

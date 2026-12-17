@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import type { CookieMethodsServer } from "@supabase/ssr";
 import type { SupabaseClientOptions } from "@supabase/supabase-js";
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
@@ -58,7 +59,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
         cookies: CookieMethodsServer;
       },
     ) => {
-      const client = sdk.createServerClient(url, key, options);
+      const client = sdk.createServerClient<Database>(url, key, options);
 
       if (failure.throws) {
         vi.spyOn(client.auth.mfa, "challengeAndVerify").mockImplementationOnce(

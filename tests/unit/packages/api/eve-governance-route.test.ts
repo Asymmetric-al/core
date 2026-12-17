@@ -4,6 +4,8 @@ import {
   eveRequest,
   stubEveSession,
 } from "./eve-route-fixture";
+import type { SessionRpc } from "./admin/staff-clients";
+import type { Database } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
 import { AuthClient } from "@supabase/supabase-js";
 import { readFileSync } from "node:fs";
@@ -50,9 +52,13 @@ function hasMethod<T extends object, K extends keyof T>(
 }
 
 function observeSession() {
-  const client = createServerClient("http://127.0.0.1:54321", "test-anon-key", {
-    cookies: { getAll: () => [] },
-  });
+  const client = createServerClient<Database>(
+    "http://127.0.0.1:54321",
+    "test-anon-key",
+    {
+      cookies: { getAll: () => [] },
+    },
+  );
 
   const prototype = Reflect.getPrototypeOf(client);
 
@@ -63,9 +69,13 @@ function observeSession() {
     throw new Error("Session methods unavailable");
   }
 
+  type TableReads = {
+    from: (name: keyof Database["public"]["Tables"]) => void;
+  };
+
   return {
-    from: vi.spyOn(prototype, "from"),
-    rpc: vi.spyOn(prototype, "rpc"),
+    from: vi.spyOn<TableReads, "from">(prototype, "from"),
+    rpc: vi.spyOn<SessionRpc, "rpc">(prototype, "rpc"),
   };
 }
 

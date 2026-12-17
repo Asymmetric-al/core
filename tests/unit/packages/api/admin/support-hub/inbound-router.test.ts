@@ -1,8 +1,10 @@
 import {
   createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
   postgrestRequestUrl,
 } from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
-import { describe, expect, it, vi } from "vitest";
+import { strictTableClient } from "../../../../../../packages/api/tests/fixtures/strict-table-client";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   inboundEmailEnvelopeSchema,
@@ -42,14 +44,45 @@ describe("inboundEmailEnvelopeSchema", () => {
 });
 
 describe("routeInboundToSupportHub", () => {
-  const workerClient = createFakeSupabaseClient(async (input) => {
-    const { pathname } = postgrestRequestUrl(input);
+  const suspendedId = "tenant-suspended";
 
-    if (pathname === "/rest/v1/tenants") {
-      return Response.json([{ status: "active" }]);
+  const tenants = strictTableClient({
+    tenants: [
+      { id: VALID_ENVELOPE.tenantId, status: "active" },
+      { id: suspendedId, status: "suspended" },
+    ],
+  });
+
+  const transport = vi.fn<typeof fetch>(async (input, init) => {
+    const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (origin !== FAKE_SUPABASE_URL) {
+      throw new Error(`Unexpected origin ${origin}`);
     }
 
-    if (pathname !== "/rest/v1/rpc/inbound_email_route_to_support_hub") {
+    if (init?.method === "GET" && pathname === "/rest/v1/tenants") {
+      const filter = searchParams.get("id");
+
+      if (
+        searchParams.size !== 2 ||
+        searchParams.get("select") !== "status" ||
+        !filter?.startsWith("eq.")
+      ) {
+        throw new Error(`Unexpected tenant read ${searchParams}`);
+      }
+
+      const { data } = await tenants
+        .from("tenants")
+        .select("status")
+        .eq("id", filter.slice(3));
+
+      return Response.json(data);
+    }
+
+    if (
+      init?.method !== "POST" ||
+      pathname !== "/rest/v1/rpc/inbound_email_route_to_support_hub"
+    ) {
       throw new Error(`Unexpected request ${pathname}`);
     }
 
@@ -61,7 +94,36 @@ describe("routeInboundToSupportHub", () => {
     });
   });
 
+  const workerClient = createFakeSupabaseClient(transport);
   const rpcMock = vi.spyOn(workerClient, "rpc");
+
+  afterEach(() => {
+    for (const result of transport.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected router request", { cause: result.value });
+      }
+    }
+  });
+
+  it("refuses a suspended tenant before routing even when another tenant is active", async () => {
+    const envelope = inboundEmailEnvelopeSchema.parse({
+      ...VALID_ENVELOPE,
+      tenantId: suspendedId,
+    });
+
+    await expect(
+      runWithInboundWorkerClient(
+        () => workerClient,
+        () => routeInboundToSupportHub(envelope),
+      ),
+    ).rejects.toThrow(/^inbound_tenant_inactive$/);
+    expect(rpcMock).not.toHaveBeenCalled();
+    expect(
+      transport.mock.calls.map(([input]) =>
+        postgrestRequestUrl(input).searchParams.get("id"),
+      ),
+    ).toEqual([`eq.${suspendedId}`]);
+  });
 
   it("routes a valid envelope into Support Hub persistence", async () => {
     const result = await runWithInboundWorkerClient(
