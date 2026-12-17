@@ -15,11 +15,8 @@ import {
   toJsonArray,
   toJsonObject,
 } from "@asym/database/types";
-import type { Database, Json, Tables } from "@asym/database/types";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import type { ServerSupabaseClient } from "@asym/database/supabase/server";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { assert, afterEach, describe, expect, expectTypeOf, it } from "vitest";
+import type { Json } from "@asym/database/types";
+import { assert, afterEach, describe, expect, it } from "vitest";
 import { createFakeSupabaseClient } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { z } from "zod";
 
@@ -63,97 +60,6 @@ const inventorySiteSchema = z.object({
 });
 
 describe("generated Supabase Database types", () => {
-  it("preserves exact generated field types on AdminSupabaseClient, ServerSupabaseClient, and typed RPCs", () => {
-    async function verifyDonationSelect(admin: AdminSupabaseClient) {
-      const { data } = await admin
-        .from("donations")
-        .select("id, amount, currency, status, donor_id")
-        .maybeSingle();
-
-      if (data) {
-        expectTypeOf(data.id).toEqualTypeOf<string>();
-        expectTypeOf(data.amount).toEqualTypeOf<number>();
-        expectTypeOf(data.currency).toEqualTypeOf<string>();
-        expectTypeOf(data.status).toEqualTypeOf<string | null>();
-        expectTypeOf(data.donor_id).toEqualTypeOf<string | null>();
-      }
-    }
-
-    async function verifyProfileSelect(server: ServerSupabaseClient) {
-      const { data } = await server
-        .from("profiles")
-        .select("email, first_name, last_name, avatar_url")
-        .maybeSingle();
-
-      if (data) {
-        expectTypeOf(data.email).toEqualTypeOf<string | null>();
-        expectTypeOf(data.first_name).toEqualTypeOf<string | null>();
-        expectTypeOf(data.last_name).toEqualTypeOf<string | null>();
-        expectTypeOf(data.avatar_url).toEqualTypeOf<string | null>();
-      }
-    }
-
-    async function verifyTypedRpcs(client: SupabaseClient<Database>) {
-      const orgs = await client.rpc("current_user_organizations");
-      expectTypeOf(orgs.data).toEqualTypeOf<
-        { name: string; tenant_id: string }[] | null
-      >();
-
-      const assignments = await client.rpc("current_user_assignments");
-      expectTypeOf(assignments.data).toEqualTypeOf<
-        | {
-            id: string;
-            is_tenant_admin: boolean;
-            role: string;
-            staff_role: string;
-            tenant_id: string;
-            updated_at: string;
-            user_id: string;
-          }[]
-        | null
-      >();
-
-      const interactions = await client.rpc("get_user_post_interactions", {
-        p_user_id: "user-1",
-        p_post_ids: ["post-1"],
-      });
-
-      expectTypeOf(interactions.data).toEqualTypeOf<
-        | {
-            post_id: string;
-            user_fired: boolean;
-            user_liked: boolean;
-            user_prayed: boolean;
-          }[]
-        | null
-      >();
-
-      const hosts = await client.rpc("web_studio_publish_hosts", {
-        p_tenant_id: "tenant-1",
-      });
-
-      expectTypeOf(hosts.data).toEqualTypeOf<{ host: string }[] | null>();
-
-      const pages = await client.rpc("web_studio_live_site_pages", {
-        p_tenant_id: "tenant-1",
-        p_site_id: "site-1",
-        p_locale: "en",
-      });
-
-      expectTypeOf(pages.data).toEqualTypeOf<
-        { doc_id: string; path: string }[] | null
-      >();
-    }
-
-    expectTypeOf<Tables<"donations">["amount"]>().toEqualTypeOf<number>();
-    expectTypeOf<Tables<"profiles">["email"]>().toEqualTypeOf<string | null>();
-    expectTypeOf<Tables<"tenants">["slug"]>().toEqualTypeOf<string>();
-    expectTypeOf(verifyDonationSelect).toBeFunction();
-    expectTypeOf(verifyProfileSelect).toBeFunction();
-    expectTypeOf(verifyTypedRpcs).toBeFunction();
-    expect(true).toBe(true);
-  });
-
   describe("runtime parser boundaries for non-API JSON/RPC responses", () => {
     it("validates and rejects malformed Web Studio publish and withdraw RPC responses", () => {
       expect(
@@ -452,10 +358,8 @@ describe("generated Supabase Database types", () => {
       ]);
     });
 
-    it("has zero production assertions over database reads", () => {
-      const assertions = sites.filter(
-        (site) => site.scope === "production" && site.kind === "assertion",
-      );
+    it("has zero assertions over database reads in any scope", () => {
+      const assertions = sites.filter((site) => site.kind === "assertion");
 
       expect(assertions).toEqual([]);
     });

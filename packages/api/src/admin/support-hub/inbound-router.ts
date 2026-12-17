@@ -88,12 +88,27 @@ export interface InboundRouterResult {
   reason: string;
 }
 
-const routedReplySchema = z.object({
-  outcome: z.string().optional(),
-  conversation_id: z.string().nullable().optional(),
-  message_id: z.string().nullable().optional(),
-  created: z.boolean().optional(),
-});
+const routeReplySchema = z.discriminatedUnion("outcome", [
+  z.object({
+    outcome: z.literal("routed"),
+    conversation_id: z.string().min(1),
+    message_id: z.string().min(1),
+    created: z.boolean(),
+  }),
+  z.object({ outcome: z.literal("tenant_inactive") }),
+]);
+
+function describeReplyIssue(error: z.ZodError): string {
+  const [issue] = error.issues;
+
+  if (!issue) {
+    return "reply: shape mismatch";
+  }
+
+  const path = issue.path.length > 0 ? issue.path.join(".") : "reply";
+
+  return `${path}: ${issue.message}`;
+}
 
 async function resolveInboxId(
   client: InboundWorkerClient,
@@ -234,8 +249,15 @@ export async function routeInboundToSupportHub(
     );
   }
 
-  const parsedRouted = routedReplySchema.safeParse(data ?? {});
-  const routed = parsedRouted.success ? parsedRouted.data : {};
+  const reply = routeReplySchema.safeParse(data);
+
+  if (!reply.success) {
+    throw new Error(
+      `inbound_route_reply_invalid: ${describeReplyIssue(reply.error)}`,
+    );
+  }
+
+  const routed = reply.data;
 
   if (routed.outcome === "tenant_inactive") {
     throw new Error("inbound_tenant_inactive");
@@ -243,8 +265,8 @@ export async function routeInboundToSupportHub(
 
   return {
     status: "routed",
-    conversationId: routed.conversation_id ?? null,
-    messageId: routed.message_id ?? null,
+    conversationId: routed.conversation_id,
+    messageId: routed.message_id,
     reason: routed.created
       ? "created a new Support Hub conversation."
       : "threaded inbound email into an existing Support Hub conversation.",
