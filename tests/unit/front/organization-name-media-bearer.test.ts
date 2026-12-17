@@ -267,9 +267,10 @@ describe.each(["off", "on"] as const)(
         { query: "?variant=w4000" },
         { host: "unknown.hope-mission.org" },
       ]) {
-        await expect(throughTheDonorApp({}, request)).resolves.toEqual(
-          ROUTE_REFUSAL,
-        );
+        await expect(
+          throughTheDonorApp({}, request),
+          JSON.stringify(request),
+        ).resolves.toEqual(ROUTE_REFUSAL);
       }
 
       expect(state.lookups).toEqual([]);
@@ -284,9 +285,10 @@ describe.each(["off", "on"] as const)(
         { assetId: "not-a-uuid" },
         { query: "?variant=original" },
       ]) {
-        await expect(throughTheDonorApp({}, request)).resolves.toEqual(
-          ROUTE_REFUSAL,
-        );
+        await expect(
+          throughTheDonorApp({}, request),
+          JSON.stringify(request),
+        ).resolves.toEqual(ROUTE_REFUSAL);
       }
 
       expect(state.mediaAdmissions).toEqual([]);

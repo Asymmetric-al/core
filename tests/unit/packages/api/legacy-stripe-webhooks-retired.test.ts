@@ -86,6 +86,7 @@ describe("AL-2681 part C-2b: the legacy Stripe webhook, its job and Replay Strip
       expect(STAFF_EXEMPT_PATHS).toContain(kept);
       await expect(
         admitApiMutation(signedPost(kept), kept),
+        kept,
       ).resolves.toBeNull();
     }
   });

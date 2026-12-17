@@ -270,7 +270,7 @@ describe("writes to /web-studio/api", () => {
       "application/json",
     );
     expect(response.headers.get("cache-control"), label).toBe("no-store");
-    await expect(response.json()).resolves.toEqual({
+    await expect(response.json(), label).resolves.toEqual({
       errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
     });
     expect(inner, label).not.toHaveBeenCalled();
@@ -482,9 +482,11 @@ describe("writes to /web-studio/api", () => {
         response.headers.get("cache-control"),
         `qs-esm pin for ${query}`,
       ).toBe("no-store");
-      await expect(response.json()).resolves.toEqual({
-        errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
-      });
+      await expect(response.json(), `qs-esm pin for ${query}`).resolves.toEqual(
+        {
+          errors: [{ message: OVERRIDE_LOCK_WRITE_MESSAGE }],
+        },
+      );
       expect(inner, `qs-esm pin for ${query}`).not.toHaveBeenCalled();
       expect(request.bodyUsed, `qs-esm pin for ${query}`).toBe(false);
     }

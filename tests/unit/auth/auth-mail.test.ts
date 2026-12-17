@@ -83,7 +83,10 @@ describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready s
       { default_from_email: null },
     ]) {
       settings.mockResolvedValue({ ...ready, ...missing });
-      await expect(readAuthSender("t")).resolves.toBeNull();
+      await expect(
+        readAuthSender("t"),
+        JSON.stringify(missing),
+      ).resolves.toBeNull();
     }
 
     settings.mockResolvedValue(null);

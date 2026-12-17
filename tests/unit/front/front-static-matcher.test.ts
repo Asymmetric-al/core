@@ -816,7 +816,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
             response.status,
             `${app} routing=${routing} ${encodedPath}`,
           ).toBe(404);
-          await expect(response.text()).resolves.toBe("");
+          await expect(response.text(), encodedPath).resolves.toBe("");
           expect(response.headers.get("cache-control"), encodedPath).toBe(
             "no-store",
           );
@@ -852,7 +852,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
         Object.assign(request, { [metaSymbol]: { initURL } });
         const response = await mod.proxy(request);
         expect(response.status, `${app} initURL=${initURL}`).toBe(404);
-        await expect(response.text()).resolves.toBe("");
+        await expect(response.text(), initURL).resolves.toBe("");
         expect(response.headers.get("cache-control"), initURL).toBe("no-store");
         expect(response.headers.get("x-content-type-options"), initURL).toBe(
           "nosniff",

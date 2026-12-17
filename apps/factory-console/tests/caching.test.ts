@@ -49,7 +49,9 @@ describe("response caching", () => {
       "/_next/data/x.json",
       "/_next/image",
     ]) {
-      await expect(header(pathname, "Cache-Control")).resolves.toBe("no-store");
+      await expect(header(pathname, "Cache-Control"), pathname).resolves.toBe(
+        "no-store",
+      );
     }
   });
 
@@ -59,7 +61,10 @@ describe("response caching", () => {
       "/_next/static/css/bbc47d5c80d08977.css",
       "/_next/static/media/8a1d8947e5852e30.p.woff2",
     ]) {
-      await expect(header(pathname, "Cache-Control")).resolves.toBeUndefined();
+      await expect(
+        header(pathname, "Cache-Control"),
+        pathname,
+      ).resolves.toBeUndefined();
     }
   });
 

@@ -491,6 +491,7 @@ describe("ecosystem Core adapters through skills:sync", () => {
             path.join(root, runtime, "skills", name, "SKILL.md"),
             "utf-8",
           ),
+          `${runtime}/${name}`,
         ).resolves.toBe(installed.get(name));
       }
     }

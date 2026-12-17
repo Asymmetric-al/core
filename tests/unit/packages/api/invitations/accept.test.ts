@@ -252,7 +252,9 @@ describe("POST /api/invitations/accept", () => {
       );
 
       expect(res.status, pgCode).toBe(expectedStatus);
-      await expect(res.json()).resolves.toMatchObject({ code: expectedCode });
+      await expect(res.json(), pgCode).resolves.toMatchObject({
+        code: expectedCode,
+      });
     }
   });
 
@@ -285,7 +287,7 @@ describe("POST /api/invitations/accept", () => {
 
       expect(res.status, pgCode).toBe(expectedStatus);
       expect(res.headers.get("cache-control"), pgCode).toBe("no-store");
-      await expect(res.json()).resolves.toEqual({
+      await expect(res.json(), pgCode).resolves.toEqual({
         error: text,
         code: expectedCode,
       });

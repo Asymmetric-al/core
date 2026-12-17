@@ -481,7 +481,7 @@ describe("on: no Web Studio REST handler runs for a call the claim check refuses
     async (label, method, url) => {
       const { handler, gate } = gated();
       const response = await gate(requestFor(method, url, RIGHT), {});
-      await expect(response.text()).resolves.toBe("served");
+      await expect(response.text(), label).resolves.toBe("served");
       expect(handler, label).toHaveBeenCalledOnce();
     },
   );
@@ -497,7 +497,7 @@ describe("on: no Web Studio REST handler runs for a call the claim check refuses
         {},
       );
 
-      await expect(response.text()).resolves.toBe("served");
+      await expect(response.text(), label).resolves.toBe("served");
       expect(handler, label).toHaveBeenCalledOnce();
     }
   });

@@ -668,7 +668,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       );
       const run = check();
       await vi.advanceTimersByTimeAsync(0);
-      await expect(run.outcome).resolves.toMatchObject({
+      await expect(run.outcome, sqlstate).resolves.toMatchObject({
         ok: false,
         status,
         code,

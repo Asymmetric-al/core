@@ -123,7 +123,7 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
         [{ ...activeWebsite, site_id: null }],
       ]) {
         request.rows = rows;
-        await expect(markup(component)).resolves.toBe("");
+        await expect(markup(component), JSON.stringify(rows)).resolves.toBe("");
       }
     });
 

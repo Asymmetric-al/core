@@ -392,7 +392,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         );
 
         expect(response.status, at).toBe(403);
-        await expect(response.json()).resolves.toEqual({
+        await expect(response.json(), at).resolves.toEqual({
           error: "no_donor_account",
           guestGivingHost: ORGANIZATION,
         });
@@ -792,7 +792,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         );
 
         expect(response.status, String(flag)).toBe(200);
-        await expect(response.json()).resolves.toEqual({
+        await expect(response.json(), String(flag)).resolves.toEqual({
           publishableKey: "pk_test_abc123",
           connectedAccountId: "acct_alpha1",
           wayBackHost: ORGANIZATION,

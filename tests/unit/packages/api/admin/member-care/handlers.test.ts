@@ -427,7 +427,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       for (const c of cases) {
         const res = await c.call();
         expect(res.status, `${c.name} P0002`).toBe(404);
-        await expect(res.json()).resolves.toEqual({
+        await expect(res.json(), `${c.name} P0002 body`).resolves.toEqual({
           error: "Not found",
           requestId,
         });

@@ -556,7 +556,7 @@ describe.skipIf(!ADMIN_URL)(
         "CREATE TABLE public.cms_runtime_probe (id int)",
         "CREATE SCHEMA cms_runtime_probe",
       ]) {
-        await expect(queryCode(runtime, statement)).resolves.toBe(
+        await expect(queryCode(runtime, statement), statement).resolves.toBe(
           INSUFFICIENT_PRIVILEGE,
         );
       }
@@ -569,7 +569,7 @@ describe.skipIf(!ADMIN_URL)(
         `TRUNCATE cms.${PROBE}`,
         `CREATE INDEX ON cms.${PROBE} (note)`,
       ]) {
-        await expect(queryCode(runtime, statement)).resolves.toBe(
+        await expect(queryCode(runtime, statement), statement).resolves.toBe(
           INSUFFICIENT_PRIVILEGE,
         );
       }
@@ -599,7 +599,7 @@ describe.skipIf(!ADMIN_URL)(
         "CREATE TABLE public.cms_owner_probe (id int)",
         "CREATE SCHEMA cms_owner_probe",
       ]) {
-        await expect(queryCode(owner, statement)).resolves.toBe(
+        await expect(queryCode(owner, statement), statement).resolves.toBe(
           INSUFFICIENT_PRIVILEGE,
         );
       }
@@ -709,12 +709,14 @@ describe.skipIf(!ADMIN_URL)(
         await client.connect();
         const sql = renamedRoleMigrationSql(prefix);
 
-        await expect(errorCode(() => client.query(sql))).resolves.toBe(
-          "succeeded",
-        );
-        await expect(errorCode(() => client.query(sql))).resolves.toBe(
-          "succeeded",
-        );
+        await expect(
+          errorCode(() => client.query(sql)),
+          "first application",
+        ).resolves.toBe("succeeded");
+        await expect(
+          errorCode(() => client.query(sql)),
+          "again application",
+        ).resolves.toBe("succeeded");
 
         const { rows } = await client.query(
           `SELECT pg_has_role(current_user, $1, 'USAGE') AS usage,

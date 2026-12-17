@@ -124,7 +124,9 @@ describe("the author sees where each update stands in review (AL-2680, WP7 pull 
 
     for (const state of unavailable) {
       renderCard(post({ review_state: state }));
-      await expect(menuItems()).resolves.not.toContain("Withdraw");
+      await expect(menuItems(), String(state)).resolves.not.toContain(
+        "Withdraw",
+      );
       cleanup();
     }
   });
