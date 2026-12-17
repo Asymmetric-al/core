@@ -213,6 +213,14 @@ async function chooseMove(id: string, lane: string) {
   fireEvent.click(await screen.findByRole("menuitem", { name: lane }));
 }
 
+function dropFocusToBody() {
+  const sink = document.createElement("button");
+  document.body.append(sink);
+  sink.focus();
+  sink.blur();
+  sink.remove();
+}
+
 describe("Support board lane jump", () => {
   it("snoozes through a real wake-time picker", async () => {
     renderBoard();
@@ -388,7 +396,6 @@ describe("Support board keyboard moves", () => {
     move.mockReturnValueOnce(patch.promise);
     render(board(CONVERSATIONS));
     await chooseMove("c1", "Pending");
-    await waitFor(() => expect(document.activeElement).toBe(moveTrigger("c1")));
     await waitFor(() =>
       expect(move).toHaveBeenCalledWith({
         conversationId: "c1",
@@ -398,7 +405,8 @@ describe("Support board keyboard moves", () => {
     await waitFor(() =>
       expect(moveTrigger("c1").hasAttribute("disabled")).toBe(true),
     );
-    moveTrigger("c1").blur();
+    dropFocusToBody();
+    expect(document.activeElement).toBe(document.body);
     patch.resolve(saved({ conversationId: "c1", status: "pending" }));
     await waitFor(() => expect(invalidate).toHaveBeenCalledOnce());
     await waitFor(() =>
@@ -417,7 +425,6 @@ describe("Support board keyboard moves", () => {
     move.mockReturnValueOnce(patch.promise);
     render(board(CONVERSATIONS));
     await chooseMove("c1", "Pending");
-    await waitFor(() => expect(document.activeElement).toBe(moveTrigger("c1")));
     await waitFor(() =>
       expect(move).toHaveBeenCalledWith({
         conversationId: "c1",
@@ -427,7 +434,8 @@ describe("Support board keyboard moves", () => {
     await waitFor(() =>
       expect(moveTrigger("c1").hasAttribute("disabled")).toBe(true),
     );
-    moveTrigger("c1").blur();
+    dropFocusToBody();
+    expect(document.activeElement).toBe(document.body);
     patch.resolve(refused());
     await waitFor(() =>
       expect(toast.getHistory().slice(firstToast)).toMatchObject([

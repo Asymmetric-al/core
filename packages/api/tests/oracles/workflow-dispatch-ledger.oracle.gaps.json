@@ -1102,7 +1102,7 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
-      "key": "src/workflows/ledger.ts#ownsInboundHandoff:optional-chain:return ( ( current . data as { initial_dispatch_request_id ? : string | null } | null ) ?. initial_dispatch_request_id === request . id ) ;",
+      "key": "src/workflows/ledger.ts#ownsInboundHandoff:optional-chain:return current . data ?. initial_dispatch_request_id === request . id ;",
       "operator": "optional-chain",
       "original": "?.",
       "replacement": ".",
