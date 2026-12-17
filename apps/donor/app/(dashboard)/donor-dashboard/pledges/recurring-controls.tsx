@@ -55,6 +55,8 @@ type Edit =
   | { kind: "cancel" }
   | { kind: "card" };
 
+type Notice = Edit["kind"] | "parked" | null;
+
 function money(gift: Gift, cents: number) {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -192,7 +194,7 @@ function Controls({
   donorId: string;
   gift: Gift;
   wallet: boolean;
-  notify: (kind: Edit["kind"] | null) => void;
+  notify: (kind: Notice) => void;
 }) {
   const mutation = useMonthlyChange(donorId, gift.group_id);
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -210,7 +212,13 @@ function Controls({
     notify(null);
   }
 
-  if (gift.ctrl_state !== "managed") {
+  const recordOnly =
+    !wallet &&
+    gift.ctrl_state === "control_lost" &&
+    gift.can_request_stop === true &&
+    (gift.status === "active" || gift.status === "past_due");
+
+  if (gift.ctrl_state !== "managed" && !recordOnly) {
     return (
       <p>
         Changes are unavailable. Contact the organization about future payments.
@@ -248,7 +256,7 @@ function Controls({
   }
 
   if (!edit) {
-    const restricted = gift.can_edit === false;
+    const restricted = recordOnly || gift.can_edit === false;
 
     const uncertain =
       gift.amount_change === "uncertain" || gift.card_change === "uncertain";
@@ -257,7 +265,9 @@ function Controls({
       <div className="flex flex-wrap gap-2">
         {restricted ? (
           <p className="w-full text-muted-foreground">
-            Amount and card changes are unavailable.
+            {recordOnly
+              ? "We can record a stop request here. Payments may continue. Contact the organization to stop them."
+              : "Amount and card changes are unavailable."}
           </p>
         ) : null}
         {wallet || restricted || gift.amount_change === "pending" || uncertain
@@ -328,7 +338,7 @@ function Controls({
 
   const labels = {
     amount: "Confirm amount",
-    cancel: "Confirm stop",
+    cancel: recordOnly ? "Record stop request" : "Confirm stop",
     card: "Enter new card",
   };
 
@@ -336,8 +346,9 @@ function Controls({
     "The new card will apply to all destinations listed above, starting with the next renewal.";
 
   if (edit.kind === "cancel") {
-    preview =
-      "Request a stop for all destinations listed above. Payments may continue until the provider confirms.";
+    preview = recordOnly
+      ? "Record a stop request for all destinations listed above. Payments may continue. Contact the organization to stop them."
+      : "Request a stop for all destinations listed above. Payments may continue until the provider confirms.";
   } else if (line) {
     const fees = fee ? `, including ${money(gift, fee)} for processing` : "";
 
@@ -373,7 +384,17 @@ function Controls({
           body: { ...base, lineId: line.line_id, cents, fee },
         });
       } else if (edit?.kind === "cancel") {
-        await mutation.mutateAsync({ action: "cancel", body: base });
+        const result = await mutation.mutateAsync({
+          action: "cancel",
+          body: base,
+        });
+
+        if ("outcome" in result && result.outcome === "parked") {
+          close();
+          notify("parked");
+
+          return;
+        }
       } else {
         return;
       }
@@ -422,7 +443,9 @@ function Controls({
       ) : null}
       <p aria-live="polite">{preview}</p>
       <p className="text-muted-foreground">
-        No charge today. Missed payments won’t be collected by this change.
+        {recordOnly
+          ? "Recording this request won’t charge your card."
+          : "No charge today. Missed payments won’t be collected by this change."}
       </p>
       {error ? <p role="alert">{error}</p> : null}
       {setup ? (
@@ -466,8 +489,16 @@ function MonthlyGift({
   wallet: boolean;
   focus: boolean;
 }) {
-  const [notice, setNotice] = useState<Edit["kind"] | null>(null);
-  const stopFailed = gift.status === "stop_pending" && gift.stop_failed;
+  const [notice, setNotice] = useState<Notice>(null);
+  const active = gift.status === "active" || gift.status === "past_due";
+  const stopping = gift.status === "stop_pending";
+
+  const parkedStop =
+    (stopping && !gift.stop_failed && gift.ctrl_state !== "managed") ||
+    (notice === "parked" && active);
+
+  const stopFailed = stopping && gift.stop_failed && !parkedStop;
+  const status = parkedStop ? "stop_pending" : gift.status;
 
   const amountUpdate =
     gift.amount_change ?? (notice === "amount" ? "requested" : null);
@@ -488,7 +519,7 @@ function MonthlyGift({
               {money(gift, gift.amount_cents)} a month
             </h2>
             <Badge variant={stopFailed ? "destructive" : "secondary"}>
-              {stopFailed ? "Stop failed" : statusText[gift.status]}
+              {stopFailed ? "Stop failed" : statusText[status]}
             </Badge>
           </div>
           <ul className="grid gap-2">
@@ -508,7 +539,7 @@ function MonthlyGift({
           ) : null}
           <div className="grid gap-1 text-muted-foreground">
             <p>Started {gift.anchor_date}</p>
-            {gift.next_date ? (
+            {gift.next_date && !parkedStop ? (
               <p>
                 Next gifts ({gift.giving_tz}) · {renewals(gift)}
               </p>
@@ -522,19 +553,26 @@ function MonthlyGift({
               </p>
             ) : null}
           </div>
-          <Controls
-            key={`${gift.revision}-${gift.status}-${gift.ctrl_state}-${gift.can_edit}-${gift.amount_change}-${gift.card_change}-${gift.stop_failed}`}
-            gift={gift}
-            donorId={donorId}
-            wallet={wallet}
-            notify={setNotice}
-          />
+          {parkedStop ? (
+            <p role="status">
+              Your stop request was recorded and is pending. Payments may
+              continue. Contact the organization to stop them.
+            </p>
+          ) : (
+            <Controls
+              key={`${gift.revision}-${gift.status}-${gift.ctrl_state}-${gift.can_edit}-${gift.can_request_stop}-${gift.amount_change}-${gift.card_change}-${gift.stop_failed}`}
+              gift={gift}
+              donorId={donorId}
+              wallet={wallet}
+              notify={setNotice}
+            />
+          )}
           {stopFailed ? (
             <p role="status">
               We couldn’t confirm the stop. Payments may continue.
             </p>
           ) : null}
-          {gift.status === "active" || gift.status === "past_due" ? (
+          {active && !parkedStop ? (
             <div role="status" className="grid gap-2 empty:sr-only">
               {amountUpdate ? <p>{amountStatus[amountUpdate]}</p> : null}
               {cardUpdate ? <p>{cardStatus[cardUpdate]}</p> : null}
