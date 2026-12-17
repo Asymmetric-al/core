@@ -2442,6 +2442,31 @@ describe("verify-eslint-config", () => {
     ).toThrow(/fixture: theme discovery failed/);
   });
 
+  it("requires a UI workspace's lint script to run the design-system bridge too", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await writeFile(
+      path.join(tempRoot, "tooling/eslint-config/design-system.mjs"),
+      'export const uiWorkspaces = ["apps/admin"];\n',
+    );
+
+    const run = () =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs");
+
+    expect(run).toThrow(
+      /UI workspace lint script must also call tooling\/eslint-config\/lint\.mjs: apps\/admin\/package\.json/u,
+    );
+
+    await writeJson(path.join(tempRoot, "apps/admin/package.json"), {
+      name: "@asym/admin",
+      scripts: {
+        lint: "node ../../tooling/quality/lint.mts --typed . && node ../../tooling/eslint-config/lint.mjs",
+      },
+    });
+
+    expect(run).not.toThrow();
+  });
+
   it("allows Payload-generated files to keep their bare eslint-disable banner", async () => {
     const tempRoot = await createEslintVerifyRepo();
 

@@ -177,6 +177,16 @@ async function verifyWorkspaceLintConfigs() {
           `Workspace lint script must call tooling/quality/lint.mts: ${toRelative(packageJsonPath)}`,
         );
       }
+
+      if (
+        uiWorkspaces.includes(toRelative(wsPath)) &&
+        (typeof lintScript !== "string" ||
+          !lintScript.includes("tooling/eslint-config/lint.mjs"))
+      ) {
+        errors.push(
+          `UI workspace lint script must also call tooling/eslint-config/lint.mjs: ${toRelative(packageJsonPath)}`,
+        );
+      }
     }
   }
 }

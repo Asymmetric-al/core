@@ -96,16 +96,17 @@ module augmentation in `data-table/types.ts` targets the real package name
 (declaration merging requires it); and grids on the vendored ReUI data-grid
 use `packages/ui/components/data-grid-panel/data-grid-engine.ts` as their
 boundary while the vendored `packages/ui/components/reui/data-grid/*` files
-keep upstream imports (see the exception list in the root `eslint.config.mjs`).
+keep upstream imports (see `tableBoundary` and `vendoredGrid` in the root
+`oxlint.config.mts`).
 
 **Why:** the v8→v9 audit found 53 files importing the engine directly; routing
 them through one module reduced the flag-day diff to the boundary plus the
 engine call sites, and keeps future engine churn (v9 stable, v10) contained.
 
-**Consequences:** the root `eslint.config.mjs` restricts direct
-`@tanstack/react-table` imports in app and shared UI code (that root config is
-not loaded by workspace lint runs, so review must also reject new direct
-imports outside the boundary and the sanctioned exceptions).
+**Consequences:** `no-restricted-imports` in the root `oxlint.config.mts`
+rejects direct `@tanstack/react-table` imports in app and shared UI code
+outside the boundary and the sanctioned exceptions. Root `bun run lint` and
+each workspace's `lint` script run that root policy.
 
 ---
 

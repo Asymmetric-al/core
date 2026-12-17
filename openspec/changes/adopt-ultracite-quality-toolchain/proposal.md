@@ -44,12 +44,13 @@ baselined pass, and for the simplest setup that does it.
 - **A reviewed patch for a crashing rule pair.** Two bundled anti-slop rules
   overflow the stack on valid code and then hide real findings. A small patch
   with a regression test fixes both until upstream does.
-- **Zero debt at completion, without a baseline.** New-policy rules with findings are listed in
-  `tooling/quality/pending.json`, which the root config reads. The paths where the policy is not enforced never
-  grow: an entry is added only to list, once, the findings of a rule that was already off there with no entry,
+- **Zero debt at completion, without a baseline of its own.** New-policy rules with findings were listed in
+  `tooling/quality/pending.json`, which the root config read. The paths where the policy is not enforced never
+  grew: an entry was added only to list, once, the findings of a rule that was already off there with no entry,
   capped at its measured count and never on a path where the rule is enforced (two dated exceptions, design L5).
-  Each repair pull request cleans an entry and deletes it; the migration is complete when the list is empty and the
-  file is deleted.
+  Each repair pull request cleaned an entry and deleted it. The list reached zero and `f5b88a6007` deleted it and
+  its check on 17 December 2026. Two inherited baselines remain with their owners: the shadcn ledger
+  (`integrate-design-system-lint`) and the per-file comment counts (`ban-source-comments`).
 - **Module mocks are repaired.** A test that mocks one of Core's own modules
   is rewritten to drive the real module, and is shown to still fail for the
   wrong behavior. A mock of a real external boundary may stay with a reviewed
@@ -87,7 +88,8 @@ baselined pass, and for the simplest setup that does it.
   repairs (decision 6.16).
 - Owning the pre-push profile, the structure of CI jobs or the agent edit hook,
   which the changes in pull request #2726 own. This change updates the
-  commands those gates call.
+  commands those gates call, and makes the edit hook name a tool that is not
+  installed instead of exiting quietly (design L11).
 - Deciding whether accessibility lint gains an ESLint debt baseline, as the
   proposed change `enforce-jsx-a11y-lint` asks. That is an owner decision.
 
@@ -140,13 +142,15 @@ None.
 - **New tooling:** a lint launcher and the Query bridge config under
   `tooling/quality/`, a format adapter under `scripts/lib/`, and one dependency
   patch.
-- **Every workspace:** `lint` and `typecheck` scripts; the three product apps
-  run `next typegen` before compiling.
+- **Every workspace:** `lint` and `typecheck` scripts; in the six UI
+  workspaces `lint` also runs the UI bridge; the three product apps run
+  `next typegen` before compiling.
 - **Source and tests:** formatting changes in about 233 files at the cutover;
   one mechanical spacing commit; then repairs in product code by area, with
   tests.
 - **Hooks and CI:** the `lint-staged` commands, the lint and format jobs in
-  `ci.yml`, and the tool calls of the agent edit hook.
+  `ci.yml`, and the tool calls of the agent edit hook and its report of a
+  missing tool.
 - **Editors:** new `.vscode/extensions.json` and `.vscode/settings.json`.
 - **Docs and skills:** a code-quality rulebook, the TypeScript guidance, the
   workspace `AGENTS.md` commands, and the Ultracite skill with its mirrors.

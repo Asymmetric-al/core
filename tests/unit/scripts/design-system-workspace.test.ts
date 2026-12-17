@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -6,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { lintInvocation } from "../../../tooling/eslint-config/lint.mjs";
+import { uiWorkspaces } from "../../../tooling/eslint-config/ui-workspaces.mjs";
 import {
   lintSamples,
   policyFixture,
@@ -28,6 +30,48 @@ const appRouterRoot = (workspace: string) =>
   workspace === "apps/factory-console" ? "src/app" : "app";
 
 describe("workspace configuration under the standalone UI bridge and Oxlint", () => {
+  it("covers every workspace the UI bridge lints", () => {
+    expect(workspaces).toEqual(uiWorkspaces);
+  });
+
+  it.each(workspaces)(
+    "runs typed Oxlint and then the UI bridge from the lint script of %s",
+    (workspace) => {
+      const manifest = z
+        .object({ scripts: z.object({ lint: z.string() }) })
+        .parse(
+          JSON.parse(
+            readFileSync(path.join(root, workspace, "package.json"), "utf-8"),
+          ),
+        );
+
+      expect(manifest.scripts.lint).toBe(
+        "node ../../tooling/quality/lint.mts --typed . && node ../../tooling/eslint-config/lint.mjs",
+      );
+    },
+  );
+
+  it.each(workspaces)(
+    "points the UI bridge at %s alone when its lint script passes no paths",
+    (workspace) => {
+      const invocation = lintInvocation({
+        rootDir: root,
+        cwd: path.join(root, workspace),
+        args: [],
+      });
+
+      expect(invocation.workspaces).toEqual([workspace]);
+      expect(invocation.args).toEqual([
+        "--no-config-lookup",
+        "--config",
+        path.join(root, "tooling/quality/eslint-ui.config.mjs"),
+        "--suppressions-location",
+        path.join(root, "tooling/eslint-config/suppressions.json"),
+        path.join(root, workspace),
+      ]);
+    },
+  );
+
   it.each(workspaces)(
     "preserves the TypeScript parser and all six shadcn rules for %s",
     async (workspace) => {
