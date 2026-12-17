@@ -17,6 +17,7 @@ import {
   sameProgram,
   stripComments,
 } from "../../../scripts/delete-comments.mjs";
+import { SourceFormatError } from "../../../scripts/lib/format-source.mts";
 
 const repositories: string[] = [];
 
@@ -322,6 +323,19 @@ describe("the delete-comments command", () => {
     expect(result.output).toContain("packages/api/src/a.ts");
     expect(read(root, "packages/api/src/a.ts")).toBe(broken);
     expect(read(root, "packages/api/src/b.ts")).toBe("export const b = 2;\n");
+  });
+
+  it("stops with the formatter's own message when the formatter fails", async () => {
+    const source = "// note\nexport const a: number = 1;\n";
+    const root = repository({ "scripts/a.mjs": source });
+
+    const failure = run(root, "strip", "scripts");
+
+    await expect(failure).rejects.toBeInstanceOf(SourceFormatError);
+    await expect(failure).rejects.toThrow(
+      /^Oxfmt failed for scripts\/a\.mjs: /,
+    );
+    expect(read(root, "scripts/a.mjs")).toBe(source);
   });
 
   it("refuses a path that matches no source file", async () => {

@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  compileNativeFixture,
   compileVirtualFixture,
   lineRangeForFunction,
 } from "./generated-client-fixture";
 
-describe("generated Supabase Database types under the compiler", () => {
-  it("rejects wrong projections and wrong field types across generated database reads while accepting the clean control", () => {
-    const fixture = `
+const fixture = `
 import type { AdminSupabaseClient, getAdminClient } from "@asym/database/supabase/admin";
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
 import type { Database, Json, Tables } from "@asym/database/types";
@@ -1582,10 +1581,89 @@ export async function negAdapterMessageLink(workflow: InboundWorkflowClient) {
 }
 `;
 
-    const { diagnostics, sourceFile } = compileVirtualFixture(
-      fixture,
-      "tests/unit/packages/database/__supabase_generated_types_fixture__.ts",
-    );
+const FIXTURE_PATH =
+  "tests/unit/packages/database/__supabase_generated_types_fixture__.ts";
+
+const negativeCases = [
+  "negServiceDonorId",
+  "negSweepProfileProjection",
+  "negCatalogRow",
+  "negSmokeCampaignId",
+  "negAvatarDonorProjection",
+  "negVerificationProfile",
+  "negVerificationFund",
+  "negVerificationSession",
+  "negTenantStateProjection",
+  "negDispatchKeyProjection",
+  "negMessageLinkProjection",
+  "negAvatarProjection",
+  "negCareActivityProjection",
+  "negCareNoteProjection",
+  "negCareIntervalProjection",
+  "negInboundLinkWrongProjection",
+  "negDispatchHistoryWrongField",
+  "negAdminDonationsWrongFieldType",
+  "negAdminDonationsMisspelledProjection",
+  "negAdminAccessProfileWrongProjection",
+  "negCoreSessionMediaCustodyWrongProjection",
+  "negCoreSessionMissionaryRpcWrongField",
+  "negCoreSessionFundRpcWrongField",
+  "negCoreSessionPublishHostsRpcWrongField",
+  "negCoreSessionLiveSitePagesRpcWrongField",
+  "negAuthOrgNamesRpcWrongField",
+  "negAuthAssignmentsRpcWrongField",
+  "negDatabaseQueryOncePostsWrongProjection",
+  "negDatabasePostInteractionsRpcWrongField",
+  "negEveRuntimeModelPoliciesWrongProjection",
+  "negEveRuntimeBudgetOverridesWrongField",
+  "negSeedDemoUsersTenantsWrongProjection",
+  "negExactRowAnyField",
+  "negExactRowAnyRow",
+  "negExactRowWiderField",
+  "negRowInputsAllocationAmount",
+  "negRowInputsFundGoalAmount",
+  "negLinkedLoginDonorId",
+  "negSearchDonorId",
+  "negContributionDonorPartyId",
+  "negContributionStagedGiftDonationId",
+  "negCrmDetailDonationAmount",
+  "negCrmDetailStagedGiftRecordId",
+  "negCrmDetailActivityAmount",
+  "negCrmDetailPledgeFundId",
+  "negCrmDetailLinkStagedGiftId",
+  "negCrmReportDonationRefund",
+  "negCrmReportFundKind",
+  "negCrmReportDonorStatus",
+  "negCrmReportExportDonorPreferences",
+  "negCrmReportLinkStatus",
+  "negFundGiftPostedDonationId",
+  "negFundSummaryStagedGiftCurrency",
+  "negFundSummaryAllocationAmount",
+  "negPortalProfileEmail",
+  "negPortalMissionaryFundingGoal",
+  "negFeedContextDonorId",
+  "negMetricsWorkerId",
+  "negRecipientAnonymityFlag",
+  "negMediaAccessTenantId",
+  "negContainReplyUnparsed",
+  "negFulfilReplyUnparsed",
+  "negFirstChallengeReplyUnparsed",
+  "negAttachmentReplyUnparsed",
+  "negRouterTenantStatus",
+  "negCareActivityDescription",
+  "negCareRequirementIntervalDays",
+  "negCareNoteContent",
+  "negBackfillProfileAvatarUrl",
+  "negAdapterDispatchKey",
+  "negAdapterMessageLink",
+];
+
+describe.each([
+  ["the classic compiler", compileVirtualFixture],
+  ["the native compiler", compileNativeFixture],
+])("generated Supabase Database types under %s", (_compiler, compile) => {
+  it("rejects wrong projections and wrong field types across generated database reads while accepting the clean control", () => {
+    const { diagnostics, sourceFile } = compile(fixture, FIXTURE_PATH);
 
     const positiveRange = lineRangeForFunction(sourceFile, "positiveControl");
 
@@ -1603,80 +1681,6 @@ export async function negAdapterMessageLink(workflow: InboundWorkflowClient) {
         (diag) => diag.line >= write.startLine && diag.line <= write.endLine,
       ),
     ).toContainEqual(expect.objectContaining({ code: 2339 }));
-
-    const negativeCases = [
-      "negServiceDonorId",
-      "negSweepProfileProjection",
-      "negCatalogRow",
-      "negSmokeCampaignId",
-      "negAvatarDonorProjection",
-      "negVerificationProfile",
-      "negVerificationFund",
-      "negVerificationSession",
-      "negTenantStateProjection",
-      "negDispatchKeyProjection",
-      "negMessageLinkProjection",
-      "negAvatarProjection",
-      "negCareActivityProjection",
-      "negCareNoteProjection",
-      "negCareIntervalProjection",
-      "negInboundLinkWrongProjection",
-      "negDispatchHistoryWrongField",
-      "negAdminDonationsWrongFieldType",
-      "negAdminDonationsMisspelledProjection",
-      "negAdminAccessProfileWrongProjection",
-      "negCoreSessionMediaCustodyWrongProjection",
-      "negCoreSessionMissionaryRpcWrongField",
-      "negCoreSessionFundRpcWrongField",
-      "negCoreSessionPublishHostsRpcWrongField",
-      "negCoreSessionLiveSitePagesRpcWrongField",
-      "negAuthOrgNamesRpcWrongField",
-      "negAuthAssignmentsRpcWrongField",
-      "negDatabaseQueryOncePostsWrongProjection",
-      "negDatabasePostInteractionsRpcWrongField",
-      "negEveRuntimeModelPoliciesWrongProjection",
-      "negEveRuntimeBudgetOverridesWrongField",
-      "negSeedDemoUsersTenantsWrongProjection",
-      "negExactRowAnyField",
-      "negExactRowAnyRow",
-      "negExactRowWiderField",
-      "negRowInputsAllocationAmount",
-      "negRowInputsFundGoalAmount",
-      "negLinkedLoginDonorId",
-      "negSearchDonorId",
-      "negContributionDonorPartyId",
-      "negContributionStagedGiftDonationId",
-      "negCrmDetailDonationAmount",
-      "negCrmDetailStagedGiftRecordId",
-      "negCrmDetailActivityAmount",
-      "negCrmDetailPledgeFundId",
-      "negCrmDetailLinkStagedGiftId",
-      "negCrmReportDonationRefund",
-      "negCrmReportFundKind",
-      "negCrmReportDonorStatus",
-      "negCrmReportExportDonorPreferences",
-      "negCrmReportLinkStatus",
-      "negFundGiftPostedDonationId",
-      "negFundSummaryStagedGiftCurrency",
-      "negFundSummaryAllocationAmount",
-      "negPortalProfileEmail",
-      "negPortalMissionaryFundingGoal",
-      "negFeedContextDonorId",
-      "negMetricsWorkerId",
-      "negRecipientAnonymityFlag",
-      "negMediaAccessTenantId",
-      "negContainReplyUnparsed",
-      "negFulfilReplyUnparsed",
-      "negFirstChallengeReplyUnparsed",
-      "negAttachmentReplyUnparsed",
-      "negRouterTenantStatus",
-      "negCareActivityDescription",
-      "negCareRequirementIntervalDays",
-      "negCareNoteContent",
-      "negBackfillProfileAvatarUrl",
-      "negAdapterDispatchKey",
-      "negAdapterMessageLink",
-    ];
 
     for (const fnName of negativeCases) {
       const range = lineRangeForFunction(sourceFile, fnName);
