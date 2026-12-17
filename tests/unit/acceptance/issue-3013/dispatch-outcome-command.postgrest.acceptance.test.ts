@@ -10,7 +10,7 @@ import {
   requestWorkflowDispatch,
 } from "../../../../packages/api/src/workflows/ledger";
 import type { Database } from "@asym/database/types";
-import { partialRpcArgs, rpcArgs } from "@asym/database/types";
+import { rpcArgs } from "@asym/database/types";
 import { fixtureSetting } from "../issue-2678/harness";
 import { WorkflowLedgerTable } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import {
@@ -355,7 +355,8 @@ describe.skipIf(!ready)(
 
       const shortCall = await clientFor(fixtureSetting(service)).rpc(
         COMMAND,
-        partialRpcArgs(COMMAND, short),
+        // @ts-expect-error AL-2728: The call leaves p_error_code, p_error_message and p_retry_backoff_seconds out on purpose: PostgREST must find no command for it (PGRST202).
+        short,
       );
 
       expect(withNull.error).toMatchObject({
@@ -363,9 +364,7 @@ describe.skipIf(!ready)(
         message: "Event ids are one flat list without a null",
       });
       expect(shortCall.error?.code).toBe("PGRST202");
-      expect(
-        (await model.rpc(COMMAND, partialRpcArgs(COMMAND, short))).error?.code,
-      ).toBe("PGRST202");
+      expect((await model.rpc(COMMAND, short)).error?.code).toBe("PGRST202");
       await expect(stored(request.id)).resolves.toMatchObject({
         status: "pending",
         dispatch_attempts: 0,

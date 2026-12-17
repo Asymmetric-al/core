@@ -185,7 +185,7 @@ export { toJson, toJsonArray, toJsonObject } from "./json";
 
 export type { JsonObject } from "./json";
 
-export { partialRpcArgs, rpcArgs } from "./rpc";
+export { rpcArgs } from "./rpc";
 
 export type { NullableRpcArgs, RpcFunctionName } from "./rpc";
 
