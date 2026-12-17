@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { existsSync } from "node:fs";
 
 import type { AuthenticatedContext } from "../../../packages/auth/context";
@@ -16,48 +17,12 @@ import { createGuestIntakeHandler } from "../../../packages/api/src/donate/guest
 import { DELETE as deletePost } from "../../../packages/api/src/posts/post";
 import { createAuditLogger } from "../../../packages/lib/audit/logger";
 
-const mocks = vi.hoisted(() => ({
-  rpc: vi.fn<
-    (name: string, args: unknown) => Promise<{ data: boolean; error: null }>
-  >(),
-  insert: vi.fn(),
-  getAuthContext: vi.fn(),
-  single: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@asym/auth/context")>();
-
-  return {
-    ...actual,
-    getAuthContext: mocks.getAuthContext,
-    requireAuth: () => undefined,
-    requireCapability: () => undefined,
-    requireRoleClass: () => undefined,
-  };
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://audit.example.test");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-audit-key");
 });
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      rpc: mocks.rpc,
-      from: () => ({
-        insert: mocks.insert,
-        select: () => ({
-          eq: () => ({
-            single: mocks.single,
-            eq: () => ({ single: mocks.single }),
-          }),
-        }),
-      }),
-    },
-    error: null,
-  }),
-  createAdminClient: () => ({
-    from: () => ({ insert: mocks.insert }),
-    rpc: mocks.rpc,
-  }),
-}));
+const rpc = vi.fn<(name: string, args: unknown) => void>();
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Deleting the missionary post revalidates its tag after the command, but the direct handler has no Next incremental cache.
 vi.mock("next/cache", () => ({
@@ -66,98 +31,124 @@ vi.mock("next/cache", () => ({
 
 const STAFF_AUTH = {
   isAuthenticated: true,
-  tenantId: "tenant-1",
-  userId: "user-1",
+  tenantId: "00000000-0000-4000-8000-000000000001",
+  userId: "00000000-0000-4000-8000-000000000002",
   profileId: "profile-1",
   role: "admin" as const,
   email: "staff@example.test",
   memberships: [],
   assignment: {
-    tenantId: "tenant-1",
-    userId: "user-1",
-    assignmentId: "assignment-1",
+    tenantId: "00000000-0000-4000-8000-000000000001",
+    userId: "00000000-0000-4000-8000-000000000002",
+    assignmentId: "00000000-0000-4000-8000-000000000003",
     revision: "1",
     membershipRole: "staff" as const,
-    staffRole: null,
+    staffRole: "development",
     isTenantAdmin: true,
   },
 } satisfies AuthenticatedContext;
 
-const MISSIONARY_AUTH = {
-  ...STAFF_AUTH,
-  role: "missionary" as const,
-  assignment: {
-    ...STAFF_AUTH.assignment,
-    membershipRole: "missionary" as const,
-    isTenantAdmin: false,
-  },
-};
-
+const ROOT = "https://caller.example.test";
 const unexpected: string[] = [];
+let membership: "staff" | "missionary";
+
+function sessionHeaders() {
+  return {
+    authorization: "Bearer fixture",
+    "x-asym-role-class": membership,
+    "x-asym-name-tenant": STAFF_AUTH.tenantId,
+    "x-asym-name-generation": "1",
+    "x-asym-scope-generation": "1",
+  };
+}
 
 async function send(input: RequestInfo | URL, init?: RequestInit) {
   const request = new Request(input, init);
+  const endpoint = `${request.method} ${request.url}`;
+  const { tenantId, userId, profileId, assignment } = STAFF_AUTH;
 
   if (
-    request.method === "POST" &&
-    request.headers.get("apikey") === "fixture-public-key" &&
-    request.headers.get("authorization") === "Bearer fixture" &&
-    request.headers.get("x-asym-tenant") === STAFF_AUTH.tenantId &&
-    request.headers.get("x-asym-assignment") ===
-      STAFF_AUTH.assignment.assignmentId
+    endpoint ===
+      "POST https://audit.example.test/rest/v1/rpc/record_export_audit" &&
+    request.headers.get("apikey") === "fixture-audit-key" &&
+    request.headers.get("authorization") === "Bearer fixture-audit-key"
   ) {
-    for (const name of [
-      "delete_admin_post_comment_thread",
-      "delete_own_ministry_update",
-    ]) {
-      if (request.url === `https://caller.example.test/rest/v1/rpc/${name}`) {
-        const args: unknown = await request.json();
-        const result = await mocks.rpc(name, args);
+    rpc("record_export_audit", await request.json());
 
-        return Response.json(result.data);
-      }
+    return Response.json(true);
+  }
+
+  if (
+    request.headers.get("apikey") === "fixture-public-key" &&
+    request.headers.get("authorization") === "Bearer fixture"
+  ) {
+    if (endpoint === `GET ${ROOT}/auth/v1/user`) {
+      return Response.json({ id: userId, email: STAFF_AUTH.email });
+    }
+
+    if (
+      endpoint === `GET ${ROOT}/rest/v1/profiles?select=id&user_id=eq.${userId}`
+    ) {
+      return Response.json({ id: profileId });
+    }
+
+    if (
+      endpoint === `POST ${ROOT}/rest/v1/rpc/current_user_assignments` &&
+      (await request.text()) === "{}"
+    ) {
+      return Response.json([
+        {
+          id: assignment.assignmentId,
+          user_id: userId,
+          tenant_id: tenantId,
+          role: membership,
+          staff_role: membership === "staff" ? assignment.staffRole : null,
+          is_tenant_admin: membership === "staff",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+      ]);
+    }
+
+    const name =
+      membership === "staff"
+        ? "delete_admin_post_comment_thread"
+        : "delete_own_ministry_update";
+
+    if (
+      endpoint === `POST ${ROOT}/rest/v1/rpc/${name}` &&
+      request.headers.get("x-asym-tenant") === tenantId &&
+      request.headers.get("x-asym-assignment") === assignment.assignmentId
+    ) {
+      const args: unknown = await request.json();
+      z.object({ p_tenant_id: z.literal(tenantId) }).parse(args);
+      rpc(name, args);
+
+      return Response.json(true);
     }
   }
 
-  unexpected.push(request.url);
+  unexpected.push(endpoint);
   throw new Error("Unexpected visitor address request");
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://caller.example.test");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ROOT);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "fixture-public-key");
-  vi.stubGlobal("fetch", send);
-  mocks.rpc.mockResolvedValue({ data: true, error: null });
-  mocks.insert.mockResolvedValue({ error: null });
-  mocks.single.mockResolvedValue({
-    data: {
-      id: "profile-1",
-      tenant_id: "tenant-1",
-      email: "staff@example.test",
-      first_name: "Ada",
-      last_name: "Staff",
-      role: "admin",
-      avatar_url: null,
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-      mission_field: "Kenya",
-      funding_goal: 1000,
-      current_funding: 500,
-      worker_public_profile: null,
-      worker_public_name: "Ada",
-      profile: { id: "profile-1" },
-    },
-    error: null,
-  });
-  mocks.getAuthContext.mockResolvedValue(STAFF_AUTH);
+  vi.stubGlobal("fetch", vi.fn(send));
+  membership = "staff";
 });
 
 afterEach(() => {
+  const results = vi.mocked(fetch).mock.settledResults;
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   assert.deepEqual(unexpected.splice(0), []);
+  assert.deepEqual(
+    results.filter((result) => result.type !== "fulfilled"),
+    [],
+  );
 });
 
 describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 part 3e)", () => {
@@ -170,7 +161,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       {
         method: "DELETE",
         headers: {
-          authorization: "Bearer fixture",
+          ...sessionHeaders(),
           "x-forwarded-for": "198.51.100.99, 10.0.0.1",
           "x-asym-front-visitor": "198.51.100.7",
         },
@@ -182,12 +173,12 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     });
 
     expect(res.status).toBe(200);
-    expect(mocks.rpc).toHaveBeenCalledWith(
+    expect(rpc).toHaveBeenCalledWith(
       "delete_admin_post_comment_thread",
       expect.objectContaining({ p_ip_address: "198.51.100.7" }),
     );
 
-    mocks.rpc.mockClear();
+    rpc.mockClear();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
 
@@ -196,7 +187,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       {
         method: "DELETE",
         headers: {
-          authorization: "Bearer fixture",
+          ...sessionHeaders(),
           "x-forwarded-for": "spoofed-value, 198.51.100.7",
         },
       },
@@ -205,14 +196,14 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     await deleteComment(rawReq, {
       params: Promise.resolve({ commentId: "c1" }),
     });
-    expect(mocks.rpc).toHaveBeenCalledWith(
+    expect(rpc).toHaveBeenCalledWith(
       "delete_admin_post_comment_thread",
       expect.objectContaining({ p_ip_address: null }),
     );
   });
 
   it("post DELETE ignores spoofed x-forwarded-for behind the front and rejects unvalidated raw lists", async () => {
-    mocks.getAuthContext.mockResolvedValue(MISSIONARY_AUTH);
+    membership = "missionary";
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
     const postId = "11111111-1111-4111-8111-111111111111";
@@ -222,7 +213,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       {
         method: "DELETE",
         headers: {
-          authorization: "Bearer fixture",
+          ...sessionHeaders(),
           "x-forwarded-for": "198.51.100.99, 10.0.0.1",
           "x-asym-front-visitor": "203.0.113.11",
         },
@@ -234,12 +225,12 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     });
 
     expect(res.status).toBe(200);
-    expect(mocks.rpc).toHaveBeenCalledWith(
+    expect(rpc).toHaveBeenCalledWith(
       "delete_own_ministry_update",
       expect.objectContaining({ p_ip_address: "203.0.113.11" }),
     );
 
-    mocks.rpc.mockClear();
+    rpc.mockClear();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
 
@@ -248,7 +239,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       {
         method: "DELETE",
         headers: {
-          authorization: "Bearer fixture",
+          ...sessionHeaders(),
           "x-forwarded-for": "198.51.100.8, 10.0.0.2",
         },
       },
@@ -257,7 +248,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     await deletePost(rawReq, {
       params: Promise.resolve({ postId }),
     });
-    expect(mocks.rpc).toHaveBeenCalledWith(
+    expect(rpc).toHaveBeenCalledWith(
       "delete_own_ministry_update",
       expect.objectContaining({ p_ip_address: "198.51.100.8" }),
     );
@@ -280,12 +271,12 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       "crm_export_created",
       "crm_report",
     );
-    expect(mocks.rpc).toHaveBeenCalledWith(
+    expect(rpc).toHaveBeenCalledWith(
       "record_export_audit",
       expect.objectContaining({ p_ip_address: "198.51.100.42" }),
     );
 
-    mocks.rpc.mockClear();
+    rpc.mockClear();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
 
@@ -301,7 +292,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       "crm_export_created",
       "crm_report",
     );
-    expect(mocks.rpc).toHaveBeenCalledWith(
+    expect(rpc).toHaveBeenCalledWith(
       "record_export_audit",
       expect.objectContaining({ p_ip_address: null }),
     );
@@ -321,7 +312,6 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     const handler = createGuestIntakeHandler({
       enabled: () => true,
       challengeSecret: () => "1x0000000000000000000000000000000AA",
-      isHomeHost: async () => true,
       resolveActor: async () => null,
       verifyChallenge: async (input) => {
         challengeIps.push(input.remoteIp);

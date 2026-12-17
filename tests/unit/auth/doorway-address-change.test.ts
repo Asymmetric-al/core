@@ -1,3 +1,8 @@
+import {
+  stubIdentityRequests,
+  ExpectedOutageError,
+} from "./identity-transport";
+import type { MailRecordStatus } from "../../../packages/api/src/email/gateway";
 import { createAuthRequests } from "./next-auth-request";
 import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
 import { z } from "zod";
@@ -10,7 +15,9 @@ import {
   it,
   vi,
 } from "vitest";
-import { POST } from "../../../packages/api/src/auth/doorway";
+import { postToDoorway } from "../../../packages/api/src/auth/doorway";
+import { addressChangeProducer } from "../../../packages/api/src/auth/address-change";
+import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
 import { ADDRESS_CHANGE_CREDENTIAL } from "../../../packages/api/src/auth/email-change-request";
 import {
   landingDigest,
@@ -50,7 +57,10 @@ const h = vi.hoisted(() => ({
   suppressed: vi.fn<(tenantId: string, email: string) => Promise<boolean>>(),
   deliver:
     vi.fn<
-      (request: AuthMailRequest, mail: AuthMail) => Promise<{ status: string }>
+      (
+        request: AuthMailRequest,
+        mail: AuthMail,
+      ) => Promise<{ status: MailRecordStatus }>
     >(),
   origin: vi.fn(),
 }));
@@ -67,19 +77,6 @@ function cookieFor(userId: string) {
 
   return `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
 }
-
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  pressProtectedLink: h.press,
-  readProtectedLanding: h.read,
-  recordAddressChange: h.record,
-  finishAddressChange: h.finish,
-  advanceLoginLinkEpoch: h.advance,
-  readProtectedLinkOrigin: h.origin,
-}));
-
-vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
-  deliverAuthMail: h.deliver,
-}));
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const USER = "2d4c6b8a-0f1e-4d3c-9b2a-1e0f9d8c7b6a";
@@ -132,7 +129,12 @@ function post(
 
   return inRequest(
     message,
-    (request) => POST(request, route(selector)),
+    (request) =>
+      postToDoorway(request, route(selector), (kind) =>
+        kind === "address_change_current" || kind === "address_change_new"
+          ? addressChangeProducer(kind, h.deliver)
+          : doorwayProducer(kind),
+      ),
     headers,
   );
 }
@@ -203,8 +205,15 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://address.example.test");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "fixture");
   vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
-  vi.stubGlobal(
-    "fetch",
+  stubIdentityRequests(
+    {
+      pressProtectedLink: h.press,
+      readProtectedLanding: h.read,
+      recordAddressChange: h.record,
+      finishAddressChange: h.finish,
+      advanceLoginLinkEpoch: h.advance,
+      readProtectedLinkOrigin: h.origin,
+    },
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
 
@@ -321,7 +330,6 @@ afterEach(async () => {
   try {
     await runAfter();
   } finally {
-    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
     assert.deepEqual(unexpected.splice(0), []);
@@ -527,7 +535,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       newEmail: NEW,
       oldEmail: OLD,
     });
-    h.finish.mockRejectedValue(new Error("records down"));
+    h.finish.mockRejectedValue(new ExpectedOutageError("records down"));
     const { confirm } = landed("address_change_new");
     const response = await confirm();
     expect(response.status).toBe(503);
@@ -626,7 +634,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       newEmail: NEW,
       oldEmail: OLD,
     });
-    h.finish.mockRejectedValueOnce(new Error("records down"));
+    h.finish.mockRejectedValueOnce(new ExpectedOutageError("records down"));
     const { confirm } = landed("address_change_new");
     const failed = await confirm();
     expect(failed.status).toBe(503);

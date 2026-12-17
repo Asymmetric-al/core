@@ -22,8 +22,12 @@ import {
 } from "./link-seal";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { typedMailbox } from "../email/address";
+import type { MailOutcome } from "../email/gateway";
 import { deliverAuthMail, refuseAuthMail } from "../identity/auth-mail-store";
-import type { AuthMailRequest } from "../identity/auth-mail-store";
+import type {
+  AuthMailRequest,
+  AuthMailAnchor,
+} from "../identity/auth-mail-store";
 import {
   admitLinkRecipient,
   extendLinkIssuanceLease,
@@ -141,8 +145,27 @@ function lifetimeOf(expiresAt: string): number {
     : 0;
 }
 
-export async function mailInvitationLink(
+type InvitationResult = Pick<MailOutcome, "status"> & {
+  consent: Pick<MailOutcome["consent"], "reason">;
+};
+
+interface InvitationDispatch {
+  issueInvitationLink?: typeof issueInvitationLink;
+  refuseAuthMail: (
+    request: AuthMailRequest,
+    anchor: AuthMailAnchor,
+  ) => Promise<InvitationResult | null>;
+  deliverAuthMail: (
+    request: AuthMailRequest,
+    mail: Parameters<typeof deliverAuthMail>[1],
+    anchor: AuthMailAnchor,
+  ) => Promise<InvitationResult>;
+  admitLinkRecipient: typeof admitLinkRecipient;
+}
+
+export async function dispatchInvitationLink(
   delivery: InvitationDelivery,
+  dispatch: InvitationDispatch,
 ): Promise<InvitationMailOutcome> {
   const surface = delivery.role === "staff" ? "staff" : "missionary";
   const lifetimeSeconds = lifetimeOf(delivery.invitation.expiresAt);
@@ -167,14 +190,14 @@ export async function mailInvitationLink(
   };
 
   try {
-    const refused = await refuseAuthMail(request, anchor);
+    const refused = await dispatch.refuseAuthMail(request, anchor);
 
     if (refused) {
       return refusedFor(refused);
     }
 
     if (
-      !(await admitLinkRecipient(
+      !(await dispatch.admitLinkRecipient(
         { invitation: delivery.invitation.selector },
         surface,
         "invitation",
@@ -208,7 +231,9 @@ export async function mailInvitationLink(
         verifierDigest: verifierDigest(selector, verifier),
       };
 
-      const issued = await issueInvitationLink({
+      const issueLink = dispatch.issueInvitationLink ?? issueInvitationLink;
+
+      const issued = await issueLink({
         surface,
         recipientUserId: login?.userId ?? null,
         recipientEmail: delivery.email,
@@ -268,7 +293,7 @@ export async function mailInvitationLink(
 
         asked = true;
 
-        const mailed = await deliverAuthMail(
+        const mailed = await dispatch.deliverAuthMail(
           request,
           invitationMail(delivery.sender.fromName, url, delivery.role),
           anchor,
@@ -300,4 +325,14 @@ export async function mailInvitationLink(
 
     return "unavailable";
   }
+}
+
+export async function mailInvitationLink(
+  delivery: InvitationDelivery,
+): Promise<InvitationMailOutcome> {
+  return await dispatchInvitationLink(delivery, {
+    refuseAuthMail,
+    deliverAuthMail,
+    admitLinkRecipient,
+  });
 }

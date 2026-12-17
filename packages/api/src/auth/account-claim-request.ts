@@ -13,7 +13,7 @@ import { createClient } from "@asym/database/supabase/server";
 import { after } from "next/server";
 
 import { accountClaimMail, readAuthSender } from "./auth-mail";
-import type { AuthSender } from "./auth-mail";
+import type { AuthSender, AuthMail } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
 import { linkOrigin } from "./link-request";
 import {
@@ -29,7 +29,12 @@ import {
 } from "./sign-in-answers";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { readEntrySite } from "./website-hand-off";
+import type { MailOutcome } from "../email/gateway";
 import { authMailConsent, deliverAuthMail } from "../identity/auth-mail-store";
+import type {
+  AuthMailRequest,
+  AuthMailAnchor,
+} from "../identity/auth-mail-store";
 import {
   extendLinkIssuanceLease,
   issueAccountClaimLink,
@@ -74,7 +79,20 @@ const CLAIM_UNAVAILABLE = {
   error: "We can’t send a link right now. Try again in a few minutes.",
 } as const;
 
+interface ClaimMail {
+  authMailConsent: (
+    input: Parameters<typeof authMailConsent>[0],
+  ) => Promise<{ allowed: boolean }>;
+  deliverAuthMail: (
+    request: AuthMailRequest,
+    mail: AuthMail,
+    anchor: AuthMailAnchor,
+    onProviderCall: () => void,
+  ) => Promise<Pick<MailOutcome, "status" | "called">>;
+}
+
 interface AskedClaim {
+  mail: ClaimMail;
   session: RequestSessionClient;
   userId: string;
   email: string;
@@ -137,7 +155,7 @@ async function openAndSend(
       return "lease-lost";
     }
 
-    const mailed = await deliverAuthMail(
+    const mailed = await asked.mail.deliverAuthMail(
       {
         tenantId: asked.tenantId,
         purpose: PURPOSE,
@@ -180,7 +198,7 @@ async function issueClaim(asked: AskedClaim): Promise<string> {
     return "limited";
   }
 
-  const consent = await authMailConsent({
+  const consent = await asked.mail.authMailConsent({
     tenantId: asked.tenantId,
     purpose: PURPOSE,
     email: asked.email,
@@ -234,7 +252,10 @@ async function signedInLogin(
   }
 }
 
-export async function POST(request: Request): Promise<Response> {
+export async function requestAccountClaim(
+  request: Request,
+  mail: ClaimMail,
+): Promise<Response> {
   if (isOrganizationNameRequest(request)) {
     return organizationNameRefusalResponse();
   }
@@ -269,6 +290,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const asked: AskedClaim = {
+    mail,
     session,
     userId: login.id,
     email: login.email,
@@ -316,4 +338,11 @@ export async function readClaimPageState(
   )
     ? "linked"
     : "claim";
+}
+
+export async function POST(request: Request): Promise<Response> {
+  return await requestAccountClaim(request, {
+    authMailConsent,
+    deliverAuthMail,
+  });
 }

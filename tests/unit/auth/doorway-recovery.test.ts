@@ -1,4 +1,8 @@
 import {
+  stubIdentityRequests,
+  ExpectedOutageError,
+} from "./identity-transport";
+import {
   afterEach,
   assert,
   beforeEach,
@@ -31,18 +35,7 @@ const h = vi.hoisted(() => ({
     >;
   }[],
   open: vi.fn<
-    (
-      ...args: Parameters<
-        typeof import("../../../packages/api/src/identity/protected-links").openProtectedLanding
-      >
-    ) => Promise<
-      | {
-          status: "sealed" | "session";
-          recipientUserId: string;
-          sealed: Buffer;
-        }
-      | { status: "refused" }
-    >
+    typeof import("../../../packages/api/src/identity/protected-links").openProtectedLanding
   >(),
   confirm: vi.fn(),
   stash:
@@ -82,14 +75,6 @@ vi.mock("next/headers", () => ({
   }),
   headers: async () =>
     new Headers({ host: h.host, "x-forwarded-proto": h.proto }),
-}));
-
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  openProtectedLanding: h.open,
-  confirmProtectedLanding: h.confirm,
-  stashProtectedLandingSession: h.stash,
-  consumeProtectedLanding: h.consume,
-  advanceLoginLinkEpoch: h.advance,
 }));
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
@@ -149,8 +134,14 @@ function provider(
 ) {
   const calls: Call[] = [];
   let userReads = 0;
-  vi.stubGlobal(
-    "fetch",
+  stubIdentityRequests(
+    {
+      openProtectedLanding: h.open,
+      confirmProtectedLanding: h.confirm,
+      stashProtectedLandingSession: h.stash,
+      consumeProtectedLanding: h.consume,
+      advanceLoginLinkEpoch: h.advance,
+    },
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
 
@@ -174,6 +165,10 @@ function provider(
         await h.clear(args.p_account);
 
         return new Response(null, { status: 204 });
+      }
+
+      if (new URL(url).origin !== "https://doorway-fixture.supabase.co") {
+        throw new Error("Unexpected auth host");
       }
 
       calls.push(call);
@@ -231,13 +226,20 @@ function provider(
         return Response.json(USER);
       }
 
-      if (url.includes("/auth/v1/logout")) {
+      if (
+        new URL(url).pathname === "/auth/v1/logout" &&
+        call.method === "POST"
+      ) {
         return options.logoutFails
           ? Response.json({ message: "down" }, { status: 503 })
           : new Response(null, { status: 204 });
       }
 
-      if (url.includes("grant_type=password")) {
+      if (
+        url ===
+          "https://doorway-fixture.supabase.co/auth/v1/token?grant_type=password" &&
+        call.method === "POST"
+      ) {
         return options.signInFails
           ? Response.json({ message: "down" }, { status: 503 })
           : Response.json({
@@ -253,6 +255,7 @@ function provider(
       unexpected.push(url);
       throw new Error("Unexpected auth provider request");
     }),
+    "clear",
   );
 
   return calls;
@@ -287,12 +290,14 @@ const form = (password: string) =>
 
 type SealedOpening = {
   status: "sealed";
+  awaitsConfirmation: boolean;
   recipientUserId: string;
   sealed: Buffer;
 };
 
 const sealedFor = (landing: string): SealedOpening => ({
   status: "sealed",
+  awaitsConfirmation: false,
   recipientUserId: USER.id,
   sealed: sealWithLanding(HASH, landing, LINK),
 });
@@ -364,7 +369,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
+
   vi.restoreAllMocks();
   assert.deepEqual(unexpected.splice(0), []);
 });
@@ -536,6 +541,7 @@ describe("AL-2671 N4 2a: recovery at the doorway's landing step (ruling D4: the 
     expect(someoneElse.status).toBe(410);
     h.open.mockResolvedValue({
       status: "sealed",
+      awaitsConfirmation: false,
       recipientUserId: USER.id,
       sealed: sealWithLanding(HASH, landing, {
         ...LINK,
@@ -616,8 +622,8 @@ describe("AL-2671 N4 2a fix round F4: an outage is truthful and can be tried aga
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedFor(landing));
     h.redeem.mockResolvedValue(session());
-    h.consume.mockRejectedValue(new Error("store down"));
-    h.clear.mockRejectedValue(new Error("limits down"));
+    h.consume.mockRejectedValue(new ExpectedOutageError("store down"));
+    h.clear.mockRejectedValue(new ExpectedOutageError("limits down"));
 
     const response = await recoveryProducer.act(
       context(landing),
@@ -712,7 +718,7 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedFor(landing));
     h.redeem.mockResolvedValue(recoverySession());
-    h.confirm.mockRejectedValueOnce(new Error("store down"));
+    h.confirm.mockRejectedValueOnce(new ExpectedOutageError("store down"));
 
     const response = await recoveryProducer.act(
       context(landing),

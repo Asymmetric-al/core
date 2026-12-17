@@ -390,14 +390,11 @@ describe("one way to build an address", () => {
   it("refuses a URL object", async () => {
     const { TenantDocument, TenantLink } = await load();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const url = new URL("http://localhost:3330/crm");
+    // @ts-expect-error AL-2728: The link must refuse URL instances both at compile time and during rendering.
+    const link = <TenantLink href={url}>CRM</TenantLink>;
     expect(() =>
-      render(
-        <TenantDocument scope={scopeA}>
-          <TenantLink href={new URL("http://localhost:3330/crm") as never}>
-            CRM
-          </TenantLink>
-        </TenantDocument>,
-      ),
+      render(<TenantDocument scope={scopeA}>{link}</TenantDocument>),
     ).toThrow(/URL object/);
     errors.mockRestore();
     // The type refuses it too: TenantLinkHref has no `href` member, which a

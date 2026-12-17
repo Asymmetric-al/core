@@ -16,7 +16,9 @@ import type {
 } from "./doorway-page";
 import { defaultHome, landingKey, signInPath } from "./doorway-password";
 import { providerUnavailable } from "./sign-in-answers";
+import type { MailOutcome } from "../email/gateway";
 import { deliverAuthMail } from "../identity/auth-mail-store";
+import type { AuthMailRequest } from "../identity/auth-mail-store";
 import {
   advanceLoginLinkEpoch,
   finishAddressChange,
@@ -146,7 +148,13 @@ async function applyLoginAddressChange(
   return "applied";
 }
 
+type AddressNotice = (
+  request: AuthMailRequest<"auth_address_changed">,
+  mail: Parameters<typeof deliverAuthMail>[1],
+) => Promise<Pick<MailOutcome, "status">>;
+
 async function tellOldAddress(
+  notify: AddressNotice,
   tenantId: string,
   userId: string,
   oldEmail: string,
@@ -159,7 +167,7 @@ async function tellOldAddress(
       return;
     }
 
-    const told = await deliverAuthMail(
+    const told = await notify(
       {
         tenantId,
         purpose: "auth_address_changed",
@@ -177,7 +185,10 @@ async function tellOldAddress(
   }
 }
 
-function addressChangeProducer(kind: AddressChangeKind): DoorwayProducer {
+export function addressChangeProducer(
+  kind: AddressChangeKind,
+  notify: AddressNotice,
+): DoorwayProducer {
   function landing(context: DoorwayContext, error?: string): DoorwayView {
     return {
       ...VIEWS[kind],
@@ -247,6 +258,7 @@ function addressChangeProducer(kind: AddressChangeKind): DoorwayProducer {
     if (outcome !== "unavailable") {
       after(() =>
         tellOldAddress(
+          notify,
           context.tenantId,
           person.id,
           recorded.oldEmail,
@@ -273,7 +285,10 @@ function addressChangeProducer(kind: AddressChangeKind): DoorwayProducer {
 
 export const addressChangeCurrentProducer = addressChangeProducer(
   "address_change_current",
+  deliverAuthMail,
 );
 
-export const addressChangeNewProducer =
-  addressChangeProducer("address_change_new");
+export const addressChangeNewProducer = addressChangeProducer(
+  "address_change_new",
+  deliverAuthMail,
+);

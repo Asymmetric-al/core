@@ -1,6 +1,6 @@
 import { registrationMail } from "./auth-mail";
 import { mailedLinkRoute } from "./link-request";
-import type { MailedLink } from "./link-request";
+import type { MailedLink, LinkMail } from "./link-request";
 import { admitLinkRecipient } from "../identity/protected-links";
 
 export const REGISTRATION_LINK_SECONDS = 30 * 60;
@@ -41,4 +41,8 @@ const REGISTRATION: MailedLink = {
   },
 };
 
-export const POST = mailedLinkRoute(REGISTRATION);
+export function registrationRoute(dispatch?: LinkMail) {
+  return mailedLinkRoute(REGISTRATION, dispatch);
+}
+
+export const POST = registrationRoute();

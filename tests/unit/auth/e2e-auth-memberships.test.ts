@@ -88,16 +88,20 @@ describe("E2E bypass sessions with several memberships (AL-2675)", () => {
       { ...FINANCE, role: "donor", staffRole: null, isTenantAdmin: true },
     ],
     ["an unknown sub-role", { ...FINANCE, staffRole: "admin" }],
-  ])("refuses the whole session for %s", async (_label, membership) => {
-    const value = await createE2EAuthCookieValue({
-      userId: "e2e-bad-user",
-      role: "staff",
-      tenantId: DEMO_TENANT_ID,
-      memberships: [membership as E2EAuthMembership],
-    });
+  ] as const)(
+    "refuses the whole session for %s",
+    async (_label, membership) => {
+      const value = await createE2EAuthCookieValue({
+        userId: "e2e-bad-user",
+        role: "staff",
+        tenantId: DEMO_TENANT_ID,
+        // @ts-expect-error AL-2728: Sign a membership with an unknown staff sub-role to test rejection by the cookie parser.
+        memberships: [membership],
+      });
 
-    await expect(parseE2EAuthCookieValue(value)).resolves.toBeNull();
-  });
+      await expect(parseE2EAuthCookieValue(value)).resolves.toBeNull();
+    },
+  );
 
   it("gives a session without a list the one membership its role implies, in its own canonical tenant only (AL-2676)", () => {
     expect(

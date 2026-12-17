@@ -10,15 +10,15 @@ import {
   vi,
 } from "vitest";
 
-import type * as TenantAddress from "../../../packages/auth/tenant-address";
+import * as actual from "../../../packages/auth/tenant-address";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
-const work = vi.hoisted(() => ({
+const work = {
   forms: 0,
   characters: 0,
   formBudget: Number.POSITIVE_INFINITY,
   characterBudget: Number.POSITIVE_INFINITY,
-}));
+};
 
 function spend(text: unknown, form: boolean) {
   if (form) {
@@ -32,36 +32,33 @@ function spend(text: unknown, form: boolean) {
   }
 }
 
-vi.mock("../../../packages/auth/tenant-address", async (importOriginal) => {
-  const actual = await importOriginal<typeof TenantAddress>();
+const { createOperatorGate } =
+  await import("../../../packages/auth/operator-area");
 
-  function measured<Args extends unknown[], Result>(
-    read: (...args: Args) => Result,
-  ) {
-    return (...args: Args) => {
-      spend(args[0], true);
+function measured<Args extends unknown[], Result>(
+  read: (...args: Args) => Result,
+) {
+  return (...args: Args) => {
+    spend(args[0], true);
 
-      return read(...args);
-    };
-  }
+    return read(...args);
+  };
+}
 
-  return {
-    ...actual,
-    addressPrefixEnds: measured(actual.addressPrefixEnds),
-    parseTenantAddress: measured(actual.parseTenantAddress),
-    parseSubRoleAddress: measured(actual.parseSubRoleAddress),
-    startsWithOrganizationId: measured(actual.startsWithOrganizationId),
-    subRoleStartsAnotherAuthority: measured(
-      actual.subRoleStartsAnotherAuthority,
-    ),
-    nameAddressPrefix: measured(actual.nameAddressPrefix),
-    isOutsideTenantSegment: measured(actual.isOutsideTenantSegment),
-    refusesAddressOnName: measured(actual.refusesAddressOnName),
-    stripTenantAddress: measured(actual.stripTenantAddress),
-    buildTenantPrefix: measured(actual.buildTenantPrefix),
-    withTenantAddress: measured(actual.withTenantAddress),
-    nameAddressSegmentOf: measured(actual.nameAddressSegmentOf),
-  } satisfies typeof actual;
+const { admitOperatorArea, refuseEveOffOperations } = createOperatorGate({
+  ...actual,
+  addressPrefixEnds: measured(actual.addressPrefixEnds),
+  parseTenantAddress: measured(actual.parseTenantAddress),
+  parseSubRoleAddress: measured(actual.parseSubRoleAddress),
+  startsWithOrganizationId: measured(actual.startsWithOrganizationId),
+  subRoleStartsAnotherAuthority: measured(actual.subRoleStartsAnotherAuthority),
+  nameAddressPrefix: measured(actual.nameAddressPrefix),
+  isOutsideTenantSegment: measured(actual.isOutsideTenantSegment),
+  refusesAddressOnName: measured(actual.refusesAddressOnName),
+  stripTenantAddress: measured(actual.stripTenantAddress),
+  buildTenantPrefix: measured(actual.buildTenantPrefix),
+  withTenantAddress: measured(actual.withTenantAddress),
+  nameAddressSegmentOf: measured(actual.nameAddressSegmentOf),
 });
 
 const unexpected: string[] = [];
@@ -83,9 +80,6 @@ async function provider(input: RequestInfo | URL, init?: RequestInit) {
   unexpected.push(request.url);
   throw new Error("Unexpected operator request");
 }
-
-const { admitOperatorArea, refuseEveOffOperations } =
-  await import("../../../packages/auth/operator-area");
 
 const { operatorPathFacts } =
   await import("../../../packages/auth/operator-path");
@@ -190,7 +184,7 @@ async function measure(base: string, path: string) {
 beforeEach(() => {
   const restorePublicEnv = stubSupabasePublicEnv();
 
-  vi.stubGlobal("fetch", provider);
+  vi.stubGlobal("fetch", vi.fn(provider));
   vi.stubEnv("OPERATIONS_NAMES", OPS);
   vi.spyOn(console, "error").mockReturnValue(undefined);
 
@@ -198,10 +192,15 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  const results = vi.mocked(fetch).mock.settledResults;
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   assert.deepEqual(unexpected.splice(0), []);
+  assert.deepEqual(
+    results.filter((result) => result.type !== "fulfilled"),
+    [],
+  );
 });
 
 describe.each(MODES)(

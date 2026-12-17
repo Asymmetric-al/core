@@ -63,6 +63,7 @@ describe("N5 part 2 invariant 4 (AL-2671): Core's donor origin comes from the se
     for (const value of [
       "http://give.asymmetric.al",
       "https://user:pass@give.asymmetric.al",
+      // oxlint-disable-next-line no-script-url -- AL-2728: coreDonorOrigin must reject the literal script URL in the donor origin setting.
       "javascript:alert(1)",
       "give.asymmetric.al",
       "not a url",

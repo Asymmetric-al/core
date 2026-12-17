@@ -1,3 +1,8 @@
+import {
+  stubIdentityRequests,
+  ExpectedOutageError,
+} from "./identity-transport";
+import type { MailRecordStatus } from "../../../packages/api/src/email/gateway";
 import { createAuthRequests } from "./next-auth-request";
 import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
 import { z } from "zod";
@@ -12,11 +17,11 @@ import {
 } from "vitest";
 import { CORE_LINK_GENERATION } from "../../../packages/api/src/auth/link-seal";
 import {
-  POST as recovery,
+  recoveryRoute,
   RECOVERY_SENT,
 } from "../../../packages/api/src/auth/recovery-request";
 import {
-  POST as registration,
+  registrationRoute,
   REGISTRATION_SENT,
 } from "../../../packages/api/src/auth/registration-request";
 
@@ -26,7 +31,7 @@ import type {
   authMailConsent,
   AuthMailAnchor,
 } from "../../../packages/api/src/identity/auth-mail-store";
-import type { issueProtectedLink } from "../../../packages/api/src/identity/protected-links";
+import { issueProtectedLink } from "../../../packages/api/src/identity/protected-links";
 
 const unexpected: string[] = [];
 
@@ -50,7 +55,7 @@ const h = vi.hoisted(() => ({
         request: AuthMailRequest,
         mail: AuthMail,
         anchor: AuthMailAnchor,
-      ) => Promise<{ status: string }>
+      ) => Promise<{ status: MailRecordStatus }>
     >(),
   token:
     vi.fn<
@@ -70,20 +75,16 @@ const h = vi.hoisted(() => ({
   release: vi.fn(),
 }));
 
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  readSoleRecoveryAssignment: h.sole,
-  issueProtectedLink: h.issue,
-  admitLinkRecipient: h.admit,
-  takeLinkIssuance: h.take,
-  takeLinkIssuanceLease: h.lease,
-  releaseLinkIssuanceLease: h.release,
-  extendLinkIssuanceLease: h.extend,
-}));
+const submitLink = vi.fn(issueProtectedLink);
 
-vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
+const dispatch = {
   authMailConsent: h.consent,
   deliverAuthMail: h.deliver,
-}));
+  issueProtectedLink: submitLink,
+};
+
+const recovery = recoveryRoute(dispatch);
+const registration = registrationRoute(dispatch);
 
 const SITE_A = "a1a1a1a1-0000-4000-8000-000000000001";
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
@@ -161,8 +162,16 @@ describe.each([
     vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
     vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://issuer.example.test");
-    vi.stubGlobal(
-      "fetch",
+    stubIdentityRequests(
+      {
+        readSoleRecoveryAssignment: h.sole,
+        issueProtectedLink: h.issue,
+        admitLinkRecipient: h.admit,
+        takeLinkIssuance: h.take,
+        takeLinkIssuanceLease: h.lease,
+        releaseLinkIssuanceLease: h.release,
+        extendLinkIssuanceLease: h.extend,
+      },
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = new Request(input, init);
 
@@ -290,7 +299,6 @@ describe.each([
     try {
       await settle();
     } finally {
-      vi.unstubAllGlobals();
       vi.unstubAllEnvs();
       vi.restoreAllMocks();
       assert.deepEqual(unexpected.splice(0), []);
@@ -356,6 +364,9 @@ describe.each([
         kind: "recovery",
       });
       expect(issued).not.toHaveProperty("nameGeneration");
+      const [submission] = submitLink.mock.calls;
+      assert.isDefined(submission);
+      expect(submission[0]).not.toHaveProperty("nameGeneration");
       expect(mailedUnder()).toEqual([TENANT_B]);
       const firstCall2 = h.deliver.mock.calls[0];
       assert.isDefined(firstCall2);
@@ -399,7 +410,7 @@ describe.each([
         h.sender.mockResolvedValueOnce(null);
       },
       () => {
-        h.sole.mockRejectedValueOnce(new Error("down"));
+        h.sole.mockRejectedValueOnce(new ExpectedOutageError("down"));
       },
     ];
 

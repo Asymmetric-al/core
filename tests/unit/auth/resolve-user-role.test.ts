@@ -1,6 +1,11 @@
+import type { Database } from "@asym/database/types";
+import { createClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resolveUserRoleFromDatabase } from "../../../packages/auth/resolve-user-role";
+import {
+  resolveUserRoleFromAssignments,
+  resolveUserRoleFromDatabase,
+} from "../../../packages/auth/resolve-user-role";
 
 /**
  * AL-2675 (WP2a; plan 5.2; NR-20): the proxies' role check reads the caller's
@@ -69,16 +74,41 @@ function fakeSupabase({
         ? { data: rows, error: null }
         : { data: null, error: returnError };
     },
-  } as never;
+  };
 }
 
 const resolve = (
-  supabase: never,
+  supabase: ReturnType<typeof fakeSupabase>,
   roleClass: "donor" | "missionary" | "staff" | null = "staff",
   userId = USER,
-) => resolveUserRoleFromDatabase({ userId, supabase, roleClass });
+) => resolveUserRoleFromAssignments({ userId, supabase, roleClass });
 
 describe("resolveUserRoleFromDatabase", () => {
+  it("settles a missing role class immediately through the public Supabase entry point", async () => {
+    const read = vi.fn(async () => Response.json([]));
+
+    const supabase = createClient<Database>(
+      "https://roles.example.test",
+      "fixture",
+      {
+        auth: { autoRefreshToken: false, persistSession: false },
+        global: { fetch: read },
+      },
+    );
+
+    const result = resolveUserRoleFromDatabase({
+      userId: USER,
+      supabase,
+      roleClass: null,
+    });
+
+    await expect(
+      Promise.race([result, Promise.resolve("deferred")]),
+    ).resolves.toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    expect(resolveUserRoleFromDatabase).toBe(resolveUserRoleFromAssignments);
+  });
+
   it("returns the one live membership of the surface's class, with its flag", async () => {
     const admin = row(TA, "staff", "development", true);
     const rpcCalls: RpcCall[] = [];

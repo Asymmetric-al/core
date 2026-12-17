@@ -14,10 +14,7 @@ import { withSupportHubAccess } from "../../../packages/api/src/admin/support-hu
 import * as preferences from "../../../packages/api/src/feed-preferences";
 import * as comments from "../../../packages/api/src/posts/comments";
 
-const mocks = vi.hoisted(() => ({
-  createRequestSessionClient: vi.fn(),
-  handler: vi.fn(),
-}));
+const handler = vi.fn();
 
 const unexpected: string[] = [];
 
@@ -43,33 +40,32 @@ function caller(status: 401 | 503) {
 
   vi.stubGlobal("fetch", send);
 
-  return new NextRequest("http://localhost", {
+  const request = new NextRequest("http://localhost", {
     headers: { authorization: "Bearer unit.test.token" },
   });
+
+  const headers = vi.spyOn(request.headers, "get");
+
+  return { request, headers };
 }
 
 beforeEach(() => stubSupabasePublicEnv());
 
 afterEach(() => {
+  const results = vi.mocked(fetch).mock.settledResults;
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   assert.deepEqual(unexpected.splice(0), []);
+  assert.deepEqual(
+    results.filter((result) => result.type !== "fulfilled"),
+    [],
+  );
 });
-
-vi.mock(
-  "../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original()),
-    createRequestSessionClient: mocks.createRequestSessionClient,
-  }),
-);
 
 describe.each([
   ["feed preferences GET", preferences.GET],
   ["feed preferences POST", preferences.POST],
-  [
-    "Support Hub",
-    (request: Request) => withSupportHubAccess(request, mocks.handler),
-  ],
+  ["Support Hub", (request: Request) => withSupportHubAccess(request, handler)],
   [
     "post comments",
     (request: NextRequest) =>
@@ -77,7 +73,8 @@ describe.each([
   ],
 ] as const)("%s", (_name, handle) => {
   it("returns a no-store session 503 instead of a generic failure before opening a data client", async () => {
-    const response = await handle(caller(503));
+    const { request, headers } = caller(503);
+    const response = await handle(request);
 
     expect(fetch).toHaveBeenCalledOnce();
     assert.isDefined(response);
@@ -88,17 +85,24 @@ describe.each([
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.get("pragma")).toBe("no-cache");
     expect(response.headers.get("expires")).toBe("0");
-    expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
-    expect(mocks.handler).not.toHaveBeenCalled();
+    expect(headers).not.toHaveBeenCalledWith("x-forwarded-proto");
+    expect(
+      headers.mock.calls.filter(([name]) => name === "authorization"),
+    ).toHaveLength(2);
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it("preserves 401 for a signed-out caller", async () => {
-    const response = await handle(caller(401));
+    const { request, headers } = caller(401);
+    const response = await handle(request);
 
     expect(fetch).toHaveBeenCalledOnce();
     assert.isDefined(response);
     expect(response.status).toBe(401);
-    expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
-    expect(mocks.handler).not.toHaveBeenCalled();
+    expect(headers).not.toHaveBeenCalledWith("x-forwarded-proto");
+    expect(
+      headers.mock.calls.filter(([name]) => name === "authorization"),
+    ).toHaveLength(2);
+    expect(handler).not.toHaveBeenCalled();
   });
 });

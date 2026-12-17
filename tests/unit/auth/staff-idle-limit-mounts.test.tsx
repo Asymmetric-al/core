@@ -41,11 +41,44 @@ const DEADLINES = {
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The missionary root imports shared font variables whose local font calls require a Next build transform absent during this layout test.
 vi.mock("next/font/local", () => ({ default: () => ({ variable: "" }) }));
 
-vi.mock("@payload-config", () => ({ default: {} }));
+function unexpectedWidget(): never {
+  throw new Error("The staff reporter mount must not execute Payload widgets");
+}
 
-vi.mock("../../../apps/admin/app/(payload)/web-studio/importMap", () => ({
-  importMap: {},
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Lexical's server components load document tab CSS in Node before the staff reporter can render, independent of Payload data.
+vi.mock(
+  "../../../apps/admin/node_modules/@payloadcms/richtext-lexical/dist/exports/server/rsc.js",
+  () => ({
+    RscEntryLexicalCell: unexpectedWidget,
+    RscEntryLexicalField: unexpectedWidget,
+    LexicalDiffComponent: unexpectedWidget,
+  }),
+);
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The import map's server widgets import tab CSS before any request or provider can isolate them.
+vi.mock(
+  "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/rsc/index.js",
+  () => ({
+    WelcomeWidget: unexpectedWidget,
+    CollectionCards: unexpectedWidget,
+    CollectionQueryWidget: unexpectedWidget,
+    ActivityWidget: unexpectedWidget,
+  }),
+);
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload's account view loads tab CSS during import, before the mounted layout reads the session.
+vi.mock(
+  "../../../apps/admin/node_modules/@payloadcms/ui/dist/views/Account/index.js",
+  () => ({ AccountView: unexpectedWidget }),
+);
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload's dashboard registry loads tab CSS in Node before the request reaches the layout, outside the transport.
+vi.mock(
+  "../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/serverFunctionRegistry.js",
+  () => ({
+    sharedServerFunctions: { "get-activity-widget-docs": unexpectedWidget },
+  }),
+);
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The server function bundle imports Payload CSS that Node cannot load while resolving the Web Studio reporter mount.
 vi.mock(
@@ -57,6 +90,9 @@ vi.mock(
 vi.mock(
   "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({
+    QueryPresetsWhereField: unexpectedWidget,
+    CollectionFilter: unexpectedWidget,
+    CollectionQuerySortField: unexpectedWidget,
     RootProviders: function RootProviders(props: { children: ReactNode }) {
       return props.children;
     },
@@ -70,22 +106,28 @@ vi.mock(
 );
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The embedded layout calls getPayload and executes CMS authentication before rendering its staff reporter, which must be checked without a database.
-vi.mock("../../../apps/admin/node_modules/payload/dist/index.js", () => ({
-  parseCookies: () => new Map(),
-  getPayload: async () => ({ config: {} }),
-  getRequestLanguage: () => "en",
-  getLocalI18n: async () => ({}),
-  executeAuthStrategies: async () => ({
-    responseHeaders: new Headers(),
-    user: null,
+vi.mock(
+  "../../../apps/admin/node_modules/payload/dist/index.js",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../../apps/admin/node_modules/payload/dist/index.js")
+    >()),
+    parseCookies: () => new Map(),
+    getPayload: async () => ({ config: {} }),
+    getRequestLanguage: () => "en",
+    getLocalI18n: async () => ({}),
+    executeAuthStrategies: async () => ({
+      responseHeaders: new Headers(),
+      user: null,
+    }),
+    createPayloadRequest: async () => ({
+      payload: { config: { admin: { components: {} } } },
+      user: null,
+      i18n: {},
+    }),
+    getAccessResults: async () => ({}),
   }),
-  createPayloadRequest: async () => ({
-    payload: { config: { admin: { components: {} } } },
-    user: null,
-    i18n: {},
-  }),
-  getAccessResults: async () => ({}),
-}));
+);
 
 const { StaffIdleLimit } =
   await import("../../../packages/ui/components/staff-idle-limit");
@@ -360,16 +402,26 @@ function inRequest<T>(render: () => Promise<T>) {
 }
 
 afterEach(() => {
+  const results = vi.mocked(fetch).mock.settledResults;
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   assert.deepEqual(unexpected.splice(0), []);
+  assert.deepEqual(
+    results.filter((result) => result.type !== "fulfilled"),
+    [],
+  );
 });
 
 describe.each(surfaces)("%s", (surface, appName, render) => {
   beforeEach(() => {
     stubSupabasePublicEnv();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-    vi.stubGlobal("fetch", sendFor(surface));
+    vi.stubEnv("RESEND_API_KEY", undefined);
+    vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
+    vi.stubEnv("PAYLOAD_DATABASE_URI", undefined);
+    vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
+    vi.stubEnv("PAYLOAD_SECRET", "unit-test-payload-secret");
+    vi.stubGlobal("fetch", vi.fn(sendFor(surface)));
     headers.set("host", "localhost");
     headers.set("x-asym-pathname", `/${TENANT}/tasks`);
     headers.set("x-asym-address-prefix", SCOPE.addressPrefix);

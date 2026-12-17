@@ -6,6 +6,7 @@ import {
 } from "./principal/reader";
 
 import type { SupabaseUserRoleReader } from "./middleware";
+import type { AssignmentRpcClient } from "./principal/reader";
 import type { RoleSnapshot } from "./permissions";
 import type { RoleClass } from "./principal/types";
 
@@ -57,16 +58,19 @@ export async function isUnassignedGiver(client: ClaimReader): Promise<boolean> {
   }
 }
 
-export async function resolveUserRoleFromDatabase({
+interface RoleRequest {
+  userId: string;
+  roleClass: RoleClass | null;
+  nameTenantId?: string;
+}
+
+export async function resolveUserRoleFromAssignments({
   userId,
   supabase,
   roleClass,
   nameTenantId,
-}: {
-  userId: string;
-  supabase: SupabaseUserRoleReader;
-  roleClass: RoleClass | null;
-  nameTenantId?: string;
+}: RoleRequest & {
+  supabase: AssignmentRpcClient;
 }): Promise<RoleSnapshot | null> {
   if (!roleClass) {
     reportAccessDiagnostic("no_role_class");
@@ -115,3 +119,7 @@ export async function resolveUserRoleFromDatabase({
     return null;
   }
 }
+
+export const resolveUserRoleFromDatabase: (
+  input: RoleRequest & { supabase: SupabaseUserRoleReader },
+) => Promise<RoleSnapshot | null> = resolveUserRoleFromAssignments;

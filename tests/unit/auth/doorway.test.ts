@@ -1,4 +1,11 @@
 import {
+  stubIdentityRequests,
+  ExpectedOutageError,
+} from "./identity-transport";
+import * as doorwayPage from "../../../packages/api/src/auth/doorway-page";
+import * as links from "../../../packages/api/src/identity/protected-links";
+import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
+import {
   afterEach,
   assert,
   beforeEach,
@@ -7,7 +14,12 @@ import {
   it,
   vi,
 } from "vitest";
-import { GET, HEAD, POST } from "../../../packages/api/src/auth/doorway";
+import {
+  GET,
+  HEAD,
+  POST,
+  postToDoorway,
+} from "../../../packages/api/src/auth/doorway";
 import {
   landingDigest,
   newLandingId,
@@ -18,24 +30,15 @@ import {
 } from "../../../packages/api/src/auth/link-seal";
 import type { LinkContext } from "../../../packages/api/src/auth/link-seal";
 
-import type {
-  pressProtectedLink,
-  readProtectedLanding,
-  Press,
-} from "../../../packages/api/src/identity/protected-links";
-
-type PressResult =
-  | Omit<Extract<Press, { status: "sealable" }>, "recipientUserId">
-  | Omit<Extract<Press, { status: "resumed" }>, "recipientUserId">
-  | Extract<Press, { status: "redeemed" | "replayed" | "refused" }>;
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
+});
 
 const store = vi.hoisted(() => ({
-  press:
-    vi.fn<
-      (link: Parameters<typeof pressProtectedLink>[0]) => Promise<PressResult>
-    >(),
-  read: vi.fn<typeof readProtectedLanding>(),
-  open: vi.fn(),
+  press: vi.fn<typeof links.pressProtectedLink>(),
+  read: vi.fn<typeof links.readProtectedLanding>(),
+  open: vi.fn<typeof links.openProtectedLanding>(),
   confirm: vi.fn(),
   consume: vi.fn(),
   origin: vi.fn(),
@@ -66,95 +69,60 @@ const probe = vi.hoisted(() => {
   };
 });
 
-vi.mock(
-  "../../../packages/api/src/auth/doorway-producers",
-  async (importActual) => {
-    const actual =
-      await importActual<
-        typeof import("../../../packages/api/src/auth/doorway-producers")
-      >();
+const claimProbe: doorwayPage.DoorwayProducer = {
+  kind: "claim_probe",
+  landing: (context) => ({
+    title: "Confirm",
+    message: "Press to confirm.",
+    form: {
+      action: context.path,
+      csrf: context.csrf,
+      step: "claim",
+      button: "Confirm",
+    },
+  }),
+  async act(context) {
+    const key = {
+      selector: context.selector,
+      surface: context.surface,
+      landingDigest: landingDigest(context.landingId),
+      nameGeneration: context.nameGeneration,
+    };
 
-    const page = await import("../../../packages/api/src/auth/doorway-page");
-    const seal = await import("../../../packages/api/src/auth/link-seal");
+    const opening = await links.openProtectedLanding(key, "claim_probe");
 
-    const links =
-      await import("../../../packages/api/src/identity/protected-links");
+    if (opening.status !== "sealed") {
+      return doorwayPage.doorwayRefused(context);
+    }
 
-    const claimProbe = {
+    const token = openWithLanding(opening.sealed, context.landingId, {
+      tenantId: context.tenantId,
+      nameGeneration: context.nameGeneration,
+      surface: context.surface,
       kind: "claim_probe",
-      landing: (context: { path: string; csrf: string }) => ({
-        title: "Confirm",
-        message: "Press to confirm.",
-        form: {
-          action: context.path,
-          csrf: context.csrf,
-          step: "claim",
-          button: "Confirm",
-        },
-      }),
-      async act(context: {
-        landingId: string;
-        nameGeneration: number;
-        tenantId: string;
-        surface: "staff" | "missionary" | "donor_account";
-        selector: string;
-        path: string;
-        recoveryPath: string;
-      }) {
-        const key = {
-          selector: context.selector,
-          surface: context.surface,
-          landingDigest: seal.landingDigest(context.landingId),
-          nameGeneration: context.nameGeneration,
-        };
+      selector: context.selector,
+    });
 
-        const opening = await links.openProtectedLanding(key, "claim_probe");
+    if (!token || !probe.redeemOnce(token)) {
+      return doorwayPage.doorwayRefused(context);
+    }
 
-        if (opening.status !== "sealed") {
-          return page.doorwayRefused(context);
-        }
+    if (
+      !(await links.confirmProtectedLanding(
+        key,
+        "claim_probe",
+        opening.recipientUserId,
+      ))
+    ) {
+      return doorwayPage.doorwayRefused(context);
+    }
 
-        const token = seal.openWithLanding(opening.sealed, context.landingId, {
-          tenantId: context.tenantId,
-          nameGeneration: context.nameGeneration,
-          surface: context.surface,
-          kind: "claim_probe",
-          selector: context.selector,
-        });
-
-        if (!token || !probe.redeemOnce(token)) {
-          return page.doorwayRefused(context);
-        }
-
-        if (
-          !(await links.confirmProtectedLanding(
-            key,
-            "claim_probe",
-            opening.recipientUserId,
-          ))
-        ) {
-          return page.doorwayRefused(context);
-        }
-
-        return page.doorwayResponse({ title: "Confirmed", message: "Done." });
-      },
-    };
-
-    return {
-      doorwayProducer: (kind: string) =>
-        kind === "claim_probe" ? claimProbe : actual.doorwayProducer(kind),
-    };
+    return doorwayPage.doorwayResponse({
+      title: "Confirmed",
+      message: "Done.",
+    });
   },
-);
-
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  pressProtectedLink: store.press,
-  readProtectedLanding: store.read,
-  openProtectedLanding: store.open,
-  confirmProtectedLanding: store.confirm,
-  consumeProtectedLanding: store.consume,
-  readProtectedLinkOrigin: store.origin,
-}));
+};
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const HOST = "app.asymmetric.al";
@@ -176,7 +144,7 @@ function pressing(
   store.press.mockImplementation(
     async (args: { landingSealed: Buffer | null }) =>
       args.landingSealed === null
-        ? { status: "sealable", ...peek }
+        ? { status: "sealable", recipientUserId: null, ...peek }
         : {
             status: "redeemed",
             kind: peek.kind,
@@ -247,8 +215,9 @@ function press(
   fields: Record<string, string>,
   cookies: Record<string, string>,
   headers: Record<string, string> = {},
+  handle = POST,
 ) {
-  return POST(
+  return handle(
     request(selector, {
       method: "POST",
       headers: {
@@ -280,6 +249,14 @@ function expectProtectedHeaders(response: Response) {
 }
 
 beforeEach(() => {
+  stubIdentityRequests({
+    pressProtectedLink: store.press,
+    readProtectedLanding: store.read,
+    openProtectedLanding: store.open,
+    confirmProtectedLanding: store.confirm,
+    consumeProtectedLanding: store.consume,
+    readProtectedLinkOrigin: store.origin,
+  });
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 
@@ -571,6 +548,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     const landing = newLinkSecrets().selector;
     store.press.mockResolvedValueOnce({
       status: "resumed",
+      recipientUserId: null,
       kind: "recovery",
       surface: "staff",
       landingSeconds: 120,
@@ -741,11 +719,12 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     store.press
       .mockResolvedValueOnce({
         status: "sealable",
+        recipientUserId: null,
         kind: "recovery",
         surface: "staff",
         sealed,
       })
-      .mockRejectedValueOnce(new Error("store down"));
+      .mockRejectedValueOnce(new ExpectedOutageError("store down"));
 
     const down = await press(
       selector,
@@ -773,6 +752,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     store.press
       .mockResolvedValueOnce({
         status: "sealable",
+        recipientUserId: null,
         kind: "recovery",
         surface: "staff",
         sealed: sealWithVerifier(TOKEN_HASH, verifier, linkContext(selector)),
@@ -812,7 +792,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
   it("answers an unavailable store with a page that says so and never as refused", async () => {
     const { selector, verifier } = newLinkSecrets();
     const { csrf } = await opened(selector);
-    store.press.mockRejectedValue(new Error("down"));
+    store.press.mockRejectedValue(new ExpectedOutageError("down"));
 
     const response = await press(
       selector,
@@ -826,6 +806,12 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
 
   it("carries a later producer shaped like the claim (a database-issued single-use credential and its own redemption command) through the same doorway, with no route, page or token system of its own, and redeems its credential once", async () => {
     const { selector, verifier } = newLinkSecrets();
+
+    const withProbe: typeof POST = (input, params) =>
+      postToDoorway(input, params, (kind) =>
+        kind === claimProbe.kind ? claimProbe : doorwayProducer(kind),
+      );
+
     const token = probe.issue();
     const { csrf } = await opened(selector);
     pressing(
@@ -845,6 +831,8 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       selector,
       { csrf, step: "redeem", verifier },
       { asym_doorway_csrf: csrf },
+      {},
+      withProbe,
     );
 
     expect(landed.status).toBe(200);
@@ -864,6 +852,7 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     store.open
       .mockResolvedValueOnce({
         status: "sealed",
+        awaitsConfirmation: false,
         recipientUserId: "u",
         sealed: resealed,
       })
@@ -874,6 +863,8 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       selector,
       { csrf, step: "claim" },
       { asym_doorway_csrf: csrf, asym_landing: landing },
+      {},
+      withProbe,
     );
 
     expect(confirmed.status).toBe(200);
@@ -883,6 +874,8 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
       selector,
       { csrf, step: "claim" },
       { asym_doorway_csrf: csrf, asym_landing: landing },
+      {},
+      withProbe,
     );
 
     expect(again.status).toBe(410);

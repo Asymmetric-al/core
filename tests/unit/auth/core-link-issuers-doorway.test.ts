@@ -1,3 +1,5 @@
+import { stubIdentityRequests } from "./identity-transport";
+import type { MailRecordStatus } from "../../../packages/api/src/email/gateway";
 import { createAuthRequests } from "./next-auth-request";
 import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
 import { z } from "zod";
@@ -12,9 +14,9 @@ import {
 } from "vitest";
 import { CSRF_COOKIE } from "../../../packages/api/src/auth/doorway-page";
 import * as doorway from "../../../packages/api/src/auth/doorway";
-import { POST as changeEmail } from "../../../packages/api/src/auth/email-change-request";
+import { requestEmailChange } from "../../../packages/api/src/auth/email-change-request";
 import {
-  mailInvitationLink,
+  dispatchInvitationLink,
   readyToInvite,
 } from "../../../packages/api/src/auth/invitation-link";
 
@@ -23,7 +25,7 @@ import type {
   AuthMailRequest,
   AuthMailAnchor,
 } from "../../../packages/api/src/identity/auth-mail-store";
-import type {
+import {
   issueInvitationLink,
   issueAddressChange,
 } from "../../../packages/api/src/identity/protected-links";
@@ -48,14 +50,18 @@ const h = vi.hoisted(() => ({
         request: AuthMailRequest,
         mail: AuthMail,
         anchor: AuthMailAnchor,
-      ) => Promise<{ status: string }>
+      ) => Promise<{ status: MailRecordStatus; consent: { reason: null } }>
     >(),
-  refuse: vi.fn(),
+  refuse:
+    vi.fn<
+      typeof import("../../../packages/api/src/identity/auth-mail-store").refuseAuthMail
+    >(),
   token:
     vi.fn<
       typeof import("../../../packages/api/src/auth/auth-links").generateProviderToken
     >(),
-  admit: vi.fn(),
+  admit:
+    vi.fn<Parameters<typeof dispatchInvitationLink>[1]["admitLinkRecipient"]>(),
   invite: vi.fn<typeof issueInvitationLink>(),
   change: vi.fn<typeof issueAddressChange>(),
   epoch: vi.fn(),
@@ -70,25 +76,13 @@ const h = vi.hoisted(() => ({
   profile: vi.fn(),
 }));
 
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  admitLinkRecipient: h.admit,
-  issueInvitationLink: h.invite,
-  issueAddressChange: h.change,
-  readLoginLinkEpoch: h.epoch,
-  takeLinkIssuance: h.take,
-  takeLinkIssuanceLease: h.lease,
-  extendLinkIssuanceLease: h.extend,
-  releaseLinkIssuanceLease: h.release,
-  pressProtectedLink: h.press,
-  readProtectedLanding: h.landing,
-  readProtectedLinkOrigin: h.origin,
-}));
+const submitInvitation = vi.fn(issueInvitationLink);
+const submitChange = vi.fn(issueAddressChange);
 
-vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
-  authMailConsent: h.consent,
-  refuseAuthMail: h.refuse,
-  deliverAuthMail: h.deliver,
-}));
+const dispatch = { deliverAuthMail: h.deliver, refuseAuthMail: h.refuse };
+
+const changeEmail = (input: Request) =>
+  requestEmailChange(input, { ...dispatch, issueAddressChange: submitChange });
 
 const token = "fixture-access";
 
@@ -146,8 +140,20 @@ describe.each([
     vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
     vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://issuer.example.test");
-    vi.stubGlobal(
-      "fetch",
+    stubIdentityRequests(
+      {
+        admitLinkRecipient: h.admit,
+        issueInvitationLink: h.invite,
+        issueAddressChange: h.change,
+        readLoginLinkEpoch: h.epoch,
+        takeLinkIssuance: h.take,
+        takeLinkIssuanceLease: h.lease,
+        extendLinkIssuanceLease: h.extend,
+        releaseLinkIssuanceLease: h.release,
+        pressProtectedLink: h.press,
+        readProtectedLanding: h.landing,
+        readProtectedLinkOrigin: h.origin,
+      },
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const providerRequest = new Request(input, init);
         const { url, method, headers } = providerRequest;
@@ -319,7 +325,7 @@ describe.each([
     }
 
     h.sender.mockResolvedValue(SENDER);
-    h.deliver.mockResolvedValue({ status: "sent" });
+    h.deliver.mockResolvedValue({ status: "sent", consent: { reason: null } });
     h.refuse.mockResolvedValue(null);
     h.token.mockResolvedValue({
       userId: USER,
@@ -346,7 +352,6 @@ describe.each([
     try {
       await settle();
     } finally {
-      vi.unstubAllGlobals();
       vi.unstubAllEnvs();
       vi.restoreAllMocks();
       assert.deepEqual(unexpected.splice(0), []);
@@ -379,19 +384,26 @@ describe.each([
     });
 
     it("anchor the link to the stored invitation and prefix the address only when paths are on", async () => {
-      const outcome = await mailInvitationLink({
-        tenantId: TENANT,
-        email: "person@example.test",
-        role: "staff",
-        invitation: {
-          selector: "invite-selector",
-          verifier: "invite-verifier",
-          expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      const outcome = await dispatchInvitationLink(
+        {
+          tenantId: TENANT,
+          email: "person@example.test",
+          role: "staff",
+          invitation: {
+            selector: "invite-selector",
+            verifier: "invite-verifier",
+            expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+          },
+          visitor: null,
+          sender: SENDER,
+          inviterId: USER,
         },
-        visitor: null,
-        sender: SENDER,
-        inviterId: USER,
-      });
+        {
+          ...dispatch,
+          admitLinkRecipient: h.admit,
+          issueInvitationLink: submitInvitation,
+        },
+      );
 
       expect(outcome).toBe("sent");
       expect(h.admit).toHaveBeenCalledWith(
@@ -408,8 +420,17 @@ describe.each([
         surface: "staff",
       });
       expect(issued).not.toHaveProperty("nameGeneration");
+      const [submission] = submitInvitation.mock.calls;
+      assert.isDefined(submission);
+      expect(submission[0]).not.toHaveProperty("nameGeneration");
       const firstCall1 = h.deliver.mock.calls[0];
       assert.isDefined(firstCall1);
+      expect(firstCall1[0]).toMatchObject({
+        tenantId: TENANT,
+        purpose: "auth_invitation",
+        recipient: { kind: "typed", id: USER, email: "person@example.test" },
+      });
+      expect(firstCall1[2]).toEqual({ selector: "invite-selector" });
       const mail = firstCall1[1];
       expect(mail.text).toContain(
         `https://app.asymmetric.al${paths ? "/admin" : ""}/auth/link/`,
@@ -472,6 +493,9 @@ describe.each([
         surface: "staff",
       });
       expect(issued).not.toHaveProperty("nameGeneration");
+      const [submission] = submitChange.mock.calls;
+      assert.isDefined(submission);
+      expect(submission[0]).not.toHaveProperty("nameGeneration");
       expect(h.deliver).toHaveBeenCalledTimes(2);
     });
   });
