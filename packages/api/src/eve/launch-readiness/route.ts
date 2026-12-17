@@ -137,7 +137,7 @@ export const GET = withOperation(
   { tenantAdministrator: true, platformOperator: true },
 );
 
-export async function applyEveLaunchChange({
+async function applyEveLaunchChange({
   auth,
   request,
   requestId,

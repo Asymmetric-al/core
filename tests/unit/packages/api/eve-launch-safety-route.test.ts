@@ -3,7 +3,8 @@ import {
   offlineEveFetch,
   stubEveSession,
 } from "./eve-route-fixture";
-import { administrator } from "./admin/organization-funds-fixture";
+import { administrator, callerFetch } from "./admin/organization-funds-fixture";
+import type { Caller } from "./admin/organization-funds-fixture";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
 import { createFakeSupabaseClient } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
@@ -27,10 +28,7 @@ import type {
   EveLaunchManifestDocument,
   EveLaunchTarget,
 } from "../../../../packages/api/src/eve/launch-readiness/types";
-import {
-  applyEveLaunchChange,
-  POST,
-} from "../../../../packages/api/src/eve/launch-readiness/route";
+import { POST } from "../../../../packages/api/src/eve/launch-readiness/route";
 
 const { confirmed, governance, loadManifest, rpc, sessionRpc } = vi.hoisted(
   () => ({
@@ -85,37 +83,20 @@ const READY = {
   ready: true,
 };
 
-const auth = {
-  role: "admin",
+const operator = {
+  ...administrator,
   email: "operator@example.test",
-  userId: "login",
-  profileId: "profile",
-  tenantId: "tenant",
-  isAuthenticated: true,
-  memberships: [
-    {
-      tenantId: "tenant",
-      role: "staff",
-      staffRole: "development",
-      isActive: true,
-      isTenantAdmin: true,
-    },
-  ],
-  assignment: {
-    tenantId: "tenant",
-    assignmentId: "row",
-    userId: "login",
-    membershipRole: "staff",
-    staffRole: "development",
-    isTenantAdmin: true,
-    revision: "1",
-  },
-} satisfies import("@asym/auth/context").AuthenticatedContext;
+  staffRole: "development",
+} satisfies Caller;
 
 const MANIFEST_ID = "43700000-0000-4000-8000-000000000006";
 const LAUNCH_ID = "43700000-0000-4000-8000-000000000007";
 const GRANTEE = "43700000-0000-4000-8000-000000000009";
-const NOT_AN_OPERATOR = "A confirmed platform operator is required.";
+const REQUEST_ID = "43700000-0000-4000-8000-000000000012";
+
+const NOT_AN_OPERATOR =
+  "Forbidden: requires a platform operator whose session passed a second factor";
+
 const ATTESTATION = "43700000-0000-4000-8000-000000000011";
 
 function evidence(reference: string): EveLaunchEvidence {
@@ -234,22 +215,26 @@ function post(body: LaunchFields) {
     }),
   );
 
-  return applyEveLaunchChange({
-    auth,
-    requestId: "request",
-    isPlatformOperator: confirmed,
-    supabaseAdmin,
-    // Typed as the browser sends it: the shared JSON reader refuses an
-    // untyped or text/plain body (AL-2677, fix check G1).
-    request: new NextRequest("https://example.test/launch", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer launch-fixture",
-      },
-      body: JSON.stringify(body),
-    }),
-  });
+  return runWithOperationResources(
+    {
+      createAuditLogger,
+      getAdminClient: () => ({ client: supabaseAdmin, error: null }),
+    },
+    () =>
+      POST(
+        // Typed as the browser sends it: the shared JSON reader refuses an
+        // untyped or text/plain body (AL-2677, fix check G1).
+        new NextRequest("https://example.test/api/admin/eve/launch-readiness", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer launch-fixture",
+            "x-asym-role-class": "staff",
+          },
+          body: JSON.stringify(body),
+        }),
+      ),
+  );
 }
 
 beforeEach(() => {
@@ -264,21 +249,20 @@ beforeEach(() => {
   vi.stubEnv("EVE_LAUNCH_POLICY_VERSION", String(TARGET.policyVersion));
   vi.stubEnv("EVE_LAUNCH_REVISION", TARGET.revision);
 
-  const transport = vi.fn<typeof fetch>(async (input, init) => {
-    const request = new Request(input, init);
-    const url = new URL(request.url);
+  const requestIds = vi.spyOn(crypto, "randomUUID").mockReturnValue(REQUEST_ID);
 
+  const launchSession = async (url: URL, request: Request) => {
     if (
       url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
       request.headers.get("authorization") !== "Bearer launch-fixture" ||
-      request.headers.get("x-asym-tenant") !== "tenant" ||
-      request.headers.get("x-asym-assignment") !== "row"
+      request.headers.get("x-asym-tenant") !== operator.tenantId ||
+      request.headers.get("x-asym-assignment") !== operator.assignmentId
     ) {
       throw new Error("Unexpected launch client");
     }
 
     if (request.method === "GET") {
-      if (url.searchParams.get("tenant_id") !== "eq.tenant") {
+      if (url.searchParams.get("tenant_id") !== `eq.${operator.tenantId}`) {
         throw new Error("Wrong launch tenant");
       }
 
@@ -327,6 +311,14 @@ beforeEach(() => {
 
     const name = url.pathname.slice("/rest/v1/rpc/".length);
     const params = z.record(z.string(), z.json()).parse(await request.json());
+
+    if (name === "platform_operator_session") {
+      z.strictObject({}).parse(params);
+
+      return (await confirmed())
+        ? Response.json({ operator_id: operator.userId })
+        : Response.json({ code: "42501", message: "refused" }, { status: 403 });
+    }
 
     if (name === "read_eve_governance_snapshot_for_session") {
       governance(params);
@@ -381,7 +373,11 @@ beforeEach(() => {
     const { data, error } = await sessionRpc(name, params);
 
     return Response.json(error ?? data, { status: error === null ? 200 : 400 });
-  });
+  };
+
+  const transport = vi.fn<typeof fetch>(
+    callerFetch(operator, launchSession, "launch-fixture"),
+  );
 
   vi.stubGlobal("fetch", transport);
 
@@ -396,6 +392,7 @@ beforeEach(() => {
   );
 
   return () => {
+    requestIds.mockRestore();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.useRealTimers();
@@ -567,7 +564,7 @@ describe("the launch steps of the platform need the shared operator check", () =
       expect(response.status).toBe(403);
       await expect(response.json()).resolves.toEqual({
         error: NOT_AN_OPERATOR,
-        requestId: "request",
+        requestId: REQUEST_ID,
       });
       expect(confirmed).toHaveBeenCalledOnce();
       expect(rpc).not.toHaveBeenCalled();
@@ -590,9 +587,9 @@ describe("the launch steps of the platform need the shared operator check", () =
       const attestation = [
         "attest_eve_launch_runtime",
         {
-          p_tenant_id: "tenant",
+          p_tenant_id: operator.tenantId,
           p_manifest_id: MANIFEST_ID,
-          p_operator_id: "login",
+          p_operator_id: operator.userId,
           p_target: TARGET,
         },
       ];
@@ -674,7 +671,7 @@ describe("the launch steps of the platform need the shared operator check", () =
       expect(refused.status).toBe(403);
       await expect(refused.json()).resolves.toEqual({
         error: NOT_AN_OPERATOR,
-        requestId: "request",
+        requestId: REQUEST_ID,
       });
     }
 
