@@ -28,7 +28,8 @@ import {
   vi,
 } from "vitest";
 
-import { ConversationComposer } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer";
+import { useEditorContext } from "@asym/ui/components/shadcn/rich-text-editor";
+import { ConversationComposerView } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer";
 
 import type {
   SupportAssignee,
@@ -37,12 +38,11 @@ import type {
 } from "../../../../../../../apps/admin/features/support-hub/types";
 import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 
-const state = vi.hoisted(() => ({
+const state = {
   pending: false,
   send: vi.fn(() => Promise.resolve()),
-  log: vi.fn(),
-  editor: null as Editor | null,
-}));
+  editor: React.createRef<Editor>(),
+};
 
 let queries: ReturnType<typeof supportQueries>;
 
@@ -50,80 +50,73 @@ function render(ui: React.ReactElement) {
   return renderBase(ui, { wrapper: queries.wrapper });
 }
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/activity-log",
-  () => ({ logSupportActivity: state.log }),
-);
+function InsertResponse({
+  onCannedResponseInsert,
+  disabled,
+}: React.ComponentProps<
+  NonNullable<
+    React.ComponentProps<typeof ConversationComposerView>["MacroButton"]
+  >
+>) {
+  const { editor } = useEditorContext();
+  React.useEffect(() => {
+    state.editor.current = editor;
+  }, [editor]);
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/detail/composer/use-conversation-composer",
-  () => ({
-    useConversationComposer: () => {
-      const [mode, setMode] = React.useState<"reply" | "note">("reply");
-      const [drafts, setDrafts] = React.useState({ reply: "", note: "" });
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() =>
+        onCannedResponseInsert?.({
+          html: "<p><strong>Canned answer</strong></p>",
+          text: "Canned answer",
+        })
+      }
+    >
+      Insert macro response
+    </button>
+  );
+}
 
-      return {
+function EditorFixture({
+  conversation: thread,
+  active,
+}: {
+  conversation: SupportConversation;
+  active?: boolean;
+}) {
+  const [mode, setMode] = React.useState<"reply" | "note">("reply");
+  const [drafts, setDrafts] = React.useState({ reply: "", note: "" });
+
+  return (
+    <ConversationComposerView
+      conversation={thread}
+      active={active}
+      MacroButton={InsertResponse}
+      composer={{
         mode,
         setMode,
         value: drafts[mode],
-        setValue: (value: string) =>
+        setValue: (value) =>
           setDrafts((previous) => ({ ...previous, [mode]: value })),
         attachments: [],
-        addAttachment: vi.fn(),
-        removeAttachment: vi.fn(),
+        addAttachment: vi.fn<() => void>(),
+        removeAttachment: vi.fn<() => void>(),
         appendSignature: false,
-        setAppendSignature: vi.fn(),
+        setAppendSignature: vi.fn<() => void>(),
         isPending: state.pending,
         pendingAction: state.pending ? "send" : null,
         isDirty: Boolean(drafts[mode]),
         send: state.send,
         saveDraft: vi.fn(() => Promise.resolve()),
-        agent: null,
-      };
-    },
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/macros/MacroLauncher",
-  async () => {
-    const { useEditorContext } =
-      await import("@asym/ui/components/shadcn/rich-text-editor");
-
-    return {
-      MacroLauncher: ({
-        onCannedResponseInsert,
-        disabled,
-      }: {
-        onCannedResponseInsert?: (input: {
-          html: string;
-          text: string;
-        }) => void;
-        disabled?: boolean;
-      }) => {
-        const { editor } = useEditorContext();
-        React.useEffect(() => {
-          state.editor = editor;
-        }, [editor]);
-
-        return (
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() =>
-              onCannedResponseInsert?.({
-                html: "<p><strong>Canned answer</strong></p>",
-                text: "Canned answer",
-              })
-            }
-          >
-            Insert macro response
-          </button>
-        );
-      },
-    };
-  },
-);
+        reset: vi.fn<() => void>(),
+        agent: author,
+        authorAgentId: author.id,
+      }}
+    />
+  );
+}
 
 const conversation: SupportConversation = {
   ...supportConversation,
@@ -138,6 +131,13 @@ const agent: SupportAssignee = {
   email: "morgan@example.test",
   title: null,
   avatarUrl: null,
+};
+
+const author: SupportAssignee = {
+  ...agent,
+  id: "agent-2",
+  name: "Jordan",
+  email: "jordan@example.test",
 };
 
 const response: SupportCannedResponse = {
@@ -165,9 +165,8 @@ beforeEach(() => {
   queries.client.setQueryData(supportHubQueryKeys.cannedResponses, []);
   queries.client.setQueryData(supportHubQueryKeys.agents, []);
   state.pending = false;
-  state.editor = null;
-  state.send.mockClear();
-  state.log.mockClear();
+  state.editor.current = null;
+
   Object.defineProperty(Range.prototype, "getBoundingClientRect", {
     configurable: true,
     value: () => new DOMRect(),
@@ -187,7 +186,7 @@ afterEach(async () => {
 
 function editorInstance() {
   return waitFor(() => {
-    const { editor } = state;
+    const editor = state.editor.current;
     assert.isNotNull(editor);
 
     return editor;
@@ -197,8 +196,8 @@ function editorInstance() {
 /** The editor behind the named textbox, holding text and focused at its end. */
 async function focusedEditorWith(name: string, html: string) {
   const textbox = await screen.findByRole("textbox", { name });
-  await waitFor(() => expect(state.editor?.view.dom).toBe(textbox));
-  const editor = state.editor;
+  await waitFor(() => expect(state.editor.current?.view.dom).toBe(textbox));
+  const editor = state.editor.current;
   assert.isNotNull(editor);
   await act(async () => {
     editor.commands.setContent(html);
@@ -216,7 +215,7 @@ function hardBreaks(editor: Editor) {
 
 describe("Support composer editor", () => {
   it("inserts macro content into the draft as rich text without replacing it", async () => {
-    render(<ConversationComposer conversation={conversation} />);
+    render(<EditorFixture conversation={conversation} />);
     const editor = await editorInstance();
     await act(async () => {
       editor.commands.setContent("<p>My introduction.</p>");
@@ -231,12 +230,12 @@ describe("Support composer editor", () => {
   });
 
   it("uses canned responses that load after the editor mounts", async () => {
-    const view = render(<ConversationComposer conversation={conversation} />);
+    const view = render(<EditorFixture conversation={conversation} />);
     const editor = await editorInstance();
     queries.client.setQueryData(supportHubQueryKeys.cannedResponses, [
       response,
     ]);
-    view.rerender(<ConversationComposer conversation={conversation} />);
+    view.rerender(<EditorFixture conversation={conversation} />);
     await act(async () => {
       editor.commands.insertContent("/receipt");
     });
@@ -245,13 +244,13 @@ describe("Support composer editor", () => {
   });
 
   it("switches to live mention suggestions in notes and preserves each mode's draft", async () => {
-    const view = render(<ConversationComposer conversation={conversation} />);
+    const view = render(<EditorFixture conversation={conversation} />);
     const editor = await editorInstance();
     await act(async () => {
       editor.commands.setContent("<p>A public reply.</p>");
     });
     queries.client.setQueryData(supportHubQueryKeys.agents, [agent]);
-    view.rerender(<ConversationComposer conversation={conversation} />);
+    view.rerender(<EditorFixture conversation={conversation} />);
     fireEvent.click(screen.getByRole("tab", { name: "Internal note" }));
     const noteEditor = await editorInstance();
     await act(async () => {
@@ -262,7 +261,7 @@ describe("Support composer editor", () => {
       type: "mention",
       attrs: { id: agent.id, label: "Morgan" },
     });
-    expect(state.log).not.toHaveBeenCalled();
+    expect(queries.fetchSupport).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("tab", { name: "Reply" }));
     expect((await editorInstance()).getText()).toBe("A public reply.");
     fireEvent.click(screen.getByRole("tab", { name: "Internal note" }));
@@ -271,13 +270,13 @@ describe("Support composer editor", () => {
   });
 
   it("locks mode, insertion, and the send shortcut while sending", async () => {
-    const view = render(<ConversationComposer conversation={conversation} />);
+    const view = render(<EditorFixture conversation={conversation} />);
     const editor = await editorInstance();
     await act(async () => {
       editor.commands.setContent("<p>Ready to send.</p>");
     });
     state.pending = true;
-    view.rerender(<ConversationComposer conversation={conversation} />);
+    view.rerender(<EditorFixture conversation={conversation} />);
     expect(editor.isEditable).toBe(false);
     expect(
       screen
@@ -301,7 +300,7 @@ describe("Support composer editor", () => {
   });
 
   it("focuses the composer and changes its empty prompt for internal notes", async () => {
-    render(<ConversationComposer conversation={conversation} />);
+    render(<EditorFixture conversation={conversation} />);
     await editorInstance();
     await waitFor(() =>
       expect(document.activeElement).toBe(
@@ -325,7 +324,7 @@ describe("Support composer editor", () => {
   });
 
   it("names the composer and lets the Message type tabs control the editor panel", async () => {
-    render(<ConversationComposer conversation={conversation} />);
+    render(<EditorFixture conversation={conversation} />);
     await editorInstance();
 
     const composer = screen.getByRole("group", {
@@ -370,7 +369,7 @@ describe("Support composer editor", () => {
   });
 
   it("keeps focus on a tab chosen from the keyboard, and Show focuses the editor again", async () => {
-    const view = render(<ConversationComposer conversation={conversation} />);
+    const view = render(<EditorFixture conversation={conversation} />);
     await editorInstance();
     const noteTab = screen.getByRole("tab", { name: "Internal note" });
     noteTab.focus();
@@ -384,10 +383,8 @@ describe("Support composer editor", () => {
     await act(async () => {});
     expect(document.activeElement).toBe(noteTab);
 
-    view.rerender(
-      <ConversationComposer conversation={conversation} active={false} />,
-    );
-    view.rerender(<ConversationComposer conversation={conversation} />);
+    view.rerender(<EditorFixture conversation={conversation} active={false} />);
+    view.rerender(<EditorFixture conversation={conversation} />);
     await waitFor(() => expect(document.activeElement).toBe(noteEditor));
   });
 
@@ -399,7 +396,7 @@ describe("Support composer editor", () => {
     ["Numbered list", "orderedList"],
     ["Quote", "blockquote"],
   ])("toggles %s and its active state", async (label, name) => {
-    render(<ConversationComposer conversation={conversation} />);
+    render(<EditorFixture conversation={conversation} />);
     const editor = await editorInstance();
     await act(async () => {
       editor.commands.setContent("<p>A response.</p>");
@@ -422,7 +419,7 @@ describe("Support composer editor", () => {
         bodyText: "Use <receipt> & keep this text.",
       },
     ]);
-    render(<ConversationComposer conversation={conversation} />);
+    render(<EditorFixture conversation={conversation} />);
     const editor = await editorInstance();
     await act(async () => {
       editor.commands.insertContent("/receipt");
@@ -432,7 +429,7 @@ describe("Support composer editor", () => {
   });
 
   it("adds, edits and removes a link without losing the selected text", async () => {
-    render(<ConversationComposer conversation={conversation} />);
+    render(<EditorFixture conversation={conversation} />);
     const editor = await editorInstance();
     await act(async () => {
       editor.commands.setContent("<p>Our website</p>");
@@ -479,7 +476,7 @@ describe("Support composer editor", () => {
   });
 
   it("keeps pasted headings and lists and supports the bold shortcut", async () => {
-    render(<ConversationComposer conversation={conversation} />);
+    render(<EditorFixture conversation={conversation} />);
     const editor = await editorInstance();
     await act(async () => {
       editor.view.pasteHTML(
@@ -514,7 +511,7 @@ describe("Support composer send shortcut", () => {
   ])(
     "sends once from the $textbox editor with Ctrl+Enter, adding no line break",
     async ({ tab, textbox }) => {
-      render(<ConversationComposer conversation={conversation} />);
+      render(<EditorFixture conversation={conversation} />);
 
       if (tab !== "Reply") {
         fireEvent.click(screen.getByRole("tab", { name: tab }), { detail: 1 });
@@ -536,7 +533,7 @@ describe("Support composer send shortcut", () => {
   );
 
   it("keeps Shift+Enter as a line break and Enter as a new paragraph", async () => {
-    render(<ConversationComposer conversation={conversation} />);
+    render(<EditorFixture conversation={conversation} />);
 
     const editor = await focusedEditorWith(
       "Reply message",
@@ -559,7 +556,7 @@ describe("Support composer send shortcut", () => {
     queries.client.setQueryData(supportHubQueryKeys.cannedResponses, [
       response,
     ]);
-    render(<ConversationComposer conversation={conversation} />);
+    render(<EditorFixture conversation={conversation} />);
     const editor = await focusedEditorWith("Reply message", "<p></p>");
     await act(async () => {
       editor.commands.insertContent("/receipt");
@@ -579,7 +576,7 @@ describe("Support composer send shortcut", () => {
 
   it("lets an open mention list take Ctrl+Enter to insert the mention, without sending", async () => {
     queries.client.setQueryData(supportHubQueryKeys.agents, [agent]);
-    render(<ConversationComposer conversation={conversation} />);
+    render(<EditorFixture conversation={conversation} />);
     fireEvent.click(screen.getByRole("tab", { name: "Internal note" }), {
       detail: 1,
     });

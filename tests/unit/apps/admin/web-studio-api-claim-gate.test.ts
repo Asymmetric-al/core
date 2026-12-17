@@ -37,8 +37,6 @@ const routeHandlers = vi.hoisted(() => {
   };
 });
 
-vi.mock("@payload-config", () => ({ default: {} }));
-
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count dispatch to each Payload REST handler without starting Payload or connecting to its database during claim checks.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/next/dist/exports/routes.js",

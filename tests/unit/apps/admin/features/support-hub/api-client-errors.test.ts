@@ -1,3 +1,4 @@
+import "next/dist/server/node-environment-baseline";
 import {
   supportAgentsAnswer,
   supportBusinessHoursListAnswer,
@@ -16,7 +17,7 @@ import {
   SCOPE_REFUSED_HEADER,
 } from "@asym/database/request-scope-headers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
+import { supportSession } from "../../support-session";
 
 import {
   RefusedWrite,
@@ -32,23 +33,9 @@ import {
   supportWriteFailure,
 } from "../../../../../../apps/admin/features/support-hub/lib/api-client";
 
-const getAuthContextMock = vi.hoisted(() => vi.fn());
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-}));
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The route runs outside Next request storage. Give the real cookie client the session sent with the support request.
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    getAll: () => [{ name: "__Host-sb-127-auth-token", value: "session" }],
-  }),
-}));
-
 afterEach(() => {
   vi.unstubAllGlobals();
-  getAuthContextMock.mockReset();
+  vi.unstubAllEnvs();
 });
 
 // WP2b, AL-2675: the client calls the app's own API through the own-API
@@ -448,67 +435,53 @@ describe("Support Hub writes", () => {
     ).rejects.toMatchObject({ name: "UnknownOutcomeError" });
   });
 
-  const staffCaller = {
-    isAuthenticated: true,
-    userId: "user-1",
-    email: "user-1@example.com",
-    tenantId: "tenant-1",
-    role: "staff",
-    assignment: {
-      assignmentId: "00000000-0000-4000-8000-000000000001",
-      tenantId: "tenant-1",
-      userId: "user-1",
-      membershipRole: "staff" as const,
-      staffRole: "operations" as const,
-      isTenantAdmin: false,
-      revision: "1",
-    },
-    memberships: membershipsForRole("staff", "tenant-1"),
-  };
-
-  const routeRequest = () =>
-    new Request(
-      "https://admin.example.test/api/admin/support/conversations/conversation-1/assign",
-      {
-        method: "PATCH",
-        headers: { cookie: "__Host-sb-127-auth-token=session" },
-      },
-    );
-
-  it("marks every refusal the Support Hub's access wrapper answers, its own and its route's, and never a success (red: no mark)", async () => {
-    getAuthContextMock.mockResolvedValue({
-      isAuthenticated: false,
-      userId: null,
-      tenantId: null,
+  function accessSession() {
+    const remote = vi.fn((): never => {
+      throw new Error("The handler makes no database requests");
     });
 
-    const unsigned = await withSupportHubAccess(routeRequest(), async () =>
+    const session = supportSession(remote);
+
+    return {
+      ...session,
+      remote,
+      access: (handler: Parameters<typeof withSupportHubAccess>[1]) =>
+        session.inRequest(
+          session.request(
+            "/api/admin/support/conversations/conversation-1/assign",
+            "PATCH",
+          ),
+          async (request) => await withSupportHubAccess(request, handler),
+        ),
+    };
+  }
+
+  it("marks every refusal the Support Hub's access wrapper answers, its own and its route's, and never a success (red: no mark)", async () => {
+    const { as, remote, access } = accessSession();
+    as(null);
+
+    const unsigned = await access(async () =>
       Response.json({ conversation: storedConversation }),
     );
 
     expect(unsigned.status).toBe(401);
     expect(unsigned.headers.get(ROUTE_REFUSAL_HEADER)).toBe("1");
 
-    const remote = vi.fn(async () => {
-      throw new Error("The handler makes no database requests");
-    });
+    as("staff");
 
-    vi.stubGlobal("fetch", remote);
-    getAuthContextMock.mockResolvedValue(staffCaller);
-
-    const closed = await withSupportHubAccess(routeRequest(), async () =>
+    const closed = await access(async () =>
       Response.json({ error: "This conversation is closed." }, { status: 409 }),
     );
 
     expect(closed.headers.get(ROUTE_REFUSAL_HEADER)).toBe("1");
 
-    const done = await withSupportHubAccess(routeRequest(), async () =>
+    const done = await access(async () =>
       Response.json({ conversation: storedConversation }),
     );
 
     expect(done.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
 
-    const failed = await withSupportHubAccess(routeRequest(), async () =>
+    const failed = await access(async () =>
       Response.json({ error: "Database unavailable." }, { status: 500 }),
     );
 
@@ -517,14 +490,9 @@ describe("Support Hub writes", () => {
   });
 
   it("takes a refusal the Support Hub route answers through its access wrapper as a refusal in its words", async () => {
-    const remote = vi.fn(async () => {
-      throw new Error("The handler makes no database requests");
-    });
+    const { remote, access } = accessSession();
 
-    vi.stubGlobal("fetch", remote);
-    getAuthContextMock.mockResolvedValue(staffCaller);
-
-    const answered = await withSupportHubAccess(routeRequest(), async () =>
+    const answered = await access(async () =>
       Response.json({ error: "This conversation is closed." }, { status: 409 }),
     );
 

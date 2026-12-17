@@ -58,16 +58,18 @@ function createSuggestionContext<Context>(initialContext: Context) {
 }
 
 function ComposerMacros({
+  MacroButton,
   conversation,
   disabled,
 }: {
   conversation: SupportConversation;
   disabled: boolean;
+  MacroButton: typeof MacroLauncher;
 }) {
   const { editor } = useEditorContext();
 
   return (
-    <MacroLauncher
+    <MacroButton
       compact
       conversation={conversation}
       disabled={disabled || !editor}
@@ -117,19 +119,16 @@ function ComposerTabs({ mode, donorName, disabled }: ComposerTabsProps) {
   );
 }
 
-export function ConversationComposer({
+export function ConversationComposerView({
   conversation,
-  agent = null,
-  initialMode,
   active = true,
   slots,
-}: ConversationComposerProps) {
-  const composer = useConversationComposer({
-    conversationId: conversation.id,
-    agent,
-    initialMode,
-  });
-
+  composer,
+  MacroButton = MacroLauncher,
+}: Pick<ConversationComposerProps, "conversation" | "active" | "slots"> & {
+  composer: ReturnType<typeof useConversationComposer>;
+  MacroButton?: typeof MacroLauncher;
+}) {
   const send = () => {
     composer.send().catch(globalThis.reportError);
   };
@@ -308,6 +307,7 @@ export function ConversationComposer({
                       />
                     ) : null}
                     <ComposerMacros
+                      MacroButton={MacroButton}
                       conversation={conversation}
                       disabled={composer.isPending}
                     />
@@ -348,4 +348,27 @@ interface ComposerTabsProps {
   mode: ComposerMode;
   donorName: string;
   disabled: boolean;
+}
+
+export function ConversationComposer({
+  conversation,
+  agent = null,
+  initialMode,
+  active,
+  slots,
+}: ConversationComposerProps) {
+  const composer = useConversationComposer({
+    conversationId: conversation.id,
+    agent,
+    initialMode,
+  });
+
+  return (
+    <ConversationComposerView
+      composer={composer}
+      conversation={conversation}
+      active={active}
+      slots={slots}
+    />
+  );
 }

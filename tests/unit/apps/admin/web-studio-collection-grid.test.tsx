@@ -251,13 +251,7 @@ function setup({
   trashEnabled = false,
   bulk,
 }: {
-  bulk?: {
-    collection: {
-      slug: string;
-      versions?: { drafts: boolean | { autosave: boolean } };
-    };
-    hasDeletePermission?: boolean;
-  };
+  bulk?: NativeCollectionGridProps["bulk"];
   docs?: JsonBodyObject[];
   totalDocs?: number;
   query?: ListQuery;
@@ -305,7 +299,7 @@ function setup({
       groupedData={groupedData}
       trash={trash}
       trashEnabled={trashEnabled}
-      bulk={bulk as never}
+      bulk={bulk}
     />,
     { wrapper: GridRouter },
   );
@@ -446,7 +440,7 @@ describe("NativeCollectionGrid", () => {
 
   it("selects documents into Payload's selection and offers Payload's bulk actions, Publish and Unpublish excepted (WP6 rest, pull request 2)", () => {
     const view = setup({
-      bulk: { collection: { slug: "pages" }, hasDeletePermission: true },
+      bulk: { ...pagesBulk, hasDeletePermission: true },
     });
 
     const region = screen.getByRole("region", { name: "Pages" });
@@ -460,7 +454,17 @@ describe("NativeCollectionGrid", () => {
     view.unmount();
     setup({
       bulk: {
-        collection: { slug: "pages", versions: { drafts: { autosave: true } } },
+        collection: {
+          ...pagesBulk.collection,
+          versions: {
+            maxPerDoc: 100,
+            drafts: {
+              autosave: { interval: 800 },
+              schedulePublish: false,
+              validate: false,
+            },
+          },
+        },
         hasDeletePermission: true,
       },
     });
@@ -484,7 +488,17 @@ describe("NativeCollectionGrid", () => {
 
     const drafts = setup({
       bulk: {
-        collection: { slug: "pages", versions: { drafts: true } },
+        collection: {
+          ...pagesBulk.collection,
+          versions: {
+            maxPerDoc: 100,
+            drafts: {
+              autosave: false,
+              schedulePublish: false,
+              validate: false,
+            },
+          },
+        },
         hasDeletePermission: true,
       },
     });
@@ -497,7 +511,10 @@ describe("NativeCollectionGrid", () => {
     ).toBeNull();
     drafts.unmount();
     setup({
-      bulk: { collection: { slug: "navigation" }, hasDeletePermission: true },
+      bulk: {
+        collection: { ...pagesBulk.collection, slug: "navigation" },
+        hasDeletePermission: true,
+      },
     });
     expect(
       within(screen.getByRole("group", { name: /selected/ })).getByRole(
@@ -921,7 +938,7 @@ describe("NativeCollectionGrid", () => {
     setup({
       query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
       groupedTable: <div>Grouped tables</div>,
-      bulk: { collection: { slug: "pages" }, hasDeletePermission: true },
+      bulk: { ...pagesBulk, hasDeletePermission: true },
     });
     const bar = screen.getByRole("group", { name: "1 page selected" });
     expect(bar.textContent).toContain("1 page selected");
@@ -1115,7 +1132,6 @@ describe("NativeCollectionGrid", () => {
     ];
     view.rerender(
       <NativeCollectionGrid
-        collectionSlug="missionary-giving-pages"
         title="Missionary Pages"
         useAsTitle="title"
         hasDrafts
@@ -1182,7 +1198,6 @@ describe("NativeCollectionGrid", () => {
     ];
     view.rerender(
       <NativeCollectionGrid
-        collectionSlug="missionary-giving-pages"
         title="Giving Pages"
         useAsTitle="title"
         hasDrafts={false}
@@ -1600,7 +1615,6 @@ describe("NativeCollectionGrid", () => {
     ];
     view.rerender(
       <NativeCollectionGrid
-        collectionSlug="missionary-giving-pages"
         title="Missionary Pages"
         useAsTitle="title"
         hasDrafts={false}
@@ -1630,7 +1644,7 @@ describe("NativeCollectionGrid", () => {
   it("keeps phone bulk actions on one row and marks Delete as destructive", () => {
     fixture.selected = new Map([[1, true]]);
     setup({
-      bulk: { collection: { slug: "pages" }, hasDeletePermission: true },
+      bulk: { ...pagesBulk, hasDeletePermission: true },
     });
     const bar = screen.getByRole("group", { name: "1 page selected" });
     // Phones: tighter buttons and gaps, so Edit, Publish, Unpublish, Delete
@@ -2085,7 +2099,7 @@ describe("NativeCollectionGrid", () => {
       );
 
       const view = setup({
-        bulk: { collection: { slug: "pages" }, hasDeletePermission: true },
+        bulk: { ...pagesBulk, hasDeletePermission: true },
         fields: tenantFields,
       });
 
@@ -2160,7 +2174,7 @@ describe("NativeCollectionGrid", () => {
       .mockReturnValue(new DOMRect(0, 0, 743, 0));
 
     const view = setup({
-      bulk: { collection: { slug: "pages" }, hasDeletePermission: true },
+      bulk: { ...pagesBulk, hasDeletePermission: true },
     });
 
     fixture.columns = [

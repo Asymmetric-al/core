@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { supportHubQueryKeys } from "@asym/database/query-keys";
+import { supportConversation } from "../support-conversation";
 import { supportQueries } from "../support-fixture";
 import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import {
@@ -19,10 +20,17 @@ import {
   vi,
 } from "vitest";
 
-import { OverviewReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/OverviewReport";
+import { useSupportReportRouteState } from "../../../../../../../apps/admin/features/support-hub/lib/report-state";
+import {
+  OverviewReport as ConnectedOverviewReport,
+  OverviewReportView,
+} from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/OverviewReport";
 import { formatSupportDuration } from "../../../../../../../apps/admin/features/support-hub/lib/format-duration";
 
-import type { SupportReportSeries } from "../../../../../../../apps/admin/features/support-hub/types";
+import type {
+  SupportConversation,
+  SupportReportSeries,
+} from "../../../../../../../apps/admin/features/support-hub/types";
 
 function series(
   slice: SupportReportSeries["slice"],
@@ -44,7 +52,7 @@ function series(
   };
 }
 
-const exportMenu = vi.hoisted(() => vi.fn(() => null));
+const exportMenu = vi.fn(() => null);
 
 const SERIES = {
   volume: series("volume", 14, [
@@ -79,44 +87,6 @@ const SERIES = {
   ),
 };
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-reports",
-  () => ({
-    useSupportReport: ({ slice }: { slice: keyof typeof SERIES }) => ({
-      data: SERIES[slice],
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportExportMenu",
-  () => ({ ReportExportMenu: exportMenu }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportBarChart",
-  () => ({
-    ReportBarChart: ({
-      series: chart,
-      title,
-      description,
-    }: {
-      series: SupportReportSeries;
-      title: string;
-      description?: string;
-    }) => (
-      <figure aria-label={title}>
-        <figcaption>{description}</figcaption>
-        {chart.buckets.map((bucket) => (
-          <span key={bucket.key} data-value={bucket.value}>
-            {bucket.label}
-          </span>
-        ))}
-      </figure>
-    ),
-  }),
-);
-
 const unexpected: string[] = [];
 
 function refuse(operation: string): never {
@@ -124,7 +94,55 @@ function refuse(operation: string): never {
   throw new Error(operation);
 }
 
-function render(ui: React.ReactElement) {
+function report(data: SupportReportSeries) {
+  return {
+    data,
+    isReady: true,
+    isLoading: false,
+    isError: false,
+    refetch: async (): Promise<never> => refuse("Unexpected report retry"),
+  };
+}
+
+function WaitingChart({
+  series: chart,
+  title,
+  description,
+}: {
+  series: SupportReportSeries;
+  title: string;
+  description?: string;
+}) {
+  return (
+    <figure aria-label={title}>
+      <figcaption>{description}</figcaption>
+      {chart.buckets.map((bucket) => (
+        <span key={bucket.key} data-value={bucket.value}>
+          {bucket.label}
+        </span>
+      ))}
+    </figure>
+  );
+}
+
+function OverviewReport() {
+  const { state } = useSupportReportRouteState();
+
+  return (
+    <OverviewReportView
+      groupBy={state.groupBy}
+      volume={report(SERIES.volume)}
+      openCount={report(SERIES["open-count"])}
+      firstResponse={report(SERIES["first-response"])}
+      resolution={report(SERIES.resolution)}
+      customerWaiting={report(SERIES["customer-waiting"])}
+      ExportMenu={exportMenu}
+      BarChart={WaitingChart}
+    />
+  );
+}
+
+function render(ui: React.ReactElement, conversations?: SupportConversation[]) {
   const { client, wrapper: Queries, fetchSupport } = supportQueries();
   vi.stubGlobal("fetch", fetchSupport);
 
@@ -137,12 +155,23 @@ function render(ui: React.ReactElement) {
     client.setQueryData(key, []);
   }
 
+  if (conversations) {
+    client.setQueryData(supportHubQueryKeys.businessHours, []);
+
+    for (const { slice } of Object.values(SERIES)) {
+      client.setQueryData(supportHubQueryKeys.reports(slice, null), {
+        conversations,
+        messages: [],
+      });
+    }
+  }
+
   fetchSupport.mockImplementation(async (path) => refuse(path));
 
   return renderBase(ui, {
     wrapper: ({ children }) => (
       <Queries>
-        <NuqsTestingAdapter searchParams="?groupBy=week">
+        <NuqsTestingAdapter searchParams="?groupBy=week&from=2026-04-01&to=2026-04-30">
           {children}
         </NuqsTestingAdapter>
       </Queries>
@@ -337,5 +366,56 @@ describe("Support overview report", () => {
     expect(within(summary).getByText("7 h")).toBeTruthy();
     expect(within(summary).getByText("2 d")).toBeTruthy();
     expect(within(summary).queryByText(/min$/)).toBeNull();
+
+    cleanup();
+    render(<ConnectedOverviewReport />, [
+      {
+        ...supportConversation,
+        status: "resolved",
+        firstRespondedAt: "2026-04-15T16:00:00.000Z",
+        resolvedAt: "2026-04-17T12:00:00.000Z",
+      },
+      {
+        ...supportConversation,
+        id: "conv-2",
+        firstRespondedAt: "2026-04-15T22:00:00.000Z",
+        lastMessageDirection: "outbound",
+      },
+      { ...supportConversation, id: "conv-3", status: "pending" },
+    ]);
+
+    const connected = within(
+      screen.getByRole("region", { name: "Support summary" }),
+    );
+
+    function card(label: string) {
+      const element = connected
+        .getByText(label)
+        .closest<HTMLElement>('[data-slot="metric-card"]');
+
+      assert.isNotNull(element);
+
+      return within(element);
+    }
+
+    expect(card("Created").getByText("3")).toBeTruthy();
+    expect(card("First reply").getByText("7 h")).toBeTruthy();
+    expect(
+      card("First reply").getByText(
+        "Average of 2 conversations started in this range",
+      ),
+    ).toBeTruthy();
+    expect(card("Resolution").getByText("2 d")).toBeTruthy();
+    expect(
+      card("Resolution").getByText(
+        "Average of 1 conversation started in this range",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("1 open · 1 pending")).toBeTruthy();
+    expect(screen.getByText(/1 donor is waiting on a reply/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
+    expect(
+      screen.getByRole("switch", { name: "Hide weeks with no activity" }),
+    ).toBeTruthy();
   });
 });

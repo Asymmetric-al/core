@@ -71,6 +71,7 @@ test("shows sizes but never opens unverified attachment destinations", () => {
             filename: "Unsafe.html",
             contentType: "text/html",
             sizeBytes: 0,
+            // oxlint-disable-next-line no-script-url -- AL-2728: This hostile attachment must remain inert and render no download link.
             url: "javascript:alert(1)",
           },
         ],

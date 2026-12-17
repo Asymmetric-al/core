@@ -14,6 +14,7 @@ import { ReportLineChart } from "../ReportLineChart";
 import { ReportLoadError } from "../ReportLoadError";
 import { ReportSummaryCards } from "../ReportSummaryCards";
 import { ReportTable } from "../ReportTable";
+import type { SupportReportGroupBy } from "../../../types";
 
 function reportedDuration(count: number, minutes: number): string {
   if (!count) {
@@ -23,14 +24,29 @@ function reportedDuration(count: number, minutes: number): string {
   return minutes === 0 ? "<1 min" : formatSupportDuration(minutes);
 }
 
-export function OverviewReport() {
-  const { request, state } = useSupportReportRouteState();
-  const volume = useSupportReport(request("volume"));
-  const openCount = useSupportReport(request("open-count"));
-  const firstResponse = useSupportReport(request("first-response"));
-  const resolution = useSupportReport(request("resolution"));
-  const customerWaiting = useSupportReport(request("customer-waiting"));
+type Report = ReturnType<typeof useSupportReport>;
 
+export function OverviewReportView({
+  groupBy,
+  volume,
+  openCount,
+  firstResponse,
+  resolution,
+  customerWaiting,
+  ExportMenu = ReportExportMenu,
+  BarChart = ReportBarChart,
+}: {
+  groupBy: SupportReportGroupBy;
+  volume: Report;
+  openCount: Report;
+  firstResponse: Report;
+  resolution: Report;
+  customerWaiting: Report;
+  ExportMenu?: React.ComponentType<
+    React.ComponentProps<typeof ReportExportMenu>
+  >;
+  BarChart?: React.ComponentType<React.ComponentProps<typeof ReportBarChart>>;
+}) {
   // The "Open or pending" card's detail line splits its total.
   const activeSplit = React.useMemo(() => {
     const count = (key: string) =>
@@ -130,7 +146,7 @@ export function OverviewReport() {
       <div ref={rootRef} className="flex flex-col gap-6">
         <ReportFilters
           trailing={
-            <ReportExportMenu
+            <ExportMenu
               items={exports}
               disabled
               disabledReason={
@@ -160,7 +176,7 @@ export function OverviewReport() {
 
   return (
     <div ref={rootRef} className="flex flex-col gap-6">
-      <ReportFilters trailing={<ReportExportMenu items={exports} />} />
+      <ReportFilters trailing={<ExportMenu items={exports} />} />
 
       <ReportSummaryCards
         cards={cards}
@@ -181,7 +197,7 @@ export function OverviewReport() {
         />
         {/* The count and the two wait times have different units, so the
             chart plots only the wait times and the count leads its text. */}
-        <ReportBarChart
+        <BarChart
           series={waitTimes}
           title="Customer waiting"
           description={`${waitingCount === 1 ? "1 donor is" : `${waitingCount.toLocaleString("en-US")} donors are`} waiting on a reply. Wait times in hours.`}
@@ -197,7 +213,7 @@ export function OverviewReport() {
           series={volume.data}
           caption="Conversations created"
           columns={["Period", "Conversations"]}
-          periodUnit={state.groupBy}
+          periodUnit={groupBy}
         />
         <ReportTable
           series={waiting}
@@ -211,5 +227,25 @@ export function OverviewReport() {
         />
       </div>
     </div>
+  );
+}
+
+export function OverviewReport() {
+  const { request, state } = useSupportReportRouteState();
+  const volume = useSupportReport(request("volume"));
+  const openCount = useSupportReport(request("open-count"));
+  const firstResponse = useSupportReport(request("first-response"));
+  const resolution = useSupportReport(request("resolution"));
+  const customerWaiting = useSupportReport(request("customer-waiting"));
+
+  return (
+    <OverviewReportView
+      groupBy={state.groupBy}
+      volume={volume}
+      openCount={openCount}
+      firstResponse={firstResponse}
+      resolution={resolution}
+      customerWaiting={customerWaiting}
+    />
   );
 }
