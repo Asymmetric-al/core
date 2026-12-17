@@ -1,11 +1,31 @@
+import { stripTypeScriptTypes } from "node:module";
+import { expectUnusedAdminClient } from "../../../fixtures/expect-unused-admin-client";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
+import { createAuthRequests } from "../../auth/next-auth-request";
 import { createClient } from "@supabase/supabase-js";
-import type { Database } from "@asym/database/types";
+import type { Database, Json } from "@asym/database/types";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { z } from "zod";
+import {
+  supportRouteServices,
+  runWithSupportRouteServices,
+} from "../../../../packages/api/src/admin/support-hub/route-services";
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import type { AuthContext } from "@asym/auth/context";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import { GET as getSupportSummary } from "../../../../packages/api/src/admin/support/index";
 import {
@@ -43,82 +63,216 @@ import {
   retrieveInboundBody,
 } from "../../../../packages/api/src/workflows/adapters/inbound-email";
 
-const {
-  getAdminClientMock,
-  getAuthContextMock,
-  createRequestSessionClientMock,
-  createServerClientMock,
-  requestCarriesSessionMock,
-  sessionFromMock,
-  sessionRpcMock,
-  dispatchWorkflowEventMock,
-} = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(() => {
-    throw new Error("getAdminClient fallback forbidden");
-  }),
-  getAuthContextMock: vi.fn(),
-  createRequestSessionClientMock: vi.fn(),
-  createServerClientMock: vi.fn(),
-  requestCarriesSessionMock: vi.fn(() => true),
-  sessionFromMock: vi.fn(),
-  sessionRpcMock: vi.fn(),
-  dispatchWorkflowEventMock: vi.fn(),
-}));
+const failures: unknown[] = [];
+const requests = createAuthRequests();
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-  createAdminClient: getAdminClientMock,
-}));
+const getAdminClientMock = vi.fn(() => {
+  throw new Error("getAdminClient fallback forbidden");
+});
 
-vi.mock("../../../../packages/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-  createAdminClient: getAdminClientMock,
-}));
+const sessionRpcMock = vi.fn<
+  (
+    name: string,
+    args: Json,
+  ) => Promise<{
+    data: Json;
+    error: { code: string; message: string } | null;
+  }>
+>();
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: createServerClientMock,
-}));
+const dispatchWorkflowEventMock =
+  vi.fn<(event: { dedupeId: string }) => void>();
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-}));
+const authorization = "Bearer support-session";
 
-vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
-  createRequestSessionClient: createRequestSessionClientMock,
-  requestCarriesSupabaseSession: requestCarriesSessionMock,
-}));
+function supportRequest(
+  url: string,
+  init?: ConstructorParameters<typeof NextRequest>[1],
+) {
+  const headers = new Headers(init?.headers);
+  headers.set("authorization", authorization);
+  headers.set("x-asym-role-class", "staff");
 
-vi.mock("../../../../packages/api/src/workflows/dispatch", () => ({
-  dispatchWorkflowEvent: dispatchWorkflowEventMock,
-}));
+  return new NextRequest(url, { ...init, headers });
+}
+
+const tables = new Set([
+  "support_tickets",
+  "support_contacts",
+  "support_inbound_routes",
+  "support_conversations",
+  "support_agents",
+  "support_labels",
+  "support_teams",
+  "support_conversation_labels",
+]);
+
+const commands = new Set([
+  "support_create_ticket",
+  "support_move_conversation",
+  "support_bulk_move_conversations",
+  "support_retry_bulk_move",
+  "support_request_inbound_retry",
+  "support_save_inbound_route_and_resume",
+  "support_update_inbound_route",
+  "support_delete_inbound_route",
+  "support_send_reply",
+  "support_finish_inbound_dispatch",
+]);
+
+async function transport(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  try {
+    const request = new Request(input, init);
+    const { origin, pathname, searchParams } = new URL(request.url);
+
+    if (
+      request.method === "POST" &&
+      request.url === "https://support-workflows.example.test/e/offline-support"
+    ) {
+      const [event] = z
+        .tuple([
+          z.object({
+            id: z.string(),
+            name: z.literal("email/inbound-email.process.requested"),
+            data: z.object({ tenantId: z.literal(TENANT_A) }),
+          }),
+        ])
+        .parse(await request.json());
+
+      dispatchWorkflowEventMock({ dedupeId: event.id });
+
+      return Response.json({ status: 200, ids: ["evt-1"] });
+    }
+
+    if (
+      origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      request.headers.get("authorization") !== authorization ||
+      request.headers.get("apikey") !== "test-anon-key"
+    ) {
+      throw new Error(`Unexpected support caller for ${pathname}`);
+    }
+
+    const { assignment } = adminAuth;
+
+    if (request.method === "GET" && pathname === "/auth/v1/user") {
+      return Response.json({ id: USER_A, email: adminAuth.email });
+    }
+
+    if (
+      request.method === "GET" &&
+      pathname === "/rest/v1/profiles" &&
+      searchParams.get("user_id") === `eq.${USER_A}`
+    ) {
+      return Response.json({ id: USER_A });
+    }
+
+    if (
+      request.method === "POST" &&
+      pathname === "/rest/v1/rpc/current_user_assignments"
+    ) {
+      return Response.json([
+        {
+          id: assignment.assignmentId,
+          user_id: USER_A,
+          tenant_id: TENANT_A,
+          role: assignment.membershipRole,
+          staff_role: assignment.staffRole,
+          is_tenant_admin: assignment.isTenantAdmin,
+          updated_at: assignment.revision,
+        },
+      ]);
+    }
+
+    if (
+      request.headers.get("x-asym-tenant") !== TENANT_A ||
+      request.headers.get("x-asym-assignment") !== assignment.assignmentId
+    ) {
+      throw new Error("Wrong support scope");
+    }
+
+    if (
+      request.method === "GET" &&
+      pathname.startsWith("/rest/v1/") &&
+      tables.has(pathname.slice("/rest/v1/".length)) &&
+      searchParams.get("tenant_id") === `eq.${TENANT_A}`
+    ) {
+      return Response.json([]);
+    }
+
+    const rpc = "/rest/v1/rpc/";
+    const name = pathname.slice(rpc.length);
+
+    if (
+      request.method === "POST" &&
+      pathname.startsWith(rpc) &&
+      commands.has(name)
+    ) {
+      const args = z.record(z.string(), z.json()).parse(await request.json());
+
+      if (args.p_tenant_id !== TENANT_A) {
+        throw new Error(`Wrong support tenant: ${name}`);
+      }
+
+      const { data, error } = z
+        .object({
+          data: z.json(),
+          error: z.object({ code: z.string(), message: z.string() }).nullable(),
+        })
+        .parse(await sessionRpcMock(name, args));
+
+      return error
+        ? Response.json(error, { status: 400 })
+        : Response.json(data);
+    }
+
+    throw new Error(
+      `Unexpected support request: ${request.method} ${pathname}`,
+    );
+  } catch (error) {
+    failures.push(error);
+    throw error;
+  }
+}
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-support-admin");
+  vi.stubEnv("INNGEST_EVENT_KEY", "offline-support");
+  vi.stubEnv("INNGEST_BASE_URL", "https://support-workflows.example.test");
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    transport(input, init),
+  );
+});
+
+stubSupabasePublicEnv(process.env.NEXT_PUBLIC_SUPABASE_URL, "test-anon-key");
+
+afterEach(async () => {
+  await requests.settle();
+
+  if (failures.length > 0) {
+    throw new AggregateError(
+      failures.splice(0),
+      "Unexpected support transport",
+    );
+  }
+});
+
+afterAll(() => {
+  try {
+    expectUnusedAdminClient();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const USER_A = "22222222-2222-4222-8222-222222222222";
 const ROW_ID = "33333333-3333-4333-8333-333333333333";
 const ROUTE_ID = "44444444-4444-4444-8444-444444444444";
 const BATCH_ID = "55555555-5555-4555-8555-555555555555";
-
-function chain(result: { data: unknown; error: unknown }) {
-  const proxy = new Proxy(
-    {},
-    {
-      get(_t, prop) {
-        if (prop === "then") {
-          return (resolve: (v: typeof result) => void) => resolve(result);
-        }
-
-        if (prop === "maybeSingle" || prop === "single") {
-          return () => Promise.resolve(result);
-        }
-
-        return () => proxy;
-      },
-    },
-  );
-
-  return proxy;
-}
 
 const adminAuth = {
   isAuthenticated: true,
@@ -137,15 +291,11 @@ const adminAuth = {
     staffRole: "development",
     isTenantAdmin: true,
   },
-};
+} satisfies AuthContext;
 
 describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 spoofing, and log hygiene", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    requestCarriesSessionMock.mockReturnValue(true);
-    getAuthContextMock.mockResolvedValue(adminAuth);
-    const emptyChain = () => chain({ data: [], error: null });
-    sessionFromMock.mockImplementation(emptyChain);
     sessionRpcMock.mockImplementation((fn: string) => {
       if (fn === "support_create_ticket") {
         return Promise.resolve({
@@ -272,188 +422,242 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         });
       }
 
-      return Promise.resolve({ data: [], error: null });
-    });
-    const sessionClient = { from: sessionFromMock, rpc: sessionRpcMock };
-    createRequestSessionClientMock.mockResolvedValue(sessionClient);
-    createServerClientMock.mockResolvedValue(sessionClient);
-    dispatchWorkflowEventMock.mockResolvedValue({
-      dispatched: true,
-      eventIds: ["evt-1"],
-      error: null,
+      throw new Error(`Unexpected support RPC: ${fn}`);
     });
   });
 
   it("never calls getAdminClient on any Support or Support Hub route or loader", async () => {
-    const summaryRes = await getSupportSummary(
-      new NextRequest("http://localhost/api/admin/support"),
-    );
-
-    expect(summaryRes.status).toBe(200);
-
-    const ticketsRes = await getSupportTickets(
-      new NextRequest("http://localhost/api/admin/support/tickets"),
-    );
-
-    expect(ticketsRes.status).toBe(200);
-
-    const ticketCreateRes = await postSupportTicket(
-      new NextRequest("http://localhost/api/admin/support/tickets", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          contactName: "Grace",
-          contactEmail: "grace@example.org",
-          priority: "normal",
-          queueId: "donor_care",
-          subject: "Help",
-          summary: "Need receipt",
-        }),
-      }),
-    );
-
-    expect(ticketCreateRes.status).toBe(201);
-
-    sessionFromMock.mockReturnValueOnce(chain({ data: null, error: null }));
-
-    const ticketDetailRes = await getSupportTicket(
-      new NextRequest("http://localhost/api/admin/support/tickets/SUP-1"),
-      { params: Promise.resolve({ id: "SUP-1" }) },
-    );
-
-    expect(ticketDetailRes.status).toBe(404);
-
-    await loadSupportHubReadModel();
-    await loadSupportTicketList(new URLSearchParams());
-    await loadSupportTicketDetail("SUP-1");
-    await loadSupportContacts();
-    await loadSupportTicketIntake();
-
-    const moveRes = await movePOST(
-      new NextRequest("http://localhost/api/admin/support/move", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          conversationId: "conv-1",
-          destinationInboxId: "inbox-2",
-          reason: "Belongs in finance queue",
-        }),
-      }),
-    );
-
-    expect(moveRes.status).toBe(200);
-
-    const bulkRes = await bulkMovePOST(
-      new NextRequest("http://localhost/api/admin/support/move/bulk", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          conversationIds: ["conv-1"],
-          destinationInboxId: "inbox-2",
-          reason: "Belongs in finance queue",
-        }),
-      }),
-    );
-
-    expect(bulkRes.status).toBe(200);
-
-    const bulkRetryRes = await retryPOST(
-      new NextRequest("http://localhost/api/admin/support/move/bulk/retry", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ batchOperationId: BATCH_ID }),
-      }),
-    );
-
-    expect(bulkRetryRes.status).toBe(200);
-
-    const inboundRetryRes = await retryInbound(
-      new NextRequest("http://localhost/api/admin/support/inbound/retry", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ inboundEmailRowId: ROW_ID, kind: "body" }),
-      }),
-    );
-
-    expect(inboundRetryRes.status).toBe(200);
-
-    const routesGetRes = await listInboundRoutesRoute(
-      new NextRequest("http://localhost/api/admin/support/inbound/routes"),
-    );
-
-    expect(routesGetRes.status).toBe(200);
-
-    const routesPostRes = await saveInboundRoute(
-      new NextRequest("http://localhost/api/admin/support/inbound/routes", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          inboundEmailRowId: ROW_ID,
-          inboxId: "inbox-1",
-          scope: "recipient",
-          matchValue: "help@example.org",
-        }),
-      }),
-    );
-
-    expect(routesPostRes.status).toBe(200);
-
-    const routePatchRes = await patchInboundRoute(
-      new NextRequest(
-        `http://localhost/api/admin/support/inbound/routes/${ROUTE_ID}`,
-        {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ isActive: false }),
-        },
-      ),
-      { params: Promise.resolve({ routeId: ROUTE_ID }) },
-    );
-
-    expect(routePatchRes.status).toBe(200);
-
-    const routeDeleteRes = await deleteInboundRoute(
-      new NextRequest(
-        `http://localhost/api/admin/support/inbound/routes/${ROUTE_ID}`,
-        { method: "DELETE" },
-      ),
-      { params: Promise.resolve({ routeId: ROUTE_ID }) },
-    );
-
-    expect(routeDeleteRes.status).toBe(200);
-
-    const hubRes = await withSupportHubAccess(
-      new Request("http://localhost/api/admin/support/conversations"),
+    await runWithOperationResources(
+      { createAuditLogger, getAdminClient: getAdminClientMock },
       async () => {
-        const conversations = await listSupportConversations({});
+        for (const source of [
+          "support/index",
+          "support/ticket",
+          "support/tickets",
+          "support/loaders",
+          "support/service",
+          "support-hub/route-helpers",
+          "support-hub/adapter/supabase",
+          "support-hub/inbound-retry",
+          "support-hub/inbound-route",
+          "support-hub/inbound-routes",
+          "support-hub/move",
+          "support-hub/reads/conversations",
+          "support-hub/mutations/conversations",
+        ]) {
+          expect(
+            readFileSync(`packages/api/src/admin/${source}.ts`, "utf-8"),
+            source,
+          ).not.toMatch(/supabase\/admin|(?:create|get)AdminClient/);
+        }
 
-        return Response.json({ conversations });
+        const summaryRes = await getSupportSummary(
+          supportRequest("http://localhost/api/admin/support"),
+        );
+
+        expect(summaryRes.status).toBe(200);
+
+        const ticketsRes = await getSupportTickets(
+          supportRequest("http://localhost/api/admin/support/tickets"),
+        );
+
+        expect(ticketsRes.status).toBe(200);
+
+        const ticketCreateRes = await postSupportTicket(
+          supportRequest("http://localhost/api/admin/support/tickets", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              contactName: "Grace",
+              contactEmail: "grace@example.org",
+              priority: "normal",
+              queueId: "donor_care",
+              subject: "Help",
+              summary: "Need receipt",
+            }),
+          }),
+        );
+
+        expect(ticketCreateRes.status).toBe(201);
+
+        const ticketDetailRes = await getSupportTicket(
+          supportRequest("http://localhost/api/admin/support/tickets/SUP-1"),
+          { params: Promise.resolve({ id: "SUP-1" }) },
+        );
+
+        expect(ticketDetailRes.status).toBe(404);
+
+        const session = Buffer.from(
+          JSON.stringify({
+            access_token: "support-session",
+            refresh_token: "offline-refresh",
+            expires_at: 4_102_444_800,
+            user: { id: USER_A },
+          }),
+        ).toString("base64url");
+
+        await requests.inRequest(
+          new Request("http://localhost/admin/support", {
+            headers: {
+              host: "localhost",
+              "x-asym-role-class": "staff",
+              cookie: `sb-127-auth-token=base64-${session}`,
+            },
+          }),
+          async () => {
+            await loadSupportHubReadModel();
+            await loadSupportTicketList(new URLSearchParams());
+            await loadSupportTicketDetail("SUP-1");
+            await loadSupportContacts();
+            await loadSupportTicketIntake();
+
+            return new Response();
+          },
+        );
+
+        const moveRes = await movePOST(
+          supportRequest("http://localhost/api/admin/support/move", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              conversationId: "conv-1",
+              destinationInboxId: "inbox-2",
+              reason: "Belongs in finance queue",
+            }),
+          }),
+        );
+
+        expect(moveRes.status).toBe(200);
+
+        const bulkRes = await bulkMovePOST(
+          supportRequest("http://localhost/api/admin/support/move/bulk", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              conversationIds: ["conv-1"],
+              destinationInboxId: "inbox-2",
+              reason: "Belongs in finance queue",
+            }),
+          }),
+        );
+
+        expect(bulkRes.status).toBe(200);
+
+        const bulkRetryRes = await retryPOST(
+          supportRequest("http://localhost/api/admin/support/move/bulk/retry", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ batchOperationId: BATCH_ID }),
+          }),
+        );
+
+        expect(bulkRetryRes.status).toBe(200);
+
+        const inboundRetryRes = await retryInbound(
+          supportRequest("http://localhost/api/admin/support/inbound/retry", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ inboundEmailRowId: ROW_ID, kind: "body" }),
+          }),
+        );
+
+        expect(inboundRetryRes.status).toBe(200);
+
+        const routesGetRes = await listInboundRoutesRoute(
+          supportRequest("http://localhost/api/admin/support/inbound/routes"),
+        );
+
+        expect(routesGetRes.status).toBe(200);
+
+        const routesPostRes = await saveInboundRoute(
+          supportRequest("http://localhost/api/admin/support/inbound/routes", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              inboundEmailRowId: ROW_ID,
+              inboxId: "inbox-1",
+              scope: "recipient",
+              matchValue: "help@example.org",
+            }),
+          }),
+        );
+
+        expect(routesPostRes.status).toBe(200);
+
+        const routePatchRes = await patchInboundRoute(
+          supportRequest(
+            `http://localhost/api/admin/support/inbound/routes/${ROUTE_ID}`,
+            {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ isActive: false }),
+            },
+          ),
+          { params: Promise.resolve({ routeId: ROUTE_ID }) },
+        );
+
+        expect(routePatchRes.status).toBe(200);
+
+        const routeDeleteRes = await deleteInboundRoute(
+          supportRequest(
+            `http://localhost/api/admin/support/inbound/routes/${ROUTE_ID}`,
+            { method: "DELETE" },
+          ),
+          { params: Promise.resolve({ routeId: ROUTE_ID }) },
+        );
+
+        expect(routeDeleteRes.status).toBe(200);
+
+        const hubRes = await withSupportHubAccess(
+          supportRequest("http://localhost/api/admin/support/conversations"),
+          async () => {
+            const conversations = await listSupportConversations({});
+
+            return Response.json({ conversations });
+          },
+        );
+
+        expect(hubRes.status).toBe(200);
+
+        expect(getAdminClientMock).not.toHaveBeenCalled();
+
+        const routing = readFileSync(
+          "packages/api/src/workflows/adapters/inbound-routing.ts",
+          "utf-8",
+        );
+
+        expect(stripTypeScriptTypes(routing), "listInboundRoutes").not.toMatch(
+          /supabase\/admin|(?:create|get)AdminClient/,
+        );
       },
     );
-
-    expect(hubRes.status).toBe(200);
-
-    expect(getAdminClientMock).not.toHaveBeenCalled();
   });
 
   it("returns 401 SESSION_REQUIRED on withSupportHubAccess when no Supabase session is present", async () => {
-    requestCarriesSessionMock.mockReturnValueOnce(false);
+    await runWithOperationResources(
+      { createAuditLogger, getAdminClient: getAdminClientMock },
+      async () => {
+        const response = await runWithSupportRouteServices(
+          { ...supportRouteServices(), readAuth: async () => adminAuth },
+          () =>
+            withSupportHubAccess(
+              new Request("http://localhost/api/admin/support/conversations"),
+              async () => Response.json({ ok: true }),
+            ),
+        );
 
-    const response = await withSupportHubAccess(
-      new Request("http://localhost/api/admin/support/conversations"),
-      async () => Response.json({ ok: true }),
+        expect(response.status).toBe(401);
+        await expect(response.json()).resolves.toMatchObject({
+          code: "SESSION_REQUIRED",
+        });
+        expect(getAdminClientMock).not.toHaveBeenCalled();
+      },
     );
-
-    expect(response.status).toBe(401);
-    await expect(response.json()).resolves.toMatchObject({
-      code: "SESSION_REQUIRED",
-    });
-    expect(getAdminClientMock).not.toHaveBeenCalled();
   });
 
   it("ignores spoofed authorAgentId in sendSupportReply and passes no authorAgentId to the command", async () => {
     const response = await withSupportHubAccess(
-      new Request(
+      supportRequest(
         "http://localhost/api/admin/support/conversations/conv-1/replies",
         {
           method: "POST",
@@ -488,7 +692,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
 
     try {
       await retryInbound(
-        new NextRequest("http://localhost/api/admin/support/inbound/retry", {
+        supportRequest("http://localhost/api/admin/support/inbound/retry", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ inboundEmailRowId: ROW_ID, kind: "body" }),
@@ -504,7 +708,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         },
       });
       await retryInbound(
-        new NextRequest("http://localhost/api/admin/support/inbound/retry", {
+        supportRequest("http://localhost/api/admin/support/inbound/retry", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ inboundEmailRowId: ROW_ID, kind: "body" }),
@@ -778,14 +982,14 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         });
       }
 
-      return Promise.resolve({ data: null, error: null });
+      throw new Error(`Unexpected retry RPC: ${fn}`);
     });
 
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     try {
       const okRes = await retryInbound(
-        new NextRequest("http://localhost/api/admin/support/inbound/retry", {
+        supportRequest("http://localhost/api/admin/support/inbound/retry", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ inboundEmailRowId: ROW_ID, kind: "body" }),
@@ -830,7 +1034,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
       });
 
       const dlRetry = await retryInbound(
-        new NextRequest("http://localhost/api/admin/support/inbound/retry", {
+        supportRequest("http://localhost/api/admin/support/inbound/retry", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ inboundEmailRowId: ROW_ID, kind: "body" }),
@@ -849,7 +1053,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
       });
 
       const missingRouteEmail = await saveInboundRoute(
-        new NextRequest("http://localhost/api/admin/support/inbound/routes", {
+        supportRequest("http://localhost/api/admin/support/inbound/routes", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -875,7 +1079,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
       });
 
       const dlRoute = await saveInboundRoute(
-        new NextRequest("http://localhost/api/admin/support/inbound/routes", {
+        supportRequest("http://localhost/api/admin/support/inbound/routes", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({

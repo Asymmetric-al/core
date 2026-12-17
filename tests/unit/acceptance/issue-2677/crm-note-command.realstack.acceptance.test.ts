@@ -905,9 +905,16 @@ describe.skipIf(!ADMIN_URL)(
 
         const retry = kind === "retry";
 
+        const prior = [];
+
         if (retry) {
           await begin(one, person);
-          expect((await create(one, key)).code).toBeNull();
+          prior.push((await create(one, key)).code);
+        }
+
+        expect(prior).toEqual(retry ? [null] : []);
+
+        if (retry) {
           await one.query("commit");
         }
 

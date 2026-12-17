@@ -4,8 +4,8 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { NextRequest } from "next/server";
-import { captureError } from "@asym/lib/monitoring/sentry";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { getCurrentScope } from "@sentry/nextjs";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "../../../../packages/api/src/admin/support-hub/report-export";
 import type { FieldPolicyRow } from "../../../../packages/api/src/field-policies/reader";
@@ -21,14 +21,20 @@ const { auditRpc, policy, data } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+const auditKey = vi.hoisted(() => {
+  const key = "support-export-audit-fixture";
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", key);
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  createAdminClient: () => ({ rpc: auditRpc }),
-  getAdminClient: () => {
-    throw new Error("getAdminClient must not be called on governed export");
-  },
-}));
+  return key;
+});
+
+const failures: unknown[] = [];
+const captureError = vi.spyOn(getCurrentScope(), "captureException");
+
+afterAll(() => {
+  captureError.mockRestore();
+  vi.unstubAllEnvs();
+});
 
 function policies(
   surface: string,
@@ -130,7 +136,13 @@ function reportRows(rows: JsonObject[], params: URLSearchParams) {
   return filtered.slice(offset, offset + limit);
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (failures.length > 0) {
+    throw new AggregateError(failures.splice(0), "Unexpected export requests");
+  }
+});
 
 function loadManifestSupportReportPolicies() {
   const manifest = z
@@ -208,12 +220,26 @@ async function run(queryString: string, headers?: Record<string, string>) {
     },
   );
 
-  const failures: unknown[] = [];
-
   const transport: typeof fetch = async (input, init) => {
     try {
       const req = new Request(input, init);
       const { origin, pathname, searchParams } = new URL(req.url);
+
+      if (
+        origin === process.env.NEXT_PUBLIC_SUPABASE_URL &&
+        req.method === "POST" &&
+        pathname === "/rest/v1/rpc/record_export_audit" &&
+        req.headers.get("apikey") === auditKey &&
+        req.headers.get("authorization") === `Bearer ${auditKey}`
+      ) {
+        const { error } = z
+          .object({ error: z.object({ message: z.string() }).nullable() })
+          .parse(await auditRpc("record_export_audit", await req.json()));
+
+        return error
+          ? Response.json(error, { status: 400 })
+          : Response.json(null);
+      }
 
       if (
         origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
@@ -307,6 +333,12 @@ async function run(queryString: string, headers?: Record<string, string>) {
   };
 
   vi.stubGlobal("fetch", transport);
+  expect(
+    readFileSync(
+      "packages/api/src/admin/support-hub/report-export.ts",
+      "utf-8",
+    ),
+  ).not.toMatch(/supabase\/admin|(?:create|get)AdminClient/);
   const result = await GET(request);
 
   expect(failures).toEqual([]);
@@ -510,11 +542,12 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     await expect(auditFail.text()).resolves.not.toContain(
       "audit table unavailable",
     );
-    expect(captureError).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({ status: 500 }),
-      expect.any(Object),
-    );
+    const extra: unknown = expect.objectContaining({ status: 500 });
+    const tags: unknown = expect.any(Object);
+
+    expect(captureError).toHaveBeenCalledWith(expect.any(Error), {
+      captureContext: { extra, tags },
+    });
   });
 
   it("exports key, label, value, and secondary under the actual manifest.json categories for both CSV and JSON", async () => {
