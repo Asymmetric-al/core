@@ -237,16 +237,17 @@ function namespaceBinding(
   }
 
   const init = unwrap(node.initializer);
+  const awaited = ts.isAwaitExpression(init) ? unwrap(init.expression) : init;
 
   if (
     !ts.isAwaitExpression(init) ||
-    !ts.isCallExpression(init.expression) ||
-    init.expression.expression.kind !== ts.SyntaxKind.ImportKeyword
+    !ts.isCallExpression(awaited) ||
+    awaited.expression.kind !== ts.SyntaxKind.ImportKeyword
   ) {
     return undefined;
   }
 
-  const arg = init.expression.arguments[0];
+  const arg = awaited.arguments[0];
   const unwrappedArg = arg ? unwrap(arg) : null;
 
   return {

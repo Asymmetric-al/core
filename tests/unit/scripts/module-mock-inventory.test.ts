@@ -685,6 +685,54 @@ describe("design L6 module mock policy", () => {
     ]);
   });
 
+  it("binds a namespace through an awaited import inside parentheses or a type assertion as through await import", () => {
+    const offenders = moduleMockPolicyOffenders(
+      scan({
+        "tests/unit/awaited.test.ts": [
+          `import { vi } from "vitest";`,
+          `const plain = await (import("next/headers"));`,
+          `vi.spyOn(plain, "headers");`,
+          `const asserted = await (import("@asym/api/admin") as Promise<typeof import("@asym/api/admin")>);`,
+          `vi.spyOn(asserted, "run");`,
+          `const outer = (await import("node:path"));`,
+          `vi.spyOn(outer, "join");`,
+        ].join("\n"),
+      }),
+    );
+
+    expect(
+      offenders.map(({ line, kind, method, specifier, category }) => ({
+        line,
+        kind,
+        method,
+        specifier,
+        category,
+      })),
+    ).toEqual([
+      {
+        line: 3,
+        kind: "namespace-spy",
+        method: "vi.spyOn",
+        specifier: "next/headers",
+        category: "external-boundary",
+      },
+      {
+        line: 5,
+        kind: "namespace-spy",
+        method: "vi.spyOn",
+        specifier: "@asym/api/admin",
+        category: "core-internal",
+      },
+      {
+        line: 7,
+        kind: "namespace-spy",
+        method: "vi.spyOn",
+        specifier: "node:path",
+        category: "external-boundary",
+      },
+    ]);
+  });
+
   it("does not take a local value for a namespace because another scope binds its name to one", () => {
     const inventory = scan({
       "tests/unit/sibling.test.ts": [
