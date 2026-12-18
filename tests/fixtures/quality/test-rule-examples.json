@@ -779,6 +779,12 @@
     "clean": "import { hasMagic } from \"glob\";\nimport { expect, test } from \"vitest\";\n\ntest(\"detects a wildcard\", () => {\n  expect(hasMagic(\"reports/*.csv\")).toBe(true);\n});\n"
   },
   {
+    "rule": "anti-slop/no-reduce-accumulator-copy",
+    "file": "tests/quality/anti-slop-no-reduce-accumulator-copy.ts",
+    "fail": "export function collect(values: string[]) { return values.reduce<string[]>((copy, value) => copy.concat([value]), []); }\n",
+    "clean": "export function collect(values: string[]) { return [...values]; }\n"
+  },
+  {
     "rule": "anti-slop/no-reflect-apply",
     "file": "tests/quality/anti-slop-no-reflect-apply.ts",
     "fail": "export function trim(text: string) { return Reflect.apply(String.prototype.trim, text, []); }\n",
@@ -803,10 +809,22 @@
     "clean": "export function year(date: Date): number { return date.getFullYear(); }\n"
   },
   {
+    "rule": "anti-slop/no-unknown-type-aliases",
+    "file": "tests/quality/anti-slop-no-unknown-type-aliases.ts",
+    "fail": "export type Payload = unknown;\n",
+    "clean": "export type Payload = string;\n"
+  },
+  {
     "rule": "anti-slop/no-unsafe-dictionary-type",
     "file": "tests/quality/anti-slop-no-unsafe-dictionary-type.ts",
     "fail": "export type Labels = Record<string, unknown>;\n",
     "clean": "export type Labels = Record<string, string>;\n"
+  },
+  {
+    "rule": "anti-slop/no-widen-then-assert",
+    "file": "tests/quality/anti-slop-no-widen-then-assert.ts",
+    "fail": "const widened: unknown = { size: 2 };\n\nexport const narrowed = widened as { size: number };\n",
+    "clean": "const kept = { size: 2 };\n\nexport const narrowed = kept;\n"
   },
   {
     "rule": "eslint/max-classes-per-file",
