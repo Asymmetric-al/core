@@ -175,14 +175,14 @@ function repositoryPath(file: string): string {
   return relative;
 }
 
-function scratchFolder(file: string): string {
+function scratchFolder(folder: string): string {
   for (
-    let folder = path.dirname(repositoryPath(file));
-    folder !== path.dirname(folder);
-    folder = path.dirname(folder)
+    let current = repositoryPath(folder);
+    current !== path.dirname(current);
+    current = path.dirname(current)
   ) {
-    if (existsSync(path.join(REPO_ROOT, folder, "node_modules"))) {
-      return path.join(folder, "node_modules");
+    if (existsSync(path.join(REPO_ROOT, current, "node_modules"))) {
+      return path.join(current, "node_modules");
     }
   }
 
@@ -303,9 +303,13 @@ export function compileNativeOverlay(overlay: NativeOverlay): NativeRun {
     );
   }
 
-  const [first = roots[0] ?? REPO_ROOT] = [...placed.keys(), ...copies];
+  const [first] = [...placed.keys(), ...copies, ...roots];
 
-  return inNativeScratch(scratchFolder(first), (scratch) => {
+  const near =
+    parsed.options.rootDir ??
+    (first === undefined ? REPO_ROOT : path.dirname(first));
+
+  return inNativeScratch(scratchFolder(near), (scratch) => {
     const mirror = (file: string) => path.join(scratch, repositoryPath(file));
 
     for (const file of copies) {
