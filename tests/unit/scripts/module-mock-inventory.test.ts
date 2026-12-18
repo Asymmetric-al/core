@@ -641,6 +641,50 @@ describe("design L6 module mock policy", () => {
     ]);
   });
 
+  it("reads a mock or a spy whose method name is written with an escaped letter in a file that holds no other mock text", () => {
+    const offenders = moduleMockPolicyOffenders(
+      scan({
+        "tests/fixtures/skills/escaped-a.ts": [
+          `import { vi } from "vitest";`,
+          String.raw`vi.m\u006fck("@asym/api/shared/http-errors", () => ({}));`,
+        ].join("\n"),
+        "tests/fixtures/capability-registry/escaped-b.ts": [
+          `import * as fs from "node:fs";`,
+          `import { vi } from "vitest";`,
+          String.raw`vi.sp\u0079On(fs, "readFileSync");`,
+        ].join("\n"),
+      }),
+    );
+
+    expect(
+      offenders.map(({ file, line, kind, method, specifier, category }) => ({
+        file,
+        line,
+        kind,
+        method,
+        specifier,
+        category,
+      })),
+    ).toEqual([
+      {
+        file: "tests/fixtures/capability-registry/escaped-b.ts",
+        line: 3,
+        kind: "namespace-spy",
+        method: "vi.spyOn",
+        specifier: "node:fs",
+        category: "external-boundary",
+      },
+      {
+        file: "tests/fixtures/skills/escaped-a.ts",
+        line: 2,
+        kind: "module-mock",
+        method: "vi.mock",
+        specifier: "@asym/api/shared/http-errors",
+        category: "core-internal",
+      },
+    ]);
+  });
+
   it("does not take a local value for a namespace because another scope binds its name to one", () => {
     const inventory = scan({
       "tests/unit/sibling.test.ts": [

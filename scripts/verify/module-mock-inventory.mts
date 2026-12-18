@@ -307,14 +307,6 @@ export function collectModuleMocks(
     const absolute = path.resolve(root, file);
     const sourceText = readFileSync(absolute, "utf-8");
 
-    if (
-      !sourceText.includes("mock") &&
-      !sourceText.includes("Mock") &&
-      !sourceText.includes("spyOn")
-    ) {
-      continue;
-    }
-
     const source = ts.createSourceFile(
       file,
       sourceText,
