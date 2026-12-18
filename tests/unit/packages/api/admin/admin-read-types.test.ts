@@ -301,9 +301,9 @@ export async function negAdvanceAnswersRows(admin: AdminSupabaseClient, tenantId
   return row;
 }
 
-export async function negNullArgumentNeedsRpcArgs(admin: AdminSupabaseClient, tenantId: string) {
+export async function negNullTenantIdIsRefused(admin: AdminSupabaseClient) {
   return await admin.rpc("release_contribution_refund_claim_locked", {
-    p_tenant_id: tenantId,
+    p_tenant_id: null,
     p_idempotency_key: "key",
     p_expected_updated_at: "token",
     p_correction_request_id: null,
@@ -395,9 +395,9 @@ describe("generated types behind the admin reads", () => {
         "is missing the following properties from type",
       ],
       [
-        "negNullArgumentNeedsRpcArgs",
+        "negNullTenantIdIsRefused",
         2322,
-        "Type 'null' is not assignable to type 'string | undefined'.",
+        "Type 'null' is not assignable to type 'string'.",
       ],
       [
         "negOutcomeNeedsJsonConversion",
