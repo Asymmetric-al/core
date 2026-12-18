@@ -1,6 +1,6 @@
 import playwright from "eslint-plugin-playwright";
 import { defineConfig } from "oxlint";
-import type { DummyRuleMap, OxlintOverride } from "oxlint";
+import type { DummyRuleMap, OxlintOverride, RuleCategories } from "oxlint";
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
 import next from "ultracite/oxlint/next";
@@ -857,9 +857,10 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design 4.5: MK-1 mock-evasion checks cover both test suites and imported test helper modules.",
+      "Design 4.5: MK-1 mock-evasion checks cover both test suites, imported test helper modules and the unit setup files Vitest loads before every test.",
     override: {
       files: [
+        "tests/setup/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
         "tests/unit/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
         "packages/api/tests/unit/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
         "packages/auth/**/*.test.ts",
@@ -1005,7 +1006,7 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design L2: the vendored ReUI grid keeps the incumbent checks except the nine upstream hook dependency lists.",
+      "Design L5: ESLint never checked hook dependency lists in the nine vendored ReUI grid files (at 8241b7b8f0 the root config turned react-hooks/exhaustive-deps off there so they re-sync from the registry, and the packages/ui config never enabled it), so the parity floor keeps react/exhaustive-deps off there.",
     override: {
       files: vendoredGrid,
       rules: { "react/exhaustive-deps": "off" },
@@ -1021,6 +1022,12 @@ const scoped: Reasoned[] = [
     },
   },
 ];
+
+const category = {
+  reason:
+    "Design 4.2: the policy is the rule list of the Ultracite presets and Core's blocks, each in its own scope, and without this setting Oxlint's default correctness category would also run every correctness rule of the root plugins, Vitest, Next and React among them, in every file and outside the scopes the presets give them.",
+  categories: { correctness: "off" },
+} satisfies { reason: string; categories: RuleCategories };
 
 export const reasons = {
   landmines: {
@@ -1046,13 +1053,14 @@ export const reasons = {
       "Decision 6.13: declared return types protect public API and monetary contracts from accidental widening.",
   },
   ignores,
+  category,
   adaptations: adaptationGroups,
   overrides: scoped,
 };
 
 export default defineConfig({
   extends: [corePolicy, antiSlop],
-  categories: { correctness: "off" },
+  categories: category.categories,
   plugins: [...core.plugins, ...react.plugins, ...next.plugins, "vitest"],
   jsPlugins: [
     ...antiSlop.jsPlugins,
