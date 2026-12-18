@@ -1,7 +1,13 @@
-import { readFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import ts from "typescript";
+
+import {
+  FIXTURE_PATHS,
+  inNativeScratch,
+  runNativeCompiler,
+} from "./generated-client-fixture";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
@@ -86,28 +92,7 @@ export function compileVirtualFiles(
     noEmit: true,
     skipLibCheck: true,
     types: [],
-    paths: {
-      "@asym/auth/bearer": [absolute("packages/auth/bearer.ts")],
-      "@asym/database/request-scope-headers": [
-        absolute("packages/database/request-scope-headers.ts"),
-      ],
-      "@asym/database/session-cookie": [
-        absolute("packages/database/session-cookie.ts"),
-      ],
-      "@asym/database/supabase/admin": [
-        absolute("packages/database/supabase/admin.ts"),
-      ],
-      "@asym/database/supabase/config": [
-        absolute("packages/database/supabase/config.ts"),
-      ],
-      "@asym/database/supabase/server": [
-        absolute("packages/database/supabase/server.ts"),
-      ],
-      "@asym/database/types": [absolute("packages/database/types/index.ts")],
-      "@supabase/ssr": [absolute("packages/auth/node_modules/@supabase/ssr")],
-      "@supabase/supabase-js": [absolute("node_modules/@supabase/supabase-js")],
-      zod: [absolute("packages/api/node_modules/zod")],
-    },
+    paths: FIXTURE_PATHS,
   };
 
   const cache = ts.createModuleResolutionCache(
@@ -163,4 +148,86 @@ export function compileVirtualFiles(
         message: ts.flattenDiagnosticMessageText(diag.messageText, " "),
       }));
   });
+}
+
+export function compileNativeFiles(
+  files: Readonly<Record<string, string>>,
+): CompilerError[] {
+  const standIns = Object.keys(files).filter((relativePath) =>
+    existsSync(absolute(relativePath)),
+  );
+
+  const copiedFolders = [
+    ...new Set(standIns.map((relativePath) => path.dirname(relativePath))),
+  ];
+
+  const copied = (relativePath: string) =>
+    copiedFolders.some(
+      (folder) =>
+        !path.relative(folder, relativePath).startsWith(`..${path.sep}`),
+    );
+
+  return inNativeScratch(
+    path.relative(REPO_ROOT, path.dirname(import.meta.dirname)),
+    (scratch) => {
+      for (const folder of copiedFolders) {
+        cpSync(absolute(folder), path.join(scratch, folder), {
+          recursive: true,
+        });
+      }
+
+      const placed = Object.entries(files).map(([relativePath, text]) => ({
+        file: path.join(
+          scratch,
+          copied(relativePath) ? relativePath : path.basename(relativePath),
+        ),
+        relativePath,
+        text,
+      }));
+
+      for (const { file, text } of placed) {
+        writeFileSync(file, text);
+      }
+
+      const paths = Object.fromEntries(
+        Object.entries(FIXTURE_PATHS).map(([alias, targets]) => [
+          alias,
+          targets.map((target) => {
+            const relativeTarget = path.relative(REPO_ROOT, target);
+
+            return copied(relativeTarget)
+              ? path.join(scratch, relativeTarget)
+              : target;
+          }),
+        ]),
+      );
+
+      const { diagnostics, programFiles } = runNativeCompiler(
+        scratch,
+        placed.map(({ file }) => file),
+        paths,
+      );
+
+      const trackedInProgram = standIns.filter((relativePath) =>
+        programFiles.has(path.join(REPO_ROOT, relativePath)),
+      );
+
+      if (trackedInProgram.length > 0) {
+        throw new Error(
+          `The native program still reads the tracked ${trackedInProgram.join(", ")}`,
+        );
+      }
+
+      return diagnostics.flatMap(({ file, line, code, message }) =>
+        placed
+          .filter((entry) => entry.file === file)
+          .map(({ relativePath }) => ({
+            file: relativePath,
+            line,
+            code,
+            message,
+          })),
+      );
+    },
+  );
 }

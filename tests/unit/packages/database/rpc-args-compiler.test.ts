@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { sqlArgumentRules } from "../../../../scripts/db/sql-argument-rules.mts";
 import { acceptSqlNullArguments } from "../../../../scripts/db/sql-null-arguments.mts";
 import {
+  compileNativeFiles,
   compileVirtualFiles,
   functionLines,
   lineOf,
@@ -27,12 +28,6 @@ type Same<A, B> =
 type Fns = Database["public"]["Functions"];
 `;
 
-const compileProbe = (body: string) => {
-  const source = `${imports}\n${body}`;
-
-  return { source, errors: compileVirtualFiles({ [PROBE]: source }) };
-};
-
 const at = (source: string, marker: string) => lineOf(source, marker);
 
 const literalUnion = (names: readonly string[]) =>
@@ -50,122 +45,6 @@ describe("SQL function arguments in the Database type the typed clients take", (
     const committed = repositoryText(GENERATED);
 
     expect(acceptSqlNullArguments(committed, sqlArgumentRules)).toBe(committed);
-  });
-
-  it("accepts null for an argument that is not a tenant id on every typed client, because Postgres cannot declare a function argument NOT NULL", () => {
-    const { errors } = compileProbe(`
-export async function acceptsNull(
-  admin: AdminSupabaseClient,
-  server: ServerSupabaseClient,
-  client: SupabaseClient<Database>,
-) {
-  await admin.rpc("activate_domain", { p_host: null, p_tenant_id: "tenant" });
-  await server.rpc(
-    "activate_domain",
-    rpcArgs("activate_domain", { p_host: null, p_tenant_id: "tenant" }),
-  );
-  await client.rpc("acquire_workflow_work_claim", {
-    p_claimed_by: null,
-    p_subject_id: null,
-    p_subject_type: null,
-    p_tenant_id: "tenant",
-    p_ttl_seconds: null,
-  });
-  await client.rpc(
-    "acquire_workflow_work_claim",
-    rpcArgs("acquire_workflow_work_claim", {
-      p_claimed_by: "worker",
-      p_subject_id: "subject",
-      p_subject_type: "donation",
-      p_tenant_id: "tenant",
-    }),
-  );
-}
-`);
-
-    expect(errors).toEqual([]);
-  });
-
-  it("keeps optional marks, returns, overloads and argument-free functions as the CLI wrote them", () => {
-    const { errors } = compileProbe(`
-export const argumentFree: Same<
-  Fns["admin_workflow_run_summaries"]["Args"],
-  Record<PropertyKey, never>
-> = true;
-export const optionalMarks: Same<
-  Fns["acquire_workflow_work_claim"]["Args"],
-  {
-    p_claimed_by: string | null;
-    p_subject_id: string | null;
-    p_subject_type: string | null;
-    p_tenant_id: string;
-    p_ttl_seconds?: number | null;
-  }
-> = true;
-export const returns: Same<
-  Fns["website_recheck_page"]["Returns"],
-  {
-    digest: string;
-    generation: string;
-    host: string;
-    observed_at: string;
-    record_name: string;
-  }[]
-> = true;
-type HasReceiptDecision<T> = T extends {
-  Args: { p_expected_receipt_decision: unknown };
-}
-  ? true
-  : false;
-export const overloads: Same<
-  HasReceiptDecision<Fns["apply_contribution_adjustment_locked"]>,
-  boolean
-> = true;
-`);
-
-    expect(errors).toEqual([]);
-  });
-
-  it("rejects a wrong value type, a missing required key, an extra key, an unknown function name, undefined for a required key and text for a number", () => {
-    const { source, errors } = compileProbe(`
-export function rejected() {
-  const wrongValueType = rpcArgs("activate_domain", { p_host: 1, p_tenant_id: "tenant" });
-  const missingRequiredKey = rpcArgs("activate_domain", { p_host: "host" });
-  const extraKey = rpcArgs("activate_domain", { p_host: "host", p_tenant_id: "tenant", p_other: 1 });
-  const unknownName = rpcArgs("no_such_function", {});
-  const undefinedRequired = rpcArgs("activate_domain", { p_host: undefined, p_tenant_id: "tenant" });
-  const textForNumber = rpcArgs("acquire_workflow_work_claim", { p_claimed_by: "worker", p_subject_id: "subject", p_subject_type: "donation", p_tenant_id: "tenant", p_ttl_seconds: "60" });
-
-  return [wrongValueType, missingRequiredKey, extraKey, unknownName, undefinedRequired, textForNumber];
-}
-`);
-
-    const refusals = [
-      [
-        "const wrongValueType",
-        /Type 'number' is not assignable to type 'string/,
-      ],
-      ["const missingRequiredKey", /Property 'p_tenant_id' is missing/],
-      ["const extraKey", /'p_other' does not exist/],
-      ["const unknownName", /"no_such_function"/],
-      ["const undefinedRequired", /Type 'undefined' is not assignable/],
-      [
-        "const textForNumber",
-        /Type 'string' is not assignable to type 'number/,
-      ],
-    ] satisfies [string, RegExp][];
-
-    expect(
-      errors.map(({ line, message }) => {
-        const refusal = refusals.find(
-          ([marker]) => at(source, marker) === line,
-        );
-
-        return refusal
-          ? { marker: refusal[0], refused: refusal[1].test(message) }
-          : { marker: line, refused: false };
-      }),
-    ).toEqual(refusals.map(([marker]) => ({ marker, refused: true })));
   });
 
   it("lists fifteen functions whose tenant id accepts null, each with what a null tenant means, and names the five where null looks unintended", () => {
@@ -202,18 +81,144 @@ export function rejected() {
     expect(listed.every((entry) => entry.meaning.length > 0)).toBe(true);
   });
 
-  it("keeps a tenant id non-null in every function that is not listed and accepts null only in the listed ones", () => {
-    const { tenantIds, tenantArgumentsAcceptingNull } = sqlArgumentRules;
+  describe.each([
+    ["the classic compiler", compileVirtualFiles],
+    ["the native compiler", compileNativeFiles],
+  ])("under %s", (_compiler, compile) => {
+    const compileProbe = (body: string) => {
+      const source = `${imports}\n${body}`;
 
-    expect({
-      suffix: tenantIds.suffix,
-      otherNames: tenantIds.otherNames.map((other) => other.name),
-    }).toEqual({
-      suffix: "_tenant_id",
-      otherNames: ["p_tenant", "target_tenant"],
+      return { source, errors: compile({ [PROBE]: source }) };
+    };
+
+    it("accepts null for an argument that is not a tenant id on every typed client, because Postgres cannot declare a function argument NOT NULL", () => {
+      const { errors } = compileProbe(`
+export async function acceptsNull(
+  admin: AdminSupabaseClient,
+  server: ServerSupabaseClient,
+  client: SupabaseClient<Database>,
+) {
+  await admin.rpc("activate_domain", { p_host: null, p_tenant_id: "tenant" });
+  await server.rpc(
+    "activate_domain",
+    rpcArgs("activate_domain", { p_host: null, p_tenant_id: "tenant" }),
+  );
+  await client.rpc("acquire_workflow_work_claim", {
+    p_claimed_by: null,
+    p_subject_id: null,
+    p_subject_type: null,
+    p_tenant_id: "tenant",
+    p_ttl_seconds: null,
+  });
+  await client.rpc(
+    "acquire_workflow_work_claim",
+    rpcArgs("acquire_workflow_work_claim", {
+      p_claimed_by: "worker",
+      p_subject_id: "subject",
+      p_subject_type: "donation",
+      p_tenant_id: "tenant",
+    }),
+  );
+}
+`);
+
+      expect(errors).toEqual([]);
     });
 
-    const { source, errors } = compileProbe(`
+    it("keeps optional marks, returns, overloads and argument-free functions as the CLI wrote them", () => {
+      const { errors } = compileProbe(`
+export const argumentFree: Same<
+  Fns["admin_workflow_run_summaries"]["Args"],
+  Record<PropertyKey, never>
+> = true;
+export const optionalMarks: Same<
+  Fns["acquire_workflow_work_claim"]["Args"],
+  {
+    p_claimed_by: string | null;
+    p_subject_id: string | null;
+    p_subject_type: string | null;
+    p_tenant_id: string;
+    p_ttl_seconds?: number | null;
+  }
+> = true;
+export const returns: Same<
+  Fns["website_recheck_page"]["Returns"],
+  {
+    digest: string;
+    generation: string;
+    host: string;
+    observed_at: string;
+    record_name: string;
+  }[]
+> = true;
+type HasReceiptDecision<T> = T extends {
+  Args: { p_expected_receipt_decision: unknown };
+}
+  ? true
+  : false;
+export const overloads: Same<
+  HasReceiptDecision<Fns["apply_contribution_adjustment_locked"]>,
+  boolean
+> = true;
+`);
+
+      expect(errors).toEqual([]);
+    });
+
+    it("rejects a wrong value type, a missing required key, an extra key, an unknown function name, undefined for a required key and text for a number", () => {
+      const { source, errors } = compileProbe(`
+export function rejected() {
+  const wrongValueType = rpcArgs("activate_domain", { p_host: 1, p_tenant_id: "tenant" });
+  const missingRequiredKey = rpcArgs("activate_domain", { p_host: "host" });
+  const extraKey = rpcArgs("activate_domain", { p_host: "host", p_tenant_id: "tenant", p_other: 1 });
+  const unknownName = rpcArgs("no_such_function", {});
+  const undefinedRequired = rpcArgs("activate_domain", { p_host: undefined, p_tenant_id: "tenant" });
+  const textForNumber = rpcArgs("acquire_workflow_work_claim", { p_claimed_by: "worker", p_subject_id: "subject", p_subject_type: "donation", p_tenant_id: "tenant", p_ttl_seconds: "60" });
+
+  return [wrongValueType, missingRequiredKey, extraKey, unknownName, undefinedRequired, textForNumber];
+}
+`);
+
+      const refusals = [
+        [
+          "const wrongValueType",
+          /Type 'number' is not assignable to type 'string/,
+        ],
+        ["const missingRequiredKey", /Property 'p_tenant_id' is missing/],
+        ["const extraKey", /'p_other' does not exist/],
+        ["const unknownName", /"no_such_function"/],
+        ["const undefinedRequired", /Type 'undefined' is not assignable/],
+        [
+          "const textForNumber",
+          /Type 'string' is not assignable to type 'number/,
+        ],
+      ] satisfies [string, RegExp][];
+
+      expect(
+        errors.map(({ line, message }) => {
+          const refusal = refusals.find(
+            ([marker]) => at(source, marker) === line,
+          );
+
+          return refusal
+            ? { marker: refusal[0], refused: refusal[1].test(message) }
+            : { marker: line, refused: false };
+        }),
+      ).toEqual(refusals.map(([marker]) => ({ marker, refused: true })));
+    });
+
+    it("keeps a tenant id non-null in every function that is not listed and accepts null only in the listed ones", () => {
+      const { tenantIds, tenantArgumentsAcceptingNull } = sqlArgumentRules;
+
+      expect({
+        suffix: tenantIds.suffix,
+        otherNames: tenantIds.otherNames.map((other) => other.name),
+      }).toEqual({
+        suffix: "_tenant_id",
+        otherNames: ["p_tenant", "target_tenant"],
+      });
+
+      const { source, errors } = compileProbe(`
 export async function tenants(
   admin: AdminSupabaseClient,
   client: SupabaseClient<Database>,
@@ -245,14 +250,14 @@ export const exactlyTheListedFunctions: Same<
 > = true;
 `);
 
-    expect(errors.map(({ line, code }) => ({ line, code }))).toEqual([
-      { line: at(source, "const unlistedNullTenant ="), code: 2322 },
-      { line: at(source, "const unlistedNullTenantOnTheClient"), code: 2322 },
-    ]);
-  });
+      expect(errors.map(({ line, code }) => ({ line, code }))).toEqual([
+        { line: at(source, "const unlistedNullTenant ="), code: 2322 },
+        { line: at(source, "const unlistedNullTenantOnTheClient"), code: 2322 },
+      ]);
+    });
 
-  it("knows every argument name that mentions a tenant, so a new one fails here until it is decided as a tenant id or not", () => {
-    const { errors } = compileProbe(`
+    it("knows every argument name that mentions a tenant, so a new one fails here until it is decided as a tenant id or not", () => {
+      const { errors } = compileProbe(`
 type LiteralKey<K> = K extends string ? (string extends K ? never : K) : never;
 type ArgumentName = {
   [F in keyof Fns]: Fns[F]["Args"] extends infer A
@@ -273,11 +278,11 @@ export const everyTenantNameIsDecided: Same<
 > = true;
 `);
 
-    expect(errors).toEqual([]);
-  });
+      expect(errors).toEqual([]);
+    });
 
-  it("finds no arguments typed any or unknown and no optional tenant id but the three sweeps', so hand edits of either kind fail here", () => {
-    const { errors } = compileProbe(`
+    it("finds no arguments typed any or unknown and no optional tenant id but the three sweeps', so hand edits of either kind fail here", () => {
+      const { errors } = compileProbe(`
 ${tenantKey}
 type UncheckedArgs = {
   [F in keyof Fns]: unknown extends Fns[F]["Args"] ? F : never;
@@ -302,11 +307,11 @@ export const onlyTheSweepsHaveAnOptionalTenantId: Same<
 > = true;
 `);
 
-    expect(errors).toEqual([]);
-  });
+      expect(errors).toEqual([]);
+    });
 
-  it("accepts a decimal string for the two bigint arguments without a per-call conversion, because a JavaScript number cannot hold a bigint above 2^53", () => {
-    const { source, errors } = compileProbe(`
+    it("accepts a decimal string for the two bigint arguments without a per-call conversion, because a JavaScript number cannot hold a bigint above 2^53", () => {
+      const { source, errors } = compileProbe(`
 export async function bigints(admin: AdminSupabaseClient) {
   await admin.rpc(
     "website_recheck_page",
@@ -327,23 +332,23 @@ export async function bigints(admin: AdminSupabaseClient) {
 }
 `);
 
-    expect(errors.map(({ line, code }) => ({ line, code }))).toEqual([
-      { line: at(source, "const perCallConversion"), code: 2558 },
-    ]);
-  });
+      expect(errors.map(({ line, code }) => ({ line, code }))).toEqual([
+        { line: at(source, "const perCallConversion"), code: 2558 },
+      ]);
+    });
 
-  it("carries the null through the generated type, so an argument passed as null cannot be read as a string", () => {
-    const { source, errors } = compileProbe(`
+    it("carries the null through the generated type, so an argument passed as null cannot be read as a string", () => {
+      const { source, errors } = compileProbe(`
 export const host: string = rpcArgs("activate_domain", { p_host: null, p_tenant_id: "tenant" }).p_host;
 `);
 
-    expect(errors.map(({ line, code }) => ({ line, code }))).toEqual([
-      { line: at(source, "export const host"), code: 2322 },
-    ]);
-  });
+      expect(errors.map(({ line, code }) => ({ line, code }))).toEqual([
+        { line: at(source, "export const host"), code: 2322 },
+      ]);
+    });
 
-  it("takes and returns the function's own Args, overloads included, so a key only one overload has passes through the helper", () => {
-    const { errors } = compileProbe(`
+    it("takes and returns the function's own Args, overloads included, so a key only one overload has passes through the helper", () => {
+      const { errors } = compileProbe(`
 type Overloaded = "apply_contribution_adjustment_locked";
 export const plainParameter: Same<
   Parameters<typeof rpcArgs<"activate_domain">>[1],
@@ -379,37 +384,35 @@ export const variantOnlyKey = rpcArgs("apply_contribution_adjustment_locked", {
 });
 `);
 
-    expect(errors).toEqual([]);
-  });
+      expect(errors).toEqual([]);
+    });
 
-  it("checks the helper's body against its result: a body of return {} does not compile", () => {
-    const original = repositoryText(RPC);
+    it("checks the helper's body against its result: a body of return {} does not compile", () => {
+      const original = repositoryText(RPC);
 
-    const { start, end, bodyStart, bodyEnd } = functionLines(
-      original,
-      "rpcArgs",
-    );
+      const { start, end, bodyStart, bodyEnd } = functionLines(
+        original,
+        "rpcArgs",
+      );
 
-    const emptied = `${original.slice(0, bodyStart)}{\n  return {};\n}${original.slice(bodyEnd)}`;
-    const probe = `${imports}\nexport const used = rpcArgs("activate_domain", { p_host: "host", p_tenant_id: "tenant" });\n`;
+      const emptied = `${original.slice(0, bodyStart)}{\n  return {};\n}${original.slice(bodyEnd)}`;
+      const probe = `${imports}\nexport const used = rpcArgs("activate_domain", { p_host: "host", p_tenant_id: "tenant" });\n`;
 
-    expect(compileVirtualFiles({ [PROBE]: probe, [RPC]: original })).toEqual(
-      [],
-    );
+      expect(compile({ [PROBE]: probe, [RPC]: original })).toEqual([]);
 
-    const errors = compileVirtualFiles({ [PROBE]: probe, [RPC]: emptied });
+      const errors = compile({ [PROBE]: probe, [RPC]: emptied });
 
-    expect(errors.length).toBeGreaterThan(0);
-    expect(
-      errors.every(
-        (error) =>
-          error.file === RPC && error.line >= start && error.line <= end,
-      ),
-    ).toBe(true);
-  });
+      expect(errors.length).toBeGreaterThan(0);
+      expect(
+        errors.every(
+          (error) =>
+            error.file === RPC && error.line >= start && error.line <= end,
+        ),
+      ).toBe(true);
+    });
 
-  it("offers no partial-argument helper, and the argument types the tenant guard sends require every key its SQL function requires", () => {
-    const { source, errors } = compileProbe(`
+    it("offers no partial-argument helper, and the argument types the tenant guard sends require every key its SQL function requires", () => {
+      const { source, errors } = compileProbe(`
 import { partialRpcArgs } from "@asym/database/types";
 
 export const shortAcquire: Fns["acquire_workflow_work_claim"]["Args"] = { p_subject_type: "donation", p_tenant_id: "tenant" };
@@ -417,10 +420,11 @@ export const shortRelease: Fns["release_workflow_work_claim"]["Args"] = { p_tena
 export const helper = partialRpcArgs;
 `);
 
-    expect(errors.map(({ line, code }) => ({ line, code }))).toEqual([
-      { line: at(source, "import { partialRpcArgs }"), code: 2305 },
-      { line: at(source, "export const shortAcquire"), code: 2739 },
-      { line: at(source, "export const shortRelease"), code: 2741 },
-    ]);
+      expect(errors.map(({ line, code }) => ({ line, code }))).toEqual([
+        { line: at(source, "import { partialRpcArgs }"), code: 2305 },
+        { line: at(source, "export const shortAcquire"), code: 2739 },
+        { line: at(source, "export const shortRelease"), code: 2741 },
+      ]);
+    });
   });
 });
