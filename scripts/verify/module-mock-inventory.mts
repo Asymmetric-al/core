@@ -40,6 +40,8 @@ export type MockInventory = {
 
 const MOCK_METHODS = new Set(["mock", "doMock", "unstable_mockModule"]);
 
+const MOCK_RECEIVERS = new Set(["vi", "vitest", "jest"]);
+
 const PATH_SPECIFIER = /^(?:\.|[/\\]|[A-Za-z]:|file:)/;
 
 const TEST_FILE_PATTERN =
@@ -312,10 +314,7 @@ export function collectModuleMocks(
         const receiver = unwrap(node.expression.expression);
         const methodName = node.expression.name.text;
 
-        if (
-          ts.isIdentifier(receiver) &&
-          (receiver.text === "vi" || receiver.text === "jest")
-        ) {
+        if (ts.isIdentifier(receiver) && MOCK_RECEIVERS.has(receiver.text)) {
           if (MOCK_METHODS.has(methodName)) {
             const firstArg = node.arguments[0];
             const unwrappedArg = firstArg ? unwrap(firstArg) : null;

@@ -1,6 +1,6 @@
 const FRAMEWORK_PACKAGES = new Set(["vitest", "@jest/globals"]);
 
-const FRAMEWORK_EXPORTS = new Set(["vi", "jest"]);
+const FRAMEWORK_EXPORTS = new Set(["vi", "vitest", "jest"]);
 
 const MOCK_METHODS = new Set([
   "mock",

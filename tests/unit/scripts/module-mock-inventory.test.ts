@@ -415,6 +415,53 @@ describe("design L6 module mock policy", () => {
     ]);
   });
 
+  it("reads the vitest export as it reads vi", () => {
+    const offenders = moduleMockPolicyOffenders(
+      scan({
+        "tests/setup/vitest-export.ts": [
+          `import * as fs from "node:fs";`,
+          `import { vitest } from "vitest";`,
+          `vitest.mock("@asym/api/shared/http-errors");`,
+          `vitest.doMock("@asym/api/admin");`,
+          `vitest.unstable_mockModule("@asym/auth/context");`,
+          `vitest.spyOn(fs, "readFileSync");`,
+          `vitest.mock("next/headers");`,
+        ].join("\n"),
+      }),
+    );
+
+    expect(offenders).toMatchObject([
+      {
+        line: 3,
+        kind: "module-mock",
+        method: "vitest.mock",
+        specifier: "@asym/api/shared/http-errors",
+        category: "core-internal",
+      },
+      {
+        line: 4,
+        kind: "module-mock",
+        method: "vitest.doMock",
+        specifier: "@asym/api/admin",
+        category: "core-internal",
+      },
+      {
+        line: 5,
+        kind: "module-mock",
+        method: "vitest.unstable_mockModule",
+        specifier: "@asym/auth/context",
+        category: "core-internal",
+      },
+      {
+        line: 6,
+        kind: "namespace-spy",
+        method: "vitest.spyOn",
+        specifier: "node:fs",
+      },
+    ]);
+    expect(offenders).toHaveLength(4);
+  });
+
   it("does not take a local value for a namespace because another scope binds its name to one", () => {
     const inventory = scan({
       "tests/unit/sibling.test.ts": [

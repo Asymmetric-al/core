@@ -214,6 +214,39 @@ test("uses denied vi mock methods", async () => {
   );
 
   it(
+    "rejects the vitest export when it is renamed, aliased or read from a namespace",
+    () => {
+      const diagnostics = lintSamples(
+        directory,
+        new Map([
+          [
+            "tests/unit/mk1-vitest-export-evasion.ts",
+            `import * as testApi from "vitest";
+import { vitest, vitest as renamed } from "vitest";
+
+const alias = vitest;
+
+export function evadeThroughVitest() {
+  renamed.mock("./target");
+  alias.doMock("./target");
+  testApi.vitest.mock("./target");
+}
+`,
+          ],
+        ]),
+        1,
+      );
+
+      expect(diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+      ]);
+    },
+    timeout,
+  );
+
+  it(
     "accepts clean spies on objects and globals, normal namespace calls, and shadowed bindings",
     () => {
       const samples = new Map<string, string>([
