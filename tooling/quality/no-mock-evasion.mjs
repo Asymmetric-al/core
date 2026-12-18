@@ -533,6 +533,120 @@ const noMockEvasion = {
       }
     }
 
+    function checkInvocation(node) {
+      const callee = unwrap(node.callee);
+
+      if (!callee) {
+        return;
+      }
+
+      if (callee.type === "Identifier") {
+        const calleeKind = lookup(callee.name);
+
+        if (calleeKind === "extracted-mock") {
+          context.report({ node, messageId: "aliasedMock" });
+        } else if (
+          calleeKind === "extracted-spyon" &&
+          classifyExpression(node.arguments[0]) === "module-namespace"
+        ) {
+          context.report({ node, messageId: "namespaceSpyOn" });
+        }
+
+        return;
+      }
+
+      if (callee.type !== "MemberExpression") {
+        return;
+      }
+
+      const prop = staticPropertyName(callee.property, callee.computed);
+
+      if (!prop) {
+        return;
+      }
+
+      if (prop === "then" && node.arguments[0]) {
+        const importKind = promiseImportKind(callee.object);
+        const callback = unwrap(node.arguments[0]);
+
+        if (
+          importKind &&
+          callback &&
+          (callback.type === "ArrowFunctionExpression" ||
+            callback.type === "FunctionExpression")
+        ) {
+          promiseCallbackKinds.set(callback, importKind);
+        }
+      }
+
+      const receiverKind = classifyExpression(callee.object);
+
+      if (
+        receiverKind === "extracted-mock" &&
+        (prop === "call" || prop === "apply" || prop === "bind")
+      ) {
+        context.report({ node, messageId: "aliasedMock" });
+
+        return;
+      }
+
+      if (
+        receiverKind === "extracted-spyon" &&
+        (prop === "call" || prop === "bind") &&
+        classifyExpression(node.arguments[1]) === "module-namespace"
+      ) {
+        context.report({ node, messageId: "namespaceSpyOn" });
+
+        return;
+      }
+
+      if (receiverKind === "extracted-spyon" && prop === "apply") {
+        const argList = unwrap(node.arguments[1]);
+
+        if (
+          argList &&
+          argList.type === "ArrayExpression" &&
+          classifyExpression(argList.elements[0]) === "module-namespace"
+        ) {
+          context.report({ node, messageId: "namespaceSpyOn" });
+
+          return;
+        }
+      }
+
+      if (
+        (receiverKind === "framework-alias" ||
+          (receiverKind === "framework-direct" &&
+            (callee.computed ||
+              hasSequenceWrapper(node.callee) ||
+              hasSequenceWrapper(callee.object)))) &&
+        MOCK_METHODS.has(prop)
+      ) {
+        context.report({ node, messageId: "aliasedMock" });
+
+        return;
+      }
+
+      if (
+        receiverKind === "framework-namespace-member" &&
+        MOCK_METHODS.has(prop)
+      ) {
+        context.report({ node, messageId: "namespaceFrameworkMock" });
+
+        return;
+      }
+
+      if (
+        (receiverKind === "framework-direct" ||
+          receiverKind === "framework-alias" ||
+          receiverKind === "framework-namespace-member") &&
+        prop === "spyOn" &&
+        classifyExpression(node.arguments[0]) === "module-namespace"
+      ) {
+        context.report({ node, messageId: "namespaceSpyOn" });
+      }
+    }
+
     return {
       Program(node) {
         pushScope();
@@ -613,119 +727,8 @@ const noMockEvasion = {
           bindPatternFromExpression(node.left, node.right, updateBinding);
         }
       },
-      CallExpression(node) {
-        const callee = unwrap(node.callee);
-
-        if (!callee) {
-          return;
-        }
-
-        if (callee.type === "Identifier") {
-          const calleeKind = lookup(callee.name);
-
-          if (calleeKind === "extracted-mock") {
-            context.report({ node, messageId: "aliasedMock" });
-          } else if (
-            calleeKind === "extracted-spyon" &&
-            classifyExpression(node.arguments[0]) === "module-namespace"
-          ) {
-            context.report({ node, messageId: "namespaceSpyOn" });
-          }
-
-          return;
-        }
-
-        if (callee.type !== "MemberExpression") {
-          return;
-        }
-
-        const prop = staticPropertyName(callee.property, callee.computed);
-
-        if (!prop) {
-          return;
-        }
-
-        if (prop === "then" && node.arguments[0]) {
-          const importKind = promiseImportKind(callee.object);
-          const callback = unwrap(node.arguments[0]);
-
-          if (
-            importKind &&
-            callback &&
-            (callback.type === "ArrowFunctionExpression" ||
-              callback.type === "FunctionExpression")
-          ) {
-            promiseCallbackKinds.set(callback, importKind);
-          }
-        }
-
-        const receiverKind = classifyExpression(callee.object);
-
-        if (
-          receiverKind === "extracted-mock" &&
-          (prop === "call" || prop === "apply" || prop === "bind")
-        ) {
-          context.report({ node, messageId: "aliasedMock" });
-
-          return;
-        }
-
-        if (
-          receiverKind === "extracted-spyon" &&
-          (prop === "call" || prop === "bind") &&
-          classifyExpression(node.arguments[1]) === "module-namespace"
-        ) {
-          context.report({ node, messageId: "namespaceSpyOn" });
-
-          return;
-        }
-
-        if (receiverKind === "extracted-spyon" && prop === "apply") {
-          const argList = unwrap(node.arguments[1]);
-
-          if (
-            argList &&
-            argList.type === "ArrayExpression" &&
-            classifyExpression(argList.elements[0]) === "module-namespace"
-          ) {
-            context.report({ node, messageId: "namespaceSpyOn" });
-
-            return;
-          }
-        }
-
-        if (
-          (receiverKind === "framework-alias" ||
-            (receiverKind === "framework-direct" &&
-              (callee.computed ||
-                hasSequenceWrapper(node.callee) ||
-                hasSequenceWrapper(callee.object)))) &&
-          MOCK_METHODS.has(prop)
-        ) {
-          context.report({ node, messageId: "aliasedMock" });
-
-          return;
-        }
-
-        if (
-          receiverKind === "framework-namespace-member" &&
-          MOCK_METHODS.has(prop)
-        ) {
-          context.report({ node, messageId: "namespaceFrameworkMock" });
-
-          return;
-        }
-
-        if (
-          (receiverKind === "framework-direct" ||
-            receiverKind === "framework-alias" ||
-            receiverKind === "framework-namespace-member") &&
-          prop === "spyOn" &&
-          classifyExpression(node.arguments[0]) === "module-namespace"
-        ) {
-          context.report({ node, messageId: "namespaceSpyOn" });
-        }
-      },
+      CallExpression: checkInvocation,
+      NewExpression: checkInvocation,
     };
   },
 };

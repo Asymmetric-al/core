@@ -55,19 +55,49 @@ const gitEnvironment = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
 );
 
-export function trackedTestFiles(root: string) {
-  return scannedTestFiles(
+export type TrackedLink = { file: string; kind: "link" | "submodule" };
+
+const LINK_KINDS = new Map<string, TrackedLink["kind"]>([
+  ["120000", "link"],
+  ["160000", "submodule"],
+]);
+
+export function readTrackedListing(listing: string) {
+  const files: string[] = [];
+  const links: TrackedLink[] = [];
+
+  for (const entry of listing.split("\0")) {
+    const tab = entry.indexOf("\t");
+
+    if (tab !== -1) {
+      const file = entry.slice(tab + 1);
+      const kind = LINK_KINDS.get(entry.slice(0, entry.indexOf(" ")));
+
+      if (kind === undefined) {
+        files.push(file);
+      } else {
+        links.push({ file, kind });
+      }
+    }
+  }
+
+  return { files: scannedTestFiles(files), links };
+}
+
+function trackedListing(root: string) {
+  return readTrackedListing(
     execFileSync(
       "git",
       [
         "ls-files",
-        "-c",
+        "-s",
         "-z",
         "--",
         "tests",
         "packages",
         "apps",
         ":(glob)**/__mocks__/**",
+        ":(glob)**/__mocks__",
       ],
       {
         cwd: root,
@@ -75,8 +105,18 @@ export function trackedTestFiles(root: string) {
         env: gitEnvironment,
         maxBuffer: 64 * 1024 * 1024,
       },
-    ).split("\0"),
-  ).filter((file) => existsSync(path.join(root, file)));
+    ),
+  );
+}
+
+export function trackedTestFiles(root: string) {
+  return trackedListing(root).files.filter((file) =>
+    existsSync(path.join(root, file)),
+  );
+}
+
+export function trackedLinks(root: string) {
+  return trackedListing(root).links;
 }
 
 function workspaceOf(file: string) {
@@ -354,21 +394,21 @@ export function collectModuleMocks(
     };
 
     const visit = (node: ts.Node) => {
-      const callee = ts.isCallExpression(node)
-        ? unwrap(node.expression)
-        : undefined;
+      const invocation =
+        ts.isCallExpression(node) || ts.isNewExpression(node)
+          ? node
+          : undefined;
 
-      if (
-        callee &&
-        ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(callee)
-      ) {
+      const callee = invocation ? unwrap(invocation.expression) : undefined;
+
+      if (invocation && callee && ts.isPropertyAccessExpression(callee)) {
+        const args = invocation.arguments ?? [];
         const receiver = unwrap(callee.expression);
         const methodName = callee.name.text;
 
         if (ts.isIdentifier(receiver) && MOCK_RECEIVERS.has(receiver.text)) {
           if (MOCK_METHODS.has(methodName)) {
-            const firstArg = node.arguments[0];
+            const firstArg = args[0];
             const unwrappedArg = firstArg ? unwrap(firstArg) : null;
             let specifier: string | null = null;
 
@@ -402,7 +442,7 @@ export function collectModuleMocks(
               category: classifySpecifier(specifier),
             });
           } else if (methodName === "spyOn") {
-            const firstArg = node.arguments[0];
+            const firstArg = args[0];
             const unwrappedArg = firstArg ? unwrap(firstArg) : null;
 
             const binding =
@@ -543,6 +583,20 @@ export function moduleMockPolicyFailure(offenders: MockEntry[]) {
   ];
 }
 
+const NO_FILE_FAILURE =
+  "The module mock gate read no file: git lists no tracked JavaScript or TypeScript file on disk under tests/, under each app's and package's tests/ folder or under any __mocks__/ folder, and none in packages/auth/**/*.test.ts, so the policy cannot show that no test mocks a Core module.";
+
+export function moduleMockLinkFailure(links: readonly TrackedLink[]) {
+  if (links.length === 0) {
+    return [];
+  }
+
+  return [
+    ...links.map(({ file, kind }) => `${printable(file)} tracked ${kind}`),
+    "Vitest could run a test file reached through a tracked link or submodule listed above without the module mock gate reading it, so replace each with the files themselves (design L6, section 4.5).",
+  ];
+}
+
 if (import.meta.main) {
   const mode = process.argv[2] ?? "--check";
 
@@ -553,11 +607,14 @@ if (import.meta.main) {
     throw new Error("Expected --check, --write or --policy");
   }
 
-  const current = collectModuleMocks(repo, trackedTestFiles(repo));
+  const files = trackedTestFiles(repo);
+  const current = collectModuleMocks(repo, files);
   const target = path.join(repo, record);
 
   const offenders =
     mode === "--policy" ? moduleMockPolicyOffenders(current) : [];
+
+  const links = mode === "--policy" ? trackedLinks(repo) : [];
 
   if (mode === "--write") {
     writeFileSync(
@@ -568,8 +625,14 @@ if (import.meta.main) {
     checkModuleMockInventory(current, readFileSync(target, "utf-8"));
   }
 
-  if (offenders.length > 0) {
-    console.error(moduleMockPolicyFailure(offenders).join("\n"));
+  const failure = [
+    ...(mode === "--policy" && files.length === 0 ? [NO_FILE_FAILURE] : []),
+    ...(offenders.length > 0 ? moduleMockPolicyFailure(offenders) : []),
+    ...moduleMockLinkFailure(links),
+  ];
+
+  if (failure.length > 0) {
+    console.error(failure.join("\n"));
     process.exitCode = 1;
   } else {
     console.log(
