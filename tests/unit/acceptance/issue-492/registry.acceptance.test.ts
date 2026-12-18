@@ -1,5 +1,6 @@
 /** #492 done criteria 1, 2, 3, 12: registry, bundles, default subjects, seeding rows (spec r1). Owned by Acceptance. */
 import { existsSync } from "node:fs";
+import path from "node:path";
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -178,7 +179,7 @@ describe("#492 criterion 3: ROLE_DEFAULT_BUNDLES", () => {
       expect(
         errors.map((d) => [d.file, d.code]),
         "bundles.ts refuses ROLE_DEFAULT_BUNDLES without a staff:chaplain entry (TS2741, a missing property)",
-      ).toContainEqual([`${H.CAP_DIR}/bundles.ts`, 2741]);
+      ).toContainEqual([path.join(H.CAP_DIR, "bundles.ts"), 2741]);
     });
   });
 });
