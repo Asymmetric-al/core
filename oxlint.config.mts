@@ -857,7 +857,7 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design 4.5: MK-1 mock-evasion checks cover the files verify:module-mocks reads: everything under tests/ and each app's and package's tests/ folder, the auth package's tests and any __mocks__ folder.",
+      "Design 4.5: MK-1 mock-evasion checks cover the files verify:module-mocks reads: everything under tests/ and each app's and package's tests/ folder, the auth package's tests and any __mocks__ folder, outside the paths ignorePatterns lists.",
     override: {
       files: [
         `tests/${source}`,
