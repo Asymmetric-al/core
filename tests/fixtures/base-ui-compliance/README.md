@@ -7,7 +7,7 @@ bunx playwright install --with-deps chromium
 bun run test:e2e:base-ui
 ```
 
-The command typechecks the Playwright configuration/specs, then builds the fixture bundle and starts and stops its own static Vite preview on `127.0.0.1:5198`. It does not reuse an existing server, start a product app, or load `.env` files. Four Chromium projects cover desktop/mobile widths (1280/390), light/normal motion, and dark/reduced motion. `--project=mobile-dark-reduced` or `--grep "drawer"` selects a smaller check.
+The command typechecks the Playwright configuration/specs, then builds the fixture bundle and starts and stops its own static Vite preview on `127.0.0.1:5198` (`BASE_UI_COMPLIANCE_PORT` moves it, for parallel worktrees). It does not reuse an existing server, start a product app, or load `.env` files. Four Chromium projects cover desktop/mobile widths (1280/390), light/normal motion, and dark/reduced motion. `--project=mobile-dark-reduced` or `--grep "drawer"` selects a smaller check.
 
 On the Ubuntu 26.04 development host used for the initial verification, Playwright needed its supported Ubuntu 24.04 dependency/browser bundle:
 

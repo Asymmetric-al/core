@@ -310,14 +310,14 @@ const PSQL_NAMERS = {
   },
   "scripts/verify/supabase-migrations.mjs": {
     reason:
-      "runs each file, optional non-superuser role provisioning/cleanup, and post-migration probes (upgrade preflight, invalid indexes, posted immutability) through spawnPsql, handing on PSQL_BIN to them and the tenant RLS catalog gate, and its messages",
+      "asks through runPsqlQuery whether the target is empty before anything else, runs each file, optional non-superuser role provisioning/cleanup, and post-migration probes (upgrade preflight, invalid indexes, posted immutability) through spawnPsql, handing on PSQL_BIN to them and the tenant RLS catalog gate, and its messages",
     lines: [
       "// Every psql below runs through psqlConnection: the URL is the whole target,",
       `console.error(\`error: Failed to run psql: \${result.error.message}\`);`,
       'const psqlBin = process.env.PSQL_BIN?.trim() || "psql";',
       "const result = spawnPsql({",
       "function runPsql(label, args, input, targetUrl = databaseUrl) {",
-      'import { isLoopbackDatabaseUrl, spawnPsql } from "../lib/psql.mjs";',
+      "psqlBin,",
       "psqlBin,",
       "psqlBin,",
       "psqlBin,",
@@ -328,7 +328,11 @@ const PSQL_NAMERS = {
       `runPsql(\`apply \${fileName}\`, args);`,
       `runPsql(\`apply \${fileName}\`, args);`,
       `runPsql(\`apply hosted Supabase default privileges (\${HOSTED_DEFAULTS})\`, [`,
+      "runPsqlQuery({",
+      "runPsqlQuery,",
       "spawnPsql({",
+      "spawnPsql,",
+      '} from "../lib/psql.mjs";',
     ],
   },
   "scripts/verify/tenant-rls-catalog.mjs": {

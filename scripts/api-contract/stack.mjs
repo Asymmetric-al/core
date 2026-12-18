@@ -59,6 +59,38 @@ export const POSTGREST_IMAGE =
 export const POSTGRES_IMAGE =
   "ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";
 
+export const CONTAINER_REMOVE = ["rm", "-f", "-v"];
+
+export function postgresRunArgs({ name, network, pgPort, database }) {
+  return [
+    "run",
+    "-d",
+    "--pull",
+    "never",
+    "--name",
+    name,
+    "--network",
+    network,
+    "-p",
+    `127.0.0.1:${pgPort}:5432`,
+    "--tmpfs",
+    "/var/lib/postgresql/data",
+    "-e",
+    "POSTGRES_USER=postgres",
+    "-e",
+    "POSTGRES_PASSWORD",
+    "-e",
+    `POSTGRES_DB=${database}`,
+    POSTGRES_IMAGE,
+    "-c",
+    "fsync=off",
+    "-c",
+    "synchronous_commit=off",
+    "-c",
+    "full_page_writes=off",
+  ];
+}
+
 export function assertLoopbackDatabaseUrl(value) {
   let url;
 
@@ -511,7 +543,7 @@ function claimContainer(name, state, stateFile) {
     containerAction({ name, existingId, recorded: state.containers }) ===
     "replace"
   ) {
-    docker(["rm", "-f", existingId]);
+    docker([...CONTAINER_REMOVE, existingId]);
     state.containers = state.containers.filter(
       (entry) => recordedEntry(entry).name !== name,
     );
@@ -703,25 +735,7 @@ async function up() {
   claimContainer(pgName, state, opts.stateFile);
   startContainer(
     pgName,
-    [
-      "run",
-      "-d",
-      "--pull",
-      "never",
-      "--name",
-      pgName,
-      "--network",
-      network,
-      "-p",
-      `127.0.0.1:${opts.pgPort}:5432`,
-      "-e",
-      "POSTGRES_USER=postgres",
-      "-e",
-      "POSTGRES_PASSWORD",
-      "-e",
-      `POSTGRES_DB=${database}`,
-      POSTGRES_IMAGE,
-    ],
+    postgresRunArgs({ name: pgName, network, pgPort: opts.pgPort, database }),
     { ...process.env, POSTGRES_PASSWORD: password },
     state,
     opts.stateFile,
@@ -763,7 +777,7 @@ function down() {
   const failed = [];
 
   for (const [kind, key, remove] of [
-    ["container", "containers", ["rm", "-f"]],
+    ["container", "containers", CONTAINER_REMOVE],
     ["network", "networks", ["network", "rm"]],
   ]) {
     const plan = planRemoval({

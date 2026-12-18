@@ -7,7 +7,7 @@ import { authMailPorts } from "./scripts/e2e/auth-mail-ports.mjs";
 import { adminServerLogFile } from "./tests/e2e/helpers/auth-mail";
 import {
   devServerCommand,
-  shouldReuseExistingServer,
+  reuseExistingServerFor,
 } from "./tests/e2e/playwright-shared";
 
 /**
@@ -190,7 +190,12 @@ export default defineConfig({
     command: serverCommand(app, port),
     url: `http://${SERVER_HOST}:${port}${readyPath}`,
     env: binding(app).env as PlaywrightWebServerEnv,
-    reuseExistingServer: shouldReuseExistingServer(process.env),
+    reuseExistingServer: reuseExistingServerFor({
+      app,
+      port,
+      hostname: SERVER_HOST,
+      settings: `AUTH_MAIL_${app.toUpperCase()}_PORT`,
+    }),
     timeout: SERVER_TIMEOUT_MS,
   })),
 });

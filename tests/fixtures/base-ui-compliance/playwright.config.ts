@@ -4,6 +4,27 @@ import { defineConfig } from "@playwright/test";
 
 const repositoryRoot = "../../..";
 
+export function baseUiCompliancePort(
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const configured = env.BASE_UI_COMPLIANCE_PORT?.trim();
+
+  if (!configured) {
+    return 5198;
+  }
+
+  if (!/^[1-9]\d*$/.test(configured) || Number(configured) > 65_535) {
+    throw new Error(
+      `BASE_UI_COMPLIANCE_PORT must be a TCP port (1-65535), not ${configured}`,
+    );
+  }
+
+  return Number(configured);
+}
+
+const port = baseUiCompliancePort();
+const baseURL = `http://127.0.0.1:${port}`;
+
 export default defineConfig({
   testDir: "./specs",
   outputDir: path.join(
@@ -33,7 +54,7 @@ export default defineConfig({
   ],
   use: {
     browserName: "chromium",
-    baseURL: "http://127.0.0.1:5198",
+    baseURL,
     hasTouch: true,
     actionTimeout: 10_000,
     navigationTimeout: 30_000,
@@ -75,9 +96,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "node tests/fixtures/base-ui-compliance/server.mjs",
+    command: `node tests/fixtures/base-ui-compliance/server.mjs ${port}`,
     cwd: repositoryRoot,
-    url: "http://127.0.0.1:5198",
+    url: baseURL,
     reuseExistingServer: false,
     timeout: 60_000,
     gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },

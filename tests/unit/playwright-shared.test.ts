@@ -1,16 +1,21 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   checkDevServerLock,
+  checkReusableServer,
   devServerConflictMessage,
   devServerLockPath,
+  foreignServerMessage,
   readDevServerLock,
   runningDevServer,
+  serverOnPort,
 } from "../../tests/e2e/dev-server-lock.mjs";
 import {
   ADMIN_SURFACE,
@@ -21,9 +26,13 @@ import {
   getWorkerCount,
   normalizeLocalBaseUrl,
   resolveSurfaceBaseUrl,
+  reuseExistingServerFor,
   shouldReuseExistingServer,
 } from "../../tests/e2e/playwright-shared";
-import type { BoneyardSurface } from "../../tests/e2e/playwright-shared";
+import type {
+  BoneyardSurface,
+  ReusableServer,
+} from "../../tests/e2e/playwright-shared";
 
 function singleWebServer(config: ReturnType<typeof defineBoneyardConfig>) {
   const server = config.webServer;
@@ -104,6 +113,87 @@ describe("shouldReuseExistingServer", () => {
         PLAYWRIGHT_REUSE_EXISTING_SERVER: "false",
       }),
     ).toBe(false);
+  });
+});
+
+describe("reuseExistingServerFor", () => {
+  const admin: ReusableServer = {
+    app: "admin",
+    port: 3130,
+    hostname: "localhost",
+    settings: "PLAYWRIGHT_ADMIN_PORT and PLAYWRIGHT_ADMIN_BASE_URL",
+  };
+
+  function recordingCheck(problem: string | null) {
+    const seen: ReusableServer[] = [];
+
+    const check = (server: ReusableServer) => {
+      seen.push(server);
+
+      return problem;
+    };
+
+    return { seen, check };
+  }
+
+  it("reuses a server outside CI only after the check finds it is this checkout's", () => {
+    const { seen, check } = recordingCheck(null);
+    expect(reuseExistingServerFor(admin, {}, check)).toBe(true);
+    expect(seen).toEqual([admin]);
+  });
+
+  it("refuses with the check's message when the server is another checkout's", () => {
+    const { check } = recordingCheck("not this checkout's admin server");
+    expect(() => reuseExistingServerFor(admin, {}, check)).toThrow(
+      "not this checkout's admin server",
+    );
+  });
+
+  it.each([
+    [{ CI: "1" }, false],
+    [{ CI: "1", PLAYWRIGHT_REUSE_EXISTING_SERVER: "1" }, true],
+    [{ PLAYWRIGHT_REUSE_EXISTING_SERVER: "true" }, true],
+    [{ PLAYWRIGHT_REUSE_EXISTING_SERVER: "0" }, false],
+  ])(
+    "keeps CI and an explicit setting as they were, without a check (%j)",
+    (env, reuse) => {
+      const { seen, check } = recordingCheck("never consulted");
+      expect(reuseExistingServerFor(admin, env, check)).toBe(reuse);
+      expect(reuseExistingServerFor(admin, env, check)).toBe(
+        shouldReuseExistingServer(env),
+      );
+      expect(seen).toEqual([]);
+    },
+  );
+
+  it("checks each boneyard surface on its own port, and only where it starts a server", () => {
+    const { seen, check } = recordingCheck(null);
+    defineBoneyardConfig(
+      ADMIN_SURFACE,
+      { PLAYWRIGHT_ADMIN_BASE_URL: "http://localhost:3131" },
+      check,
+    );
+    defineBoneyardConfig(
+      DONOR_SURFACE,
+      { PLAYWRIGHT_DONOR_BASE_URL: "http://localhost:3106" },
+      check,
+    );
+
+    expect(seen).toEqual([
+      {
+        app: "admin",
+        port: 3131,
+        hostname: "localhost",
+        settings: "PLAYWRIGHT_ADMIN_BASE_URL",
+      },
+    ]);
+  });
+
+  it("stops the boneyard config when the server on its port is another checkout's", () => {
+    const { check } = recordingCheck("foreign");
+    expect(() => defineBoneyardConfig(MISSIONARY_SURFACE, {}, check)).toThrow(
+      "foreign",
+    );
   });
 });
 
@@ -473,5 +563,133 @@ describe("the running dev-server check", () => {
     );
 
     expect(result.status, result.stderr).toBe(0);
+  });
+
+  it.each([
+    ["nothing listens on the port", false, server, "free"],
+    ["this checkout's lock names the server on the port", true, server, "ours"],
+    [
+      "this checkout's server is on another port",
+      true,
+      { ...server, port: 3999 },
+      "foreign",
+    ],
+    ["this checkout runs no server", true, undefined, "foreign"],
+  ] as const)(
+    "tells whose server is on a port: %s",
+    async (_label, listening, lock, kind) => {
+      const root = rootWithLock(
+        "donor",
+        lock === undefined ? undefined : JSON.stringify(lock),
+      );
+
+      const found = await serverOnPort({
+        app: "donor",
+        port: 3000,
+        hostname: "localhost",
+        root,
+        isAlive: () => true,
+        isListening: async () => listening,
+      });
+
+      expect(found.kind).toBe(kind);
+    },
+  );
+
+  it("says why it will not reuse another checkout's server, and what to set", () => {
+    const message = foreignServerMessage({
+      app: "admin",
+      port: 3030,
+      hostname: "localhost",
+      settings: "PLAYWRIGHT_ADMIN_PORT and PLAYWRIGHT_ADMIN_BASE_URL",
+      server: null,
+      root: "/work/core-b",
+    });
+
+    expect(message).toContain("localhost:3030");
+    expect(message).toContain("(/work/core-b)");
+    expect(message).toContain("another worktree's code");
+    expect(message).toContain(
+      "give this checkout its own port (PLAYWRIGHT_ADMIN_PORT and PLAYWRIGHT_ADMIN_BASE_URL)",
+    );
+    expect(message).toContain("PLAYWRIGHT_REUSE_EXISTING_SERVER=1");
+    expect(
+      foreignServerMessage({
+        app: "admin",
+        port: 3030,
+        hostname: "localhost",
+        settings: "x",
+        server,
+        root: "/work/core-b",
+      }),
+    ).toContain("listens on port 3000 (PID 4242)");
+  });
+
+  it("fails the reuse check with the message only for another checkout's server", async () => {
+    const root = rootWithLock("donor", JSON.stringify(server));
+    const errors: string[] = [];
+
+    const options = {
+      root,
+      isAlive: () => true,
+      isListening: async () => true,
+      error: (line: string) => errors.push(line),
+    };
+
+    await expect(
+      checkReusableServer(
+        ["donor", "3000", "localhost", "PLAYWRIGHT_PORT"],
+        options,
+      ),
+    ).resolves.toBe(0);
+    await expect(
+      checkReusableServer(
+        ["donor", "3005", "localhost", "PLAYWRIGHT_PORT"],
+        options,
+      ),
+    ).resolves.toBe(1);
+    expect(errors.join("\n")).toContain(
+      "give this checkout its own port (PLAYWRIGHT_PORT)",
+    );
+  });
+
+  it("refuses from the command line a listening server this checkout did not start", async () => {
+    const listener = createServer();
+    await new Promise<void>((resolve) => {
+      listener.listen(0, "127.0.0.1", resolve);
+    });
+
+    try {
+      const { port } = z
+        .object({ port: z.number().int().positive() })
+        .parse(listener.address());
+
+      const run = (target: number) =>
+        spawnSync(
+          process.execPath,
+          [
+            "tests/e2e/dev-server-lock.mjs",
+            "--reuse",
+            "no-such-app",
+            String(target),
+            "127.0.0.1",
+            "PLAYWRIGHT_PORT",
+          ],
+          { encoding: "utf-8", shell: false, timeout: 15_000 },
+        );
+
+      const taken = run(port);
+      expect(taken.status).toBe(1);
+      expect(taken.stderr).toContain(`127.0.0.1:${port}`);
+      expect(taken.stderr).toContain("PLAYWRIGHT_PORT");
+
+      listener.close();
+      await new Promise((resolve) => {
+        listener.once("close", resolve);
+      });
+      expect(run(port).status).toBe(0);
+    } finally {
+      listener.close();
+    }
   });
 });

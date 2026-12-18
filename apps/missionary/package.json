@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "next dev --port 4000",
+    "dev": "node ../../scripts/dev/next-dev.mjs missionary 4000",
     "dev:playwright": "next dev",
     "build": "next build",
     "start": "next start",
