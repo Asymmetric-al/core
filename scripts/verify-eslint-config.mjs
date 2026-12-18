@@ -276,7 +276,7 @@ async function verifyDisableCommentFormat() {
         .comments) {
         if (isEslintConfigComment(comment)) {
           errors.push(
-            `ESLint configuration comment at ${toRelative(filePath)}:${comment.loc.start.line}. The UI bridge would apply it as rule settings, which can turn a rule off or lower its severity, and no ledger records it; fix the finding instead.`,
+            `ESLint configuration comment at ${toRelative(filePath)}:${comment.loc.start.line}. In a UI workspace the UI bridge would apply it as rule settings, which can turn a rule off or lower its severity, and no ledger records it; fix the finding instead.`,
           );
         }
       }

@@ -2752,7 +2752,7 @@ describe("verify-eslint-config", () => {
         runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
       ).toThrow(
         new RegExp(
-          `ESLint configuration comment at ${file.replaceAll(".", "\\.")}:${line}\\. The UI bridge would apply it as rule settings, which can turn a rule off or lower its severity, and no ledger records it; fix the finding instead\\.`,
+          `ESLint configuration comment at ${file.replaceAll(".", "\\.")}:${line}\\. In a UI workspace the UI bridge would apply it as rule settings, which can turn a rule off or lower its severity, and no ledger records it; fix the finding instead\\.`,
           "u",
         ),
       );
