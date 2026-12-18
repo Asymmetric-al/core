@@ -583,6 +583,9 @@ export function moduleMockPolicyFailure(offenders: MockEntry[]) {
   ];
 }
 
+const NO_FILE_FAILURE =
+  "The module mock gate read no file: git lists no tracked JavaScript or TypeScript file on disk under tests/, under each app's and package's tests/ folder or under any __mocks__/ folder, and none in packages/auth/**/*.test.ts, so the policy cannot show that no test mocks a Core module.";
+
 export function moduleMockLinkFailure(links: readonly TrackedLink[]) {
   if (links.length === 0) {
     return [];
@@ -604,7 +607,8 @@ if (import.meta.main) {
     throw new Error("Expected --check, --write or --policy");
   }
 
-  const current = collectModuleMocks(repo, trackedTestFiles(repo));
+  const files = trackedTestFiles(repo);
+  const current = collectModuleMocks(repo, files);
   const target = path.join(repo, record);
 
   const offenders =
@@ -622,6 +626,7 @@ if (import.meta.main) {
   }
 
   const failure = [
+    ...(mode === "--policy" && files.length === 0 ? [NO_FILE_FAILURE] : []),
     ...(offenders.length > 0 ? moduleMockPolicyFailure(offenders) : []),
     ...moduleMockLinkFailure(links),
   ];

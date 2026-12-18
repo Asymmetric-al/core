@@ -1414,6 +1414,23 @@ describe("module mock discovery", () => {
     expect(moduleMockLinkFailure([])).toEqual([]);
   });
 
+  it("fails the --policy entry when it reads no file and passes one clean test file", () => {
+    const empty = runPolicy({});
+    const lines = empty.stderr.trimEnd().split("\n");
+
+    expect(empty.status).toBe(1);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^The module mock gate read no file/u);
+    expect(empty.stdout).toBe("");
+
+    const clean = runPolicy({
+      "tests/unit/clean.test.ts": `import { vi } from "vitest";\nvi.mock("next/headers");\n`,
+    });
+
+    expect(clean.status).toBe(0);
+    expect(clean.stdout).toMatch(/^Module mock inventory: 1 entries/u);
+  }, 30_000);
+
   it("fails the --policy entry with the located line of an offender in a temporary tree", () => {
     const result = runPolicy({
       "tests/unit/probe.test.ts": `import { vi } from "vitest";\nvi.mock("./target");\n`,
