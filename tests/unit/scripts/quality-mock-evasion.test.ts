@@ -247,7 +247,7 @@ export function evadeThroughVitest() {
   );
 
   it(
-    "rejects an aliased vi in every helper tree the module mock gate reads",
+    "rejects an aliased vi in the helper trees the module mock gate reads, outside the two lint-ignored fixture folders",
     () => {
       const evasion = `import { vi } from "vitest";
 

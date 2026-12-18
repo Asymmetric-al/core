@@ -736,7 +736,7 @@ describe("module mock discovery", () => {
     ]);
   });
 
-  it("reads every file under tests/, each app's and package's tests/ folder and any __mocks__ folder", () => {
+  it("reads every JavaScript or TypeScript file under tests/, each app's and package's tests/ folder and any __mocks__ folder", () => {
     expect(
       scannedTestFiles([
         "tests/fixtures/expect-unused-admin-client.ts",
