@@ -338,7 +338,10 @@ async function verifyTrackedSourceNotIgnored() {
   let listed;
 
   try {
-    const exclude = git(["rev-parse", "--git-path", "info/exclude"]).trim();
+    const exclude = path.resolve(
+      ROOT,
+      git(["rev-parse", "--git-path", "info/exclude"]).trim(),
+    );
 
     listed = git([
       "ls-files",
@@ -346,9 +349,7 @@ async function verifyTrackedSourceNotIgnored() {
       "--cached",
       "--ignored",
       "--exclude-per-directory=.gitignore",
-      ...((await pathExists(path.resolve(ROOT, exclude)))
-        ? [`--exclude-from=${exclude}`]
-        : []),
+      ...((await pathExists(exclude)) ? [`--exclude-from=${exclude}`] : []),
     ]);
   } catch (error) {
     errors.push(

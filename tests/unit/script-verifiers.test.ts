@@ -6,6 +6,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -287,6 +288,24 @@ async function createEslintVerifyRepo() {
       "};",
     ].join("\n"),
   );
+
+  return tempRoot;
+}
+
+async function createEslintVerifySubdirectoryRepo(exclude: string) {
+  const top = await createTempRepo("eslint-verify-top");
+  const tempRoot = path.join(top, "workspace");
+
+  await rename(await createEslintVerifyRepo(), tempRoot);
+  await mkdir(path.join(tempRoot, "packages/lib"), { recursive: true });
+  await writeFile(
+    path.join(tempRoot, "packages/lib/value.ts"),
+    "export const value = 1;\n",
+  );
+  runGit(top, "init", "-q");
+  runGit(top, "add", ".");
+  await mkdir(path.join(top, ".git/info"), { recursive: true });
+  await writeFile(path.join(top, ".git/info/exclude"), exclude);
 
   return tempRoot;
 }
@@ -2891,6 +2910,34 @@ describe("verify-eslint-config", () => {
         GIT_CONFIG_GLOBAL: globalConfig,
       }),
     ).not.toThrow();
+  });
+
+  it("passes from a subdirectory of a repository whose info/exclude matches no tracked source file", async () => {
+    const tempRoot =
+      await createEslintVerifySubdirectoryRepo("*.generated.ts\n");
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
+  it("reads the repository's info/exclude from a subdirectory of the repository and names the tracked source file it ignores", async () => {
+    const tempRoot = await createEslintVerifySubdirectoryRepo(
+      "workspace/packages/lib/value.ts\n",
+    );
+
+    let failure = "";
+
+    try {
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs");
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
+
+    expect(failure).toContain(
+      "Tracked source file is ignored by git: packages/lib/value.ts.",
+    );
+    expect(failure).not.toContain("Cannot list");
   });
 
   it("rejects symlinked retired lint or format configs without following directory symlinks", async () => {
