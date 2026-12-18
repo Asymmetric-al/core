@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -18,8 +19,35 @@ import {
   moduleMockPolicyFailure,
   moduleMockPolicyOffenders,
   scannedTestFiles,
+  trackedTestFiles,
   workspacePackageNames,
 } from "../../../scripts/verify/module-mock-inventory.mts";
+
+const gitEnvironment = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+);
+
+function gitTree(files: Record<string, string>) {
+  const root = mkdtempSync(path.join(tmpdir(), "module-mock-git-"));
+
+  for (const [file, source] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), source);
+  }
+
+  execFileSync("git", ["init", "-q"], {
+    cwd: root,
+    env: gitEnvironment,
+    stdio: "ignore",
+  });
+  execFileSync("git", ["add", "--", ...Object.keys(files)], {
+    cwd: root,
+    env: gitEnvironment,
+    stdio: "ignore",
+  });
+
+  return root;
+}
 
 function scan(
   files: Record<string, string>,
@@ -640,7 +668,7 @@ describe("module mock discovery", () => {
         "tests/unit/scripts/a.test.ts",
         "tests/setup/unit-env.ts",
         "tests/setup/tsc-diagnostics.ts",
-        "tests/e2e/flow.spec.ts",
+        "packages/api/src/admin.ts",
         "docs/notes.md",
       ]),
     ).toEqual([
@@ -656,7 +684,7 @@ describe("module mock discovery", () => {
             `import { vi } from "vitest";`,
             `vi.mock("@asym/api/shared/http-errors");`,
           ].join("\n"),
-          "tests/e2e/flow.spec.ts": [
+          "packages/api/src/admin.ts": [
             `import { vi } from "vitest";`,
             `vi.mock("@asym/api/admin");`,
           ].join("\n"),
@@ -673,5 +701,100 @@ describe("module mock discovery", () => {
         category: "core-internal",
       },
     ]);
+  });
+
+  it("reads every file under tests/, each app's and package's tests/ folder and any __mocks__ folder", () => {
+    expect(
+      scannedTestFiles([
+        "tests/fixtures/expect-unused-admin-client.ts",
+        "tests/fixtures/skills/sample/helper.mjs",
+        "tests/fixtures/capability-registry/case.ts",
+        "tests/fixtures/quality/test-rule-examples.json",
+        "tests/mocks/server-only.ts",
+        "tests/e2e/flow.spec.ts",
+        "packages/api/tests/fixtures/rows.ts",
+        "packages/auth/tests/fixtures/session.ts",
+        "packages/auth/src/session.test.ts",
+        "packages/database/tests/types.test.ts",
+        "apps/factory-console/tests/helpers.ts",
+        "__mocks__/sonner.ts",
+        "packages/ui/src/__mocks__/chart.tsx",
+        "packages/api/src/shared/http-errors.ts",
+        "apps/admin/app/page.tsx",
+        "scripts/verify/module-mock-inventory.mts",
+      ]),
+    ).toEqual([
+      "__mocks__/sonner.ts",
+      "apps/factory-console/tests/helpers.ts",
+      "packages/api/tests/fixtures/rows.ts",
+      "packages/auth/src/session.test.ts",
+      "packages/auth/tests/fixtures/session.ts",
+      "packages/database/tests/types.test.ts",
+      "packages/ui/src/__mocks__/chart.tsx",
+      "tests/e2e/flow.spec.ts",
+      "tests/fixtures/capability-registry/case.ts",
+      "tests/fixtures/expect-unused-admin-client.ts",
+      "tests/fixtures/skills/sample/helper.mjs",
+      "tests/mocks/server-only.ts",
+    ]);
+
+    const offenders = moduleMockPolicyOffenders(
+      scan(
+        {
+          "tests/fixtures/helper.ts": [
+            `import { vi } from "vitest";`,
+            `vi.mock("@asym/api/shared/http-errors");`,
+          ].join("\n"),
+          "tests/fixtures/skills/helper.ts": [
+            `import { vi } from "vitest";`,
+            `vi.doMock("@asym/api/admin");`,
+          ].join("\n"),
+          "packages/api/src/admin.ts": [
+            `import { vi } from "vitest";`,
+            `vi.mock("@asym/api/admin");`,
+          ].join("\n"),
+        },
+        scannedTestFiles,
+      ),
+    );
+
+    expect(offenders).toMatchObject([
+      {
+        file: "tests/fixtures/helper.ts",
+        line: 2,
+        specifier: "@asym/api/shared/http-errors",
+      },
+      {
+        file: "tests/fixtures/skills/helper.ts",
+        line: 2,
+        specifier: "@asym/api/admin",
+      },
+    ]);
+    expect(offenders).toHaveLength(2);
+  });
+
+  it("lists the tracked files of those trees, a root __mocks__ folder included", () => {
+    const root = gitTree({
+      "__mocks__/sonner.ts": "export {};\n",
+      "packages/ui/src/__mocks__/chart.tsx": "export {};\n",
+      "tests/fixtures/helper.ts": "export {};\n",
+      "packages/api/src/admin.ts": "export {};\n",
+      "scripts/verify/check.mts": "export {};\n",
+    });
+
+    try {
+      writeFileSync(
+        path.join(root, "tests/fixtures/untracked.ts"),
+        "export {};\n",
+      );
+
+      expect(trackedTestFiles(root)).toEqual([
+        "__mocks__/sonner.ts",
+        "packages/ui/src/__mocks__/chart.tsx",
+        "tests/fixtures/helper.ts",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

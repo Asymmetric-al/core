@@ -857,18 +857,14 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design 4.5: MK-1 mock-evasion checks cover both test suites, imported test helper modules and the unit setup files Vitest loads before every test.",
+      "Design 4.5: MK-1 mock-evasion checks cover the files verify:module-mocks reads: everything under tests/ and each app's and package's tests/ folder, the auth package's tests and any __mocks__ folder.",
     override: {
       files: [
-        "tests/setup/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-        "tests/unit/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-        "packages/api/tests/unit/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        `tests/${source}`,
+        `{apps,packages}/*/tests/${source}`,
         "packages/auth/**/*.test.ts",
-        "apps/factory-console/tests/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-        "tests/integration/api-contract/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-        "packages/{api,auth}/tests/oracles/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        `**/__mocks__/${source}`,
       ],
-      excludeFiles: e2e,
       rules: mockEvasionRules,
     },
   },

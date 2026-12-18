@@ -247,6 +247,44 @@ export function evadeThroughVitest() {
   );
 
   it(
+    "rejects an aliased vi in every helper tree the module mock gate reads",
+    () => {
+      const evasion = `import { vi } from "vitest";
+
+export function evadeInHelper() {
+  const alias = vi;
+  alias.doMock("./target");
+}
+`;
+
+      const files = [
+        "tests/fixtures/mk1-fixture-evasion.ts",
+        "tests/mocks/mk1-mocks-evasion.ts",
+        "tests/e2e/mk1-e2e-evasion.spec.ts",
+        "packages/api/tests/fixtures/mk1-api-evasion.ts",
+        "packages/auth/tests/fixtures/mk1-auth-evasion.ts",
+        "__mocks__/mk1-root-evasion.ts",
+        "packages/ui/src/__mocks__/mk1-ui-evasion.ts",
+      ];
+
+      const diagnostics = lintSamples(
+        directory,
+        new Map(files.map((file) => [file, evasion])),
+        1,
+      );
+
+      expect(
+        files.map((file) =>
+          diagnostics
+            .filter((row) => row.filename === file)
+            .map((row) => row.code),
+        ),
+      ).toEqual(files.map(() => ["core-testing(no-mock-evasion)"]));
+    },
+    timeout,
+  );
+
+  it(
     "accepts clean spies on objects and globals, normal namespace calls, and shadowed bindings",
     () => {
       const samples = new Map<string, string>([

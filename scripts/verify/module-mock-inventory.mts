@@ -45,10 +45,37 @@ const MOCK_RECEIVERS = new Set(["vi", "vitest", "jest"]);
 const PATH_SPECIFIER = /^(?:\.\.?(?:[/\\]|$)|[/\\]|[A-Za-z]:|file:)/;
 
 const TEST_FILE_PATTERN =
-  /^(?:tests\/unit\/.*\.[cm]?[jt]sx?|tests\/setup\/.*\.[cm]?[jt]sx?|packages\/api\/tests\/unit\/.*\.[cm]?[jt]sx?|packages\/auth\/.*\.test\.ts|apps\/factory-console\/tests\/.*\.[cm]?[jt]sx?|tests\/integration\/api-contract\/.*\.[cm]?[jt]sx?|packages\/(?:api|auth)\/tests\/oracles\/.*\.[cm]?[jt]sx?)$/;
+  /^(?:(?:tests|(?:apps|packages)\/[^/]+\/tests)\/.*\.[cm]?[jt]sx?|(?:.*\/)?__mocks__\/.*\.[cm]?[jt]sx?|packages\/auth\/.*\.test\.ts)$/;
 
 export function scannedTestFiles(files: readonly string[]) {
   return files.filter((file) => TEST_FILE_PATTERN.test(file)).sort();
+}
+
+const gitEnvironment = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+);
+
+export function trackedTestFiles(root: string) {
+  return scannedTestFiles(
+    execFileSync(
+      "git",
+      [
+        "ls-files",
+        "-c",
+        "-z",
+        "--",
+        "tests",
+        "packages",
+        "apps",
+        ":(glob)**/__mocks__/**",
+      ],
+      {
+        cwd: root,
+        encoding: "utf-8",
+        env: gitEnvironment,
+      },
+    ).split("\0"),
+  );
 }
 
 function workspaceOf(file: string) {
@@ -502,15 +529,7 @@ if (import.meta.main) {
     throw new Error("Expected --check, --write or --policy");
   }
 
-  const files = scannedTestFiles(
-    execFileSync(
-      "git",
-      ["ls-files", "-c", "-z", "--", "tests", "packages", "apps"],
-      { cwd: repo, encoding: "utf-8" },
-    ).split("\0"),
-  );
-
-  const current = collectModuleMocks(repo, files);
+  const current = collectModuleMocks(repo, trackedTestFiles(repo));
   const target = path.join(repo, record);
 
   const offenders =
