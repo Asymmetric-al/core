@@ -6,6 +6,25 @@ const directive = /^\s*oxlint-disable(?:-next-line|-line)?\b/u;
 const namedRules = /^(?:@?\w[\w-]*\/)*\w[\w-]*$/u;
 const issue = /\bAL-\d+\b/u;
 
+const mockEvasionRules = new Set([
+  "no-mock-evasion",
+  "no-restricted-vi-methods",
+]);
+
+const format =
+  "Name the rule and state the invariant and AL issue after --. Oracle suppressions are restricted to the reviewed boxed-string law.";
+
+const mockEvasion =
+  "No directive may switch off core-testing/no-mock-evasion or vitest/no-restricted-vi-methods, whatever its reason. Design section 4.5: a way around mock detection is never a repair.";
+
+function switchesOffMockEvasion(text) {
+  const [names] = text.split("--");
+
+  return names
+    .split(/[\s,]+/u)
+    .some((name) => mockEvasionRules.has(name.split("/").at(-1)));
+}
+
 function justified(text) {
   const match = /^(.+?)\s+--\s+(.+)$/u.exec(text);
 
@@ -53,8 +72,12 @@ export function invalidOxlintDirectives(text, file) {
 
     const [line] = value.slice(match[0].length).split(/[\r\n\u2028\u2029]/u);
 
+    if (switchesOffMockEvasion(line)) {
+      return [{ line: loc.start.line, message: mockEvasion }];
+    }
+
     if (!justified(line.trim())) {
-      return [loc.start.line];
+      return [{ line: loc.start.line, message: format }];
     }
 
     if (!oracle) {
@@ -69,6 +92,6 @@ export function invalidOxlintDirectives(text, file) {
         text.slice(range[1]),
       );
 
-    return boxedSubrole ? [] : [loc.start.line];
+    return boxedSubrole ? [] : [{ line: loc.start.line, message: format }];
   });
 }

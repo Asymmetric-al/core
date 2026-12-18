@@ -2415,6 +2415,20 @@ describe("verify-eslint-config", () => {
     expect(run).not.toThrow();
   });
 
+  it("refuses a reasoned directive that switches off a mock-evasion rule and names design section 4.5", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await writeFile(
+      path.join(tempRoot, "apps/admin/seed.test.ts"),
+      "// oxlint-disable-next-line core-testing/no-mock-evasion -- The alias is a fixture AL-2728\nexport const now = 1;",
+    );
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      /Invalid oxlint-disable at apps\/admin\/seed\.test\.ts:1\. No directive may switch off core-testing\/no-mock-evasion or vitest\/no-restricted-vi-methods, whatever its reason\. Design section 4\.5: a way around mock detection is never a repair\./u,
+    );
+  });
+
   it("checks nested authored files even when the directory name matches a root scratch folder", async () => {
     const tempRoot = await createEslintVerifyRepo();
     const file = path.join(tempRoot, "apps/admin/src/tmp-bun/probe.ts");

@@ -248,9 +248,12 @@ async function verifyDisableCommentFormat() {
       throw error;
     }
 
-    for (const line of invalidOxlintDirectives(content, toRelative(filePath))) {
+    for (const { line, message } of invalidOxlintDirectives(
+      content,
+      toRelative(filePath),
+    )) {
       errors.push(
-        `Invalid oxlint-disable at ${toRelative(filePath)}:${line}. Name the rule and state the invariant and AL issue after --. Oracle suppressions are restricted to the reviewed boxed-string law.`,
+        `Invalid oxlint-disable at ${toRelative(filePath)}:${line}. ${message}`,
       );
     }
 
