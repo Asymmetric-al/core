@@ -57,6 +57,8 @@ const ROOT_ONLY = new Set([
 const DISABLE_FORMAT =
   /eslint-disable(?:-next-line|-line)?\s+[^\n]+--\s*(TODO\([^)]+\)|[A-Z]+-\d+)/;
 
+const ESLINT_CONFIG_TEXT = /\/\*\s*eslint(?:\s|\*\/)/;
+
 const RETIRED_CONFIG =
   /^(?:eslint\.config\.[cm]?[jt]s|\.prettierrc(?:\..+)?|prettier\.config\.[^.]+|biome\.jsonc?)$/i;
 
@@ -223,6 +225,13 @@ function isPayloadGeneratedTypesFile(filePath) {
   return path.basename(filePath) === "payload-types.ts";
 }
 
+function isEslintConfigComment({ type, value }) {
+  return (
+    type === "Block" &&
+    /^eslint(?:\s|$)/.test(value.split(/\s-{2,}\s/, 1)[0].trim())
+  );
+}
+
 async function verifyDisableCommentFormat() {
   const files = await walkFiles(ROOT);
 
@@ -255,6 +264,17 @@ async function verifyDisableCommentFormat() {
       errors.push(
         `Invalid oxlint-disable at ${toRelative(filePath)}:${line}. ${message}`,
       );
+    }
+
+    if (ESLINT_CONFIG_TEXT.test(content)) {
+      for (const comment of parseSource(content, toRelative(filePath))
+        .comments) {
+        if (isEslintConfigComment(comment)) {
+          errors.push(
+            `ESLint configuration comment at ${toRelative(filePath)}:${comment.loc.start.line}. The UI bridge would apply it as rule settings, which can turn a rule off or lower its severity, and no ledger records it; fix the finding instead.`,
+          );
+        }
+      }
     }
 
     if (

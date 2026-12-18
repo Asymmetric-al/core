@@ -2676,6 +2676,84 @@ describe("verify-eslint-config", () => {
     ).not.toThrow();
   });
 
+  it.each([
+    [
+      "beside an allowed shadcn suppression",
+      "packages/ui/components/panel.tsx",
+      '/* eslint shadcn/no-restyle: "off" */\nexport const chart = 1;\n// eslint-disable-next-line shadcn/no-inline-styles -- AL-123\nexport const style = 2;\n',
+      "1",
+    ],
+    [
+      "in a file with no eslint-disable text",
+      "apps/admin/features/reports/scope-select.tsx",
+      '/* eslint shadcn/no-restyle: "off" */\nexport const value = 1;\n',
+      "1",
+    ],
+    [
+      "that lowers a severity, written without spaces",
+      "apps/donor/lib/value.ts",
+      "export const value = 1;\n/*eslint shadcn/no-restyle:1*/\n",
+      "2",
+    ],
+    [
+      "over several lines with a note",
+      "scripts/tool.mjs",
+      '/*\n  eslint shadcn/no-restyle: "off" -- AL-123\n*/\nexport const value = 1;\n',
+      "1",
+    ],
+    [
+      "inside JSX",
+      "packages/ui/components/card.tsx",
+      'export const Card = () => (\n  <div>\n    {/* eslint shadcn/no-restyle: "off" */}\n  </div>\n);\n',
+      "3",
+    ],
+    [
+      "in prose, which ESLint still parses as rule settings",
+      "packages/lib/value.ts",
+      "/* eslint is the old linter */\nexport const value = 1;\n",
+      "1",
+    ],
+  ])(
+    "refuses an inline ESLint configuration comment %s",
+    async (_name, file, source, line) => {
+      const tempRoot = await createEslintVerifyRepo();
+      await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+      await writeFile(path.join(tempRoot, file), source);
+
+      expect(() =>
+        runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+      ).toThrow(
+        new RegExp(
+          `ESLint configuration comment at ${file.replaceAll(".", "\\.")}:${line}\\. The UI bridge would apply it as rule settings, which can turn a rule off or lower its severity, and no ledger records it; fix the finding instead\\.`,
+          "u",
+        ),
+      );
+    },
+  );
+
+  it("leaves a comment ESLint does not read as rule settings, and a shadcn suppression with an issue", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const file = path.join(tempRoot, "apps/admin/components/notes.tsx");
+
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(
+      file,
+      [
+        '// eslint shadcn/no-restyle: "off"',
+        "/** eslint reads the UI bridge config */",
+        "/* ESLint reads the UI bridge config */",
+        "/* eslintrc files are retired */",
+        'export const example = "/* eslint shadcn/no-restyle: off */";',
+        "// eslint-disable-next-line shadcn/no-restyle -- AL-123",
+        "export const value = 1;",
+      ].join("\n"),
+    );
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
   it("rejects symlinked retired lint or format configs without following directory symlinks", async () => {
     const tempRoot = await createEslintVerifyRepo();
     const targetFile = path.join(tempRoot, "real-config.mjs");
