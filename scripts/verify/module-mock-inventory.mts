@@ -45,7 +45,7 @@ const MOCK_RECEIVERS = new Set(["vi", "vitest", "jest"]);
 const PATH_SPECIFIER = /^(?:\.\.?(?:[/\\]|$)|[/\\]|[A-Za-z]:|file:)/;
 
 const TEST_FILE_PATTERN =
-  /^(?:(?:tests|(?:apps|packages)\/[^/]+\/tests)\/.*\.[cm]?[jt]sx?|(?:.*\/)?__mocks__\/.*\.[cm]?[jt]sx?|packages\/auth\/.*\.test\.ts)$/;
+  /^(?:(?:tests|(?:apps|packages)\/[^/]+\/tests)\/.*\.[cm]?[jt]sx?|(?:.*\/)?__mocks__\/.*\.[cm]?[jt]sx?|packages\/auth\/.*\.test\.ts)$/s;
 
 export function scannedTestFiles(files: readonly string[]) {
   return files.filter((file) => TEST_FILE_PATTERN.test(file)).sort();

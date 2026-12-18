@@ -50,6 +50,35 @@ function gitTree(files: Record<string, string>) {
   return root;
 }
 
+function runPolicy(files: Record<string, string>) {
+  const script = "scripts/verify/module-mock-inventory.mts";
+
+  const root = gitTree({
+    "package.json": JSON.stringify({ workspaces: [] }),
+    [script]: readFileSync(script, "utf-8"),
+    "scripts/lib/format-source.mts": readFileSync(
+      "scripts/lib/format-source.mts",
+      "utf-8",
+    ),
+    ...files,
+  });
+
+  const modules = path.join(root, "node_modules");
+
+  try {
+    symlinkSync(path.resolve("node_modules"), modules, "junction");
+
+    return spawnSync(process.execPath, [script, "--policy"], {
+      cwd: root,
+      encoding: "utf-8",
+      env: gitEnvironment,
+    });
+  } finally {
+    rmSync(modules, { force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 function scan(
   files: Record<string, string>,
   select: (names: string[]) => string[] = (names) => names.sort(),
@@ -995,6 +1024,20 @@ describe("module mock discovery", () => {
     expect(offenders).toHaveLength(2);
   });
 
+  it("keeps a name that holds a line break or a line or paragraph separator in each scanned tree", () => {
+    const names = ["\n", "\r", "\u2028", "\u2029"].flatMap((lineBreak) => [
+      `tests/unit/a${lineBreak}b.test.ts`,
+      `tests/fixtures/a${lineBreak}b/helper.ts`,
+      `apps/factory-console/tests/a${lineBreak}b.ts`,
+      `packages/api/tests/a${lineBreak}b.ts`,
+      `packages/auth/src/a${lineBreak}b.test.ts`,
+      `__mocks__/a${lineBreak}b.ts`,
+      `packages/u${lineBreak}i/src/__mocks__/chart.tsx`,
+    ]);
+
+    expect(scannedTestFiles(names)).toEqual([...names].sort());
+  });
+
   it("lists the tracked files of those trees, a root __mocks__ folder included", () => {
     const root = gitTree({
       "__mocks__/sonner.ts": "export {};\n",
@@ -1065,36 +1108,29 @@ describe("module mock discovery", () => {
   });
 
   it("fails the --policy entry with the located line of an offender in a temporary tree", () => {
-    const script = "scripts/verify/module-mock-inventory.mts";
-
-    const root = gitTree({
-      "package.json": JSON.stringify({ workspaces: [] }),
+    const result = runPolicy({
       "tests/unit/probe.test.ts": `import { vi } from "vitest";\nvi.mock("./target");\n`,
-      [script]: readFileSync(script, "utf-8"),
-      "scripts/lib/format-source.mts": readFileSync(
-        "scripts/lib/format-source.mts",
-        "utf-8",
-      ),
     });
 
-    const modules = path.join(root, "node_modules");
+    expect(result.status).toBe(1);
+    expect(result.stderr.split("\n")[0]).toBe(
+      "tests/unit/probe.test.ts:2:1 vi.mock ./target core-internal",
+    );
+  }, 30_000);
 
-    try {
-      symlinkSync(path.resolve("node_modules"), modules, "junction");
-
-      const result = spawnSync(process.execPath, [script, "--policy"], {
-        cwd: root,
-        encoding: "utf-8",
-        env: gitEnvironment,
+  it.skipIf(process.platform === "win32")(
+    "fails the --policy entry with one located line for an offender in a tracked file whose name holds a line break",
+    () => {
+      const result = runPolicy({
+        "tests/unit/a\nb.test.ts": `import { vi } from "vitest";\nvi.mock("./target");\n`,
       });
 
       expect(result.status).toBe(1);
+      expect(result.stderr.trimEnd().split("\n")).toHaveLength(2);
       expect(result.stderr.split("\n")[0]).toBe(
-        "tests/unit/probe.test.ts:2:1 vi.mock ./target core-internal",
+        String.raw`tests/unit/a\nb.test.ts:2:1 vi.mock ./target core-internal`,
       );
-    } finally {
-      rmSync(modules, { force: true });
-      rmSync(root, { recursive: true, force: true });
-    }
-  }, 30_000);
+    },
+    30_000,
+  );
 });
