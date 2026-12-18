@@ -695,6 +695,52 @@ describe("design L6 module mock policy", () => {
     ]);
   });
 
+  it("reads a mock or a spy whose callee is an instantiation expression as the plain call", () => {
+    const offenders = moduleMockPolicyOffenders(
+      scan({
+        "tests/unit/instantiated.test.ts": [
+          `import * as fs from "node:fs";`,
+          `import { vi } from "vitest";`,
+          `(vi.mock<typeof import("@asym/api/admin")>)("@asym/api/admin", () => ({}));`,
+          `(vi.spyOn<typeof fs, "readFileSync">)(fs, "readFileSync");`,
+          `vi.mock<typeof import("@asym/auth/context")>("@asym/auth/context");`,
+        ].join("\n"),
+      }),
+    );
+
+    expect(
+      offenders.map(({ line, kind, method, specifier, category }) => ({
+        line,
+        kind,
+        method,
+        specifier,
+        category,
+      })),
+    ).toEqual([
+      {
+        line: 3,
+        kind: "module-mock",
+        method: "vi.mock",
+        specifier: "@asym/api/admin",
+        category: "core-internal",
+      },
+      {
+        line: 4,
+        kind: "namespace-spy",
+        method: "vi.spyOn",
+        specifier: "node:fs",
+        category: "external-boundary",
+      },
+      {
+        line: 5,
+        kind: "module-mock",
+        method: "vi.mock",
+        specifier: "@asym/auth/context",
+        category: "core-internal",
+      },
+    ]);
+  });
+
   it("reads a mock or a spy whose method name is written with an escaped letter in a file that holds no other mock text", () => {
     const offenders = moduleMockPolicyOffenders(
       scan({

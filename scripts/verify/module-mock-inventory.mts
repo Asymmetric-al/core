@@ -218,7 +218,8 @@ function unwrap(expr: ts.Expression): ts.Expression {
     ts.isAsExpression(current) ||
     ts.isTypeAssertionExpression(current) ||
     ts.isNonNullExpression(current) ||
-    ts.isSatisfiesExpression(current)
+    ts.isSatisfiesExpression(current) ||
+    ts.isExpressionWithTypeArguments(current)
   ) {
     current = current.expression;
   }
