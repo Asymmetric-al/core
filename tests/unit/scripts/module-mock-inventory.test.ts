@@ -659,6 +659,38 @@ describe("design L6 module mock policy", () => {
     expect(lines[1]).toMatch(/design L6/i);
     expect(lines[1]).toMatch(/external boundary/i);
   });
+
+  it("prints a specifier or file name that holds a line break or a control character on one line", () => {
+    const [scanned] = moduleMockPolicyOffenders(
+      scan({
+        "tests/unit/probe.test.ts": [
+          `import { vi } from "vitest";`,
+          String.raw`vi.mock("./x\n::error::forged\r\u2028\u0085\u001b[31m\\");`,
+        ].join("\n"),
+      }),
+    );
+
+    expect(scanned?.specifier).toBe(
+      "./x\n::error::forged\r\u2028\u0085\u001B[31m\\",
+    );
+
+    const [line] = moduleMockPolicyFailure([
+      {
+        file: "tests/unit/a\nb.test.ts",
+        line: 2,
+        column: 1,
+        workspace: "root",
+        kind: "module-mock",
+        method: "vi.mock",
+        specifier: scanned?.specifier ?? "",
+        category: "core-internal",
+      },
+    ]);
+
+    expect(line).toBe(
+      String.raw`tests/unit/a\nb.test.ts:2:1 vi.mock ./x\n::error::forged\r\u2028\u0085\u001b[31m\\ core-internal`,
+    );
+  });
 });
 
 describe("module mock discovery", () => {

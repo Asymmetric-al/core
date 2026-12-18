@@ -509,11 +509,23 @@ export function moduleMockPolicyOffenders(inventory: MockInventory) {
   );
 }
 
+const UNPRINTABLE = /[\u007F-\u009F\u2028\u2029]/gu;
+
+function printable(text: string) {
+  return JSON.stringify(text)
+    .slice(1, -1)
+    .replaceAll(
+      UNPRINTABLE,
+      (character) =>
+        `\\u${(character.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`,
+    );
+}
+
 export function moduleMockPolicyFailure(offenders: MockEntry[]) {
   return [
     ...offenders.map(
       (entry) =>
-        `${entry.file}:${entry.line}:${entry.column} ${entry.method} ${entry.specifier} ${entry.category}`,
+        `${printable(entry.file)}:${entry.line}:${entry.column} ${entry.method} ${printable(entry.specifier)} ${entry.category}`,
     ),
     "Design L6 of openspec/changes/adopt-ultracite-quality-toolchain/design.md lets a test mock only a real external boundary, so repair each mock of a Core-owned module, each mock whose target cannot be read and each namespace spy listed above (section 4.5).",
   ];
