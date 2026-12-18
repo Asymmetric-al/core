@@ -53,7 +53,7 @@ function gitTree(
   });
   execFileSync(
     "git",
-    ["add", "--", ...Object.keys(files), ...Object.keys(links)],
+    ["add", "--force", "--", ...Object.keys(files), ...Object.keys(links)],
     {
       cwd: root,
       env: gitEnvironment,
