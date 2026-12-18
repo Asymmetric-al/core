@@ -829,4 +829,33 @@ describe("module mock discovery", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("lists a tracked tree whose listing is larger than the default child process buffer", () => {
+    const root = gitTree({ "tests/unit/a.test.ts": "export {};\n" });
+
+    try {
+      const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], {
+        cwd: root,
+        env: gitEnvironment,
+        input: "",
+        encoding: "utf-8",
+      }).trim();
+
+      const entries = Array.from(
+        { length: 12_000 },
+        (_, index) =>
+          `100644 ${blob}\tpackages/big/docs/${"page".repeat(20)}-${index}.md\n`,
+      ).join("");
+
+      execFileSync("git", ["update-index", "--index-info"], {
+        cwd: root,
+        env: gitEnvironment,
+        input: entries,
+      });
+
+      expect(trackedTestFiles(root)).toEqual(["tests/unit/a.test.ts"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
