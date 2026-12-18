@@ -1,7 +1,6 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 import type { WorkflowClaimsClient } from "../workflows/ledger-client";
-import type { Json, JsonObject } from "@asym/database/types";
-import { partialRpcArgs } from "@asym/database/types";
+import type { Database, Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
 /**
@@ -54,9 +53,9 @@ const uuidSchema = z.string().regex(UUID_PATTERN);
 const acquireClaimArgsSchema = z
   .object({
     p_tenant_id: z.string().optional(),
-    p_subject_type: z.string().min(1).optional(),
-    p_subject_id: z.string().min(1).optional(),
-    p_claimed_by: z.string().min(1).optional(),
+    p_subject_type: z.string().min(1),
+    p_subject_id: z.string().min(1),
+    p_claimed_by: z.string().min(1),
     p_ttl_seconds: z.number().optional(),
   })
   .strict();
@@ -64,24 +63,13 @@ const acquireClaimArgsSchema = z
 const releaseClaimArgsSchema = z
   .object({
     p_tenant_id: z.string().optional(),
-    p_claim_id: z.string().min(1).optional(),
+    p_claim_id: z.string().min(1),
     p_status: z.string().optional(),
   })
   .strict();
 
-interface AcquireClaimPayload {
-  p_subject_type?: string;
-  p_subject_id?: string;
-  p_claimed_by?: string;
-  p_ttl_seconds?: number;
-  p_tenant_id: string;
-}
-
-interface ReleaseClaimPayload {
-  p_claim_id?: string;
-  p_status?: string;
-  p_tenant_id: string;
-}
+type GuardedRpcArgs<Name extends GuardedRpcName> =
+  Database["public"]["Functions"][Name]["Args"];
 
 function isJsonObject(value: Json): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -125,19 +113,13 @@ function invokeGuardedRpc(
     }
 
     const args = parsed.data;
-    const payload: AcquireClaimPayload = { p_tenant_id: tenant };
 
-    if (args.p_subject_type !== undefined) {
-      payload.p_subject_type = args.p_subject_type;
-    }
-
-    if (args.p_subject_id !== undefined) {
-      payload.p_subject_id = args.p_subject_id;
-    }
-
-    if (args.p_claimed_by !== undefined) {
-      payload.p_claimed_by = args.p_claimed_by;
-    }
+    const payload: GuardedRpcArgs<"acquire_workflow_work_claim"> = {
+      p_tenant_id: tenant,
+      p_subject_type: args.p_subject_type,
+      p_subject_id: args.p_subject_id,
+      p_claimed_by: args.p_claimed_by,
+    };
 
     if (args.p_ttl_seconds !== undefined) {
       payload.p_ttl_seconds = args.p_ttl_seconds;
@@ -145,10 +127,7 @@ function invokeGuardedRpc(
 
     const claims: WorkflowClaimsClient = client ?? requireAdminClient();
 
-    return claims.rpc(
-      "acquire_workflow_work_claim",
-      partialRpcArgs("acquire_workflow_work_claim", payload),
-    );
+    return claims.rpc("acquire_workflow_work_claim", payload);
   }
 
   const parsed = releaseClaimArgsSchema.safeParse(rawArgs);
@@ -158,11 +137,11 @@ function invokeGuardedRpc(
   }
 
   const args = parsed.data;
-  const payload: ReleaseClaimPayload = { p_tenant_id: tenant };
 
-  if (args.p_claim_id !== undefined) {
-    payload.p_claim_id = args.p_claim_id;
-  }
+  const payload: GuardedRpcArgs<"release_workflow_work_claim"> = {
+    p_tenant_id: tenant,
+    p_claim_id: args.p_claim_id,
+  };
 
   if (args.p_status !== undefined) {
     payload.p_status = args.p_status;
@@ -170,10 +149,7 @@ function invokeGuardedRpc(
 
   const claims: WorkflowClaimsClient = client ?? requireAdminClient();
 
-  return claims.rpc(
-    "release_workflow_work_claim",
-    partialRpcArgs("release_workflow_work_claim", payload),
-  );
+  return claims.rpc("release_workflow_work_claim", payload);
 }
 
 const guardedArgsObjectSchema = z.record(z.string(), z.json().optional());
