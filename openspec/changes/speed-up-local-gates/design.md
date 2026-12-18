@@ -275,8 +275,9 @@ None changes only layout, which Oxfmt already owns. Several rewrites are
 harmless in finished code, but mid-task each one can break the next edit:
 `prefer-const` turns `let x` into `const x` before the edit that reassigns
 it. So the hook applies no lint fix, under ESLint then and under Oxlint
-since AL-2728. It reports every problem Oxlint finds, warnings included, with
-the command that applies the safe fixes (`bun run fix -- <file>`), and
+since AL-2728. For each file it reports how many problems Oxlint finds,
+warnings included, and the first eight of them, gives the rest as a count,
+and names the command that applies the safe fixes (`bun run fix -- <file>`);
 the author applies fixes explicitly before staging. A
 test runs the hook on a file whose new import is not used yet, and checks
 that the file is unchanged and the unused import is reported.

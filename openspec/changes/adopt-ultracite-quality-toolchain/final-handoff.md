@@ -1,8 +1,8 @@
 # Final handoff: the quality-toolchain migration (AL-2728)
 
-Written on 17 December 2026 for task CL-1. [`design.md`](design.md) is the plan (v11) and gives the reason for each
-decision. [`evidence.md`](evidence.md) records each check with its revision. `tasks.md` names every pull request with
-its merge commit. `pause-handoff.md` is kept as history; this file supersedes it. Facts hold at develop
+Written on 17 and 18 December 2026 for task CL-1. [`design.md`](design.md) is the plan (v11) and gives the reason for
+each decision. [`evidence.md`](evidence.md) records each check with its revision. `tasks.md` names every pull request
+with its merge commit. `pause-handoff.md` is kept as history; this file supersedes it. Facts hold at develop
 `9fefef5d2ef02422c95b3fc86e7011a460c1d2ea`, the merge commit of #3308, unless a line gives another revision.
 
 **Status: the cutover is integrated and the definition of done is not met.** Open against design section 1: item 9,
@@ -66,10 +66,10 @@ Against design section 1. Local runs were on Ubuntu unless a line says Windows.
 | 2 | One lint and one format config everywhere | Passed. `verify:eslint` rejects an ESLint, Prettier or Biome config (E113) and, since #3308, any `.oxlintrc.json`, `.oxlintrc.jsonc`, `.oxfmtrc.json` or `.oxfmtrc.jsonc`, and any `oxlint.config.*` or `oxfmt.config.*` other than the two root files (E134). It skips build and dependency folders, and at the root the agent-skill, vendor and scratch folders. The launcher and the format scripts also pass `--disable-nested-config` |
 | 3 | TSRS is the backend that runs (VR-2) | Demonstrated on Windows and Ubuntu at TC-4 (`55bf3cb9d`) and on Windows at UP-1 (`da6acec45`), and compared with tsgolint at BC-1 (E112). The pins have not moved since UP-1. The rerun at completion that L4 asks for, on `9fefef5d2ef02422c95b3fc86e7011a460c1d2ea`: the backend test (50 tests) and the toolchain check passed on Ubuntu and on native Windows; on Windows the install ran with `--backend=copyfile`, for the reason E133 records (E135). At `4a373bbfc4` the Windows install needed `--backend=copyfile`, because this machine's Bun cache had reached the NTFS hard-link limit (E133) |
 | 4 | Compiler on 7.1.0-beta (VR-7) | Passed: TS-1 at `6e24bf412` with the rollback rehearsal; hosted controls for the three root programs (E125, E126) |
-| 5 | Zero findings; pending list deleted | Passed: typed Oxlint reports nothing on 6,249 files with 729 rules at `d0aa4b3eaf` (E128). Two inherited baselines remain (section 4) |
+| 5 | Zero findings; pending list deleted | Passed: typed Oxlint reports nothing on 6,249 files with 729 rules at `d0aa4b3eaf` (E128). Two inherited baselines remain (section 4). At 125 call lines that result is reached through `rpcArgs` (R1b H1, open; section 6) |
 | 6 | Seeded failures (VR-3, VR-4, VR-5) | Passed locally at LC-1 (E113) and in the required unit shards on `d0aa4b3eaf` |
 | 7 | VR-8, VR-9, VR-6, VR-10 | VR-8 passed (E108 to E110). VR-9 passed on Linux (E108) and Windows (E109). VR-6 passed (E104), and every lint task is uncached. **VR-10 is not met.** Observed as designed: VS Code with the committed settings (E124), Codex native (E127), and Claude Code under T3 and native (E132; the native run was in print mode, not interactive). Observed failing: Codex under T3 delivers no report in linked worktrees (E124, E127). Not observed: Cursor native and Cursor under T3. The Cursor seat returns on 22 December and the Codex seat on 23 December |
-| 8 | VR-12 | `lint`, `format:check` and `typecheck` passed on a fresh frozen install of `d0aa4b3eaf`, whose tree is develop `96fbb474dd` (E128). `test:unit`, `test:acceptance` and the eight required checks (`ci-gate`, `e2e-smoke-gate`, `migrate`, `smoke`, `local-supabase`, `local-supabase-auth-mail-a`, `local-supabase-auth-mail-b` and `api-contract`, as develop's branch protection lists them on 17 December; E134) passed in CI on `d0aa4b3eaf`, on `619ce05d40` (the head of #3290) and on `065013c592` (the head of #3297). The full `ci:preflight` was not run locally as one command, on a shared machine; the fast profile ran at every push. On `9fefef5d2ef02422c95b3fc86e7011a460c1d2ea`, the merge commit of #3308, in a fresh worktree with a frozen install and no Turbo cache: `format:check`, `typecheck`, `lint`, `ci:preflight -- --fast` and `db:types --check` exited 0, and the full `ci:preflight` was not run locally as one command. In CI on that commit's push runs, `test:unit`, `test:acceptance` and the job of every required check succeeded. The eight required checks succeeded on #3308's merged head `a350f980ae`, which has the same tree (E135). The earlier run on `4a373bbfc4` is E133; there the advisory full browser job `test-e2e` failed once at one test, a race in a test helper (#3305), and passed when re-run |
+| 8 | VR-12 | `lint`, `format:check` and `typecheck` passed on a fresh frozen install of `d0aa4b3eaf`, whose tree is develop `96fbb474dd` (E128). `test:unit`, `test:acceptance` and the eight required checks (`ci-gate`, `e2e-smoke-gate`, `migrate`, `smoke`, `local-supabase`, `local-supabase-auth-mail-a`, `local-supabase-auth-mail-b` and `api-contract`, as develop's branch protection lists them on 17 December; E134) passed in CI on `d0aa4b3eaf`, on `619ce05d40` (the head of #3290) and on `065013c592` (the head of #3297). The full `ci:preflight` was not run locally as one command, on a shared machine; the fast profile ran at every push. On `9fefef5d2ef02422c95b3fc86e7011a460c1d2ea`, the merge commit of #3308, in a fresh worktree with a frozen install and no Turbo cache: `format:check`, `typecheck`, `lint`, `ci:preflight -- --fast` and `db:types --check` exited 0, and the full `ci:preflight` was not run locally as one command. In CI on that commit's push runs, `test:unit`, `test:acceptance` and the job of every required check succeeded. The eight required checks succeeded on #3308's merged head `a350f980ae`, which has the same tree (E135, which also records where each stage of the full profile ran on that commit). The earlier run on `4a373bbfc4` is E133; there the advisory full browser job `test-e2e` failed once at one test, a race in a test helper (#3305), and passed when re-run |
 | 9 | Independent final review | **Not met.** The final review of #3289 used Claude Opus 5.5 reviewers and Claude Fable 5.2 verifiers, one provider. CodeRabbit skipped #3289 and is not a fresh briefed reviewer. From 17 December only Claude models were reachable. The least that meets the item: one fresh reviewer on a provider other than Anthropic, at the first seat that returns (Gemini between 20 and 22 December, a model other than Claude in Cursor on 22 December, Codex on 23 December), reviews the final revision with the brief of the #3289 review and the product diffs merged after `96fbb474dd` (#3290, the task 7.2 closure and the seam hardening), with PR #3310, the `rpcArgs` repair, read first, the tooling fix pull request #3308 in it, and the mock gate's PR #3311 joining it under decision D8's terms as tooling of the High class (decisions D8, D9), and its findings are fixed in follow-up pull requests. The Claude half of an independent final review read the final revision on 17 December; it is one provider and does not meet this item (E134) |
 | 10 | Unfinished work named | Sections 4 and 6 |
 
@@ -126,7 +126,7 @@ D8).
 | The factory pack release | the factory | `scripts/archon-factory/pack/**` stays in the ignores of `oxlint.config.mts` and `.prettierignore`, and `scripts/tsconfig.json` excludes it. Its 13 files that tests import are classed lint-context in `program-inventory.json`, but they are neither compiled nor linted (R3 C3, E134; the class is in #3309). Neither cleanup is done here |
 | A gate for the generated database types | whoever owns `supabase/` migrations; #3298 | Nothing automatic checks that the generated Supabase types match the migrations; `bun run db:types --check` is manual |
 | Import and Tailwind class sorting; `prefer-query-options`; a process-wide network guard for unit tests | #3301; #3300; #3299 | Deferred (design section 10) |
-| Other active changes that still name ESLint | their owners | `enforce-jsx-a11y-lint` targets the retired ESLint config and is the owner's to decide (design section 13). The designs of `ban-source-comments` and `adopt-tanstack-oracles` name the retired ESLint base; their requirements agree with what is built. `speed-up-local-gates` was amended to name Oxlint. One clause of its edit-hook scenario, "misordered imports are reported", was replaced by "the hook applies no lint fix, so no import is removed, merged or reordered": import sorting is outside this change (the proposal's non-goals), no Oxlint rule orders imports and the formatter does not sort them |
+| Other active changes that still name ESLint | their owners | `enforce-jsx-a11y-lint` targets the retired ESLint config and is the owner's to decide (design section 13). The designs of `ban-source-comments` and `adopt-tanstack-oracles` name the retired ESLint base; their requirements agree with what is built. `speed-up-local-gates` was amended to name Oxlint. One clause of its edit-hook scenario, "misordered imports are reported", was replaced by "the hook applies no lint fix, so no import is removed, merged or reordered": import sorting is outside this change (the proposal's non-goals), no Oxlint rule orders imports and the formatter does not sort them. The requirement "The Edit Hook Reports Every Outcome" and its scenario "ESLint exits 2 after printing its results" said the hook reports the results ESLint printed when ESLint exits 2; they now say that when the linter fails or prints no readable results the hook names the files it did not lint and why, and reports none of them as clean (scenario "The linter fails or prints no readable results") |
 | Splitting the generated-types compiler fixture by read family | #3303 | Deferred. `supabase-generated-types-compiler.test.ts` is over the 1,000 lines the code-quality review skill names; CodeRabbit raised it on the task 7.2 closure and agreed with the deferral, because each fixture compile builds a new TypeScript program |
 | The race in the browser-test helper `documentScope` | the owner of the tenant-address browser tests; #3305 | Not done. On the push of `4a373bbfc4` the advisory job `test-e2e` failed once at `missionary-tenant-address.spec.ts:158`, because the helper read the tenant marker while a streamed second copy existed, and passed when re-run (E133). The job gates production through `e2e-gate`, so the race can fail a release run |
 | A hydration wait and a tenant-address match in the browser tests' sign-in setup (`tests/e2e/global-setup.ts`) | the owner of the browser tests; #3306 | Not decided. An unpushed branch of this change held the hardening; develop rewrote that branch's smoke test another way and the sign-in part never landed. No browser test was run to show whether it is needed |
@@ -155,14 +155,15 @@ setting included since #3308. Three settings are named here.
   the grid keeps every parity rule ESLint enforced there (R1a A1, refuted; E134).
 - **Policy scope:** `categories: { correctness: "off" }` keeps Oxlint's default category from running plugin rules
   outside the scopes the presets give them; rules it alone turns off: 104 correctness rules of the jsx-a11y, React, Next
-  and Vitest plugins, each decided by an Ultracite preset: 101 are turned on by a preset in its own scope, and three are
-  set off by their preset everywhere (`jsx-a11y/no-autofocus`, `react/forward-ref-uses-ref` and `vitest/valid-title`);
-  none is named by no preset, and the body of #3308 lists all 104. Without it the root typed run loads 732 rules instead
-  of 729 and reports 91 warnings from ten preset-scoped rules (E134). So no rule is left for the tracking issue to
-  consider adopting (D8 Q3 condition 4).
+  and Vitest plugins, each decided by an Ultracite preset: 101 are turned on by a preset in its own scope (99 stay on
+  there; Core's adaptations block sets `jsx-a11y/prefer-tag-over-role` and `vitest/require-mock-type-parameters` off in
+  every source file), and three are set off by their preset everywhere (`jsx-a11y/no-autofocus`,
+  `react/forward-ref-uses-ref` and `vitest/valid-title`); none is named by no preset, and the body of #3308 lists
+  all 104. Without it the root typed run loads 732 rules instead of 729 and reports 91 warnings from ten preset-scoped
+  rules (E134). So no rule is left for the tracking issue to consider adopting (D8 Q3 condition 4).
 - **Added during the repairs, two overrides.** `unicorn/prefer-import-meta-properties` is off in bundled Next.js app
   modules, because Turbopack leaves `import.meta.dirname` undefined at runtime (`fac2973ee6`). Typed rules are off for
-  the 17 root TypeScript configuration files (`oxlint.config.mts:1014-1022`, `ab3f54cc15`): no `tsconfig.json` covers
+  the 17 root TypeScript configuration files (`oxlint.config.mts:1015-1023`, `ab3f54cc15`): no `tsconfig.json` covers
   them, so TSRS would check them against a non-strict inferred program, and `tsconfig.root.json` typechecks them. E117
   retired the six `(root)` pending entries this way (743 to 737), without repair. With the override removed, typed lint
   reports 11 findings in six rules in six of the files, measured against that non-strict inferred program, the condition
@@ -185,17 +186,17 @@ different-family review. The record's `--check` is not gated (section 4).
 One blocker remains in the code, R1b H1, the first item below. Unfinished:
 
 - **R1b H1 (blocking, confirmed):** until PR #3310 merges, `rpcArgs` and `partialRpcArgs` turn arguments that may be
-  null or missing into the generated argument types, unchecked, on 125 lines in 68 product files. The repair corrects
-  the `Database` type once (D9) and waits for the 20 to 23 December review. It is built by D9 Q2 condition 7, because
-  the mapped type of condition 1 failed condition 8. A transform in the type generator,
+  null or missing into the generated argument types, unchecked, on 125 lines in 68 product files, on develop and in
+  release 12. The repair corrects the `Database` type once (D9) and waits for the 20 to 23 December review. It is built
+  by D9 Q2 condition 7, because the mapped type of condition 1 failed condition 8. A transform in the type generator,
   `scripts/db/sql-null-arguments.mts`, called from `scripts/db/generate-types.mjs`, with its rules as data in
   `scripts/db/sql-argument-rules.mts`, writes SQL NULL into the generated arguments, and the generated file is
   regenerated through it. `rpcArgs` stays as an identity whose parameter and result are the function's `Args` type
   itself, overloads included; `partialRpcArgs` and `BigintKeys` are removed; and the tenant guard refuses a short claim
   payload with `TenantGuardError` before any client call. A tenant id (a name ending in `_tenant_id`, `p_tenant` or
-  `target_tenant`) keeps its non-null type except in 15 listed `function.argument` pairs: ten
-  where null has a meaning and five where it looks unintended. Task 7.1 stays open on it. Five calls pass a null tenant
-  id to SQL functions that always refuse it, so they fail closed today: the four Eve admin-memory calls at
+  `target_tenant`) keeps its non-null type except in 15 listed `function.argument` pairs: ten where null has a meaning
+  and five where it looks unintended. Task 7.1 stays open on it. Five calls pass a null tenant id to SQL functions that
+  always refuse it, so they fail closed today: the four Eve admin-memory calls at
   `packages/api/src/eve/admin-memory/control.ts:196,289,373,411` and `set_eve_kill_switch_for_operator` at
   `packages/api/src/eve/governance/control.ts:54`; they are the five unintended entries, and #3307 names them for the
   owner.
@@ -251,11 +252,13 @@ oxc-project/tsrs#1359 and a comment on oxc-project/oxc#30960, fixed by oxc-proje
 Rollback follows design section 9.
 
 Manual steps: install in each new checkout; trust the Codex hook; select the editor's TypeScript version; typecheck
-after `bun run fix`; run `bun run db:types --check` after a migration that changes a table or function. A cohort
-upgrade is its own change: the four tools together, E91's reproducers, and VR-1 to VR-5 and VR-8 on Windows and
-Ubuntu. Security updates are by hand, as there is no `.github/dependabot.yml` (the owner's decision). AL-2728
-released nothing to production: release 12 shipped on 17 December from `093a576c44`, before #3289. The cutover
-reaches production with the next release.
+after `bun run fix`; run `bun run db:types --check` after a migration that changes a table or function. A cohort upgrade
+is its own change: the four tools together, E91's reproducers, and VR-1 to VR-5 and VR-8 on Windows and Ubuntu. Security
+updates are by hand, as there is no `.github/dependabot.yml` (the owner's decision). AL-2728 ran no production release.
+Release 12, the release of AL-2671, shipped on 17 December from `093a576c44`, a develop commit that holds 42 of this
+change's merges, the last of them #3287: the formatter cutover (#3220), the linter cutover (#3225), the native compiler
+and the `rpcArgs` helper of R1b H1 (125 call lines) are in it. #3289, #3290, #3293, #3297, #3302 and #3308 are not; they
+reach production with the next release.
 
 Cleanup: the branch of #3302 is deleted. Owed after this documentation pull request merges: its branch. On the
 coordinator's machine, the eleven local branches that never merged and the two worktrees with staged files were compared

@@ -4253,7 +4253,7 @@ package for 20 to 23 December. Decisions D8, D9 and D10 below were ruled by Clau
 review either.
 
 **What the reviewers found sound.** R1b compared the start of the change (`140e2f98cd`, the first parent of the merge of
-#2730), the cutover (`c3c0126123`, the merge of #3225) and the final revision. Between the first and the last lie 346
+#2730), the cutover (`c3c0126123`, the merge of #3225) and the final revision. Between the first and the last lie 345
 first-parent merges; 47 of them name AL-2728 or "quality" in the branch (the quality merges). Its counts
 (`r1b-history.md:52-63`, `:84`, `:88`, `:104-105`):
 
@@ -4289,8 +4289,8 @@ revision (`:125`).
 R1a found that every rule turned off carries its reason as data, apart from the category setting (A2)
 (`r1a-policy.md:43`); that the launcher's failures exit 2 (`:100`); that under ESLint 10.13.0 the shadcn ledger cannot
 grow without an edit to it (`:165-168`); and, from reading, that the Ultracite patch weakens no rule (`:186-191`). Its
-directive counts: 479 `oxlint-disable` lines, 62 `eslint-disable` lines, 26 `oxlint-disable` lines in 15 product files,
-and 333 module-mock directives, all of them mocking modules outside Core (`:197-210`).
+directive counts: 479 `oxlint-disable` lines, 62 `eslint-disable` lines (R1b counted 63), 26 `oxlint-disable` lines in
+15 product files, and 333 module-mock directives, all of them mocking modules outside Core (`:197-210`).
 
 R2 found the formatter's options and ignores as L7 gives them; pre-commit check-only, stopping on a missing tool; one
 edit-hook registration per harness, writing layout only and never blocking; editor settings and agent instructions that
@@ -4324,7 +4324,7 @@ external boundary. CodeRabbit (review 6401301831) raised two minor points on the
 failure when a local value shares a namespace import's name, and two trivial notes. The coordinator confirmed the
 setup-file hole and the false failure: with a reasoned directive, `vi.mock("@asym/api/shared/http-errors")` in
 `tests/setup/unit-env.ts` passed typed lint and the gate (`cr2b-setup-lint-directive` 0, `cr2b-setup-gate-directive` 0,
-`x7b.out`), and a spy on a local double failed the gate (`cr1b-gate` 1, `x8.out`). No finding says a rule, severity,
+`x7b.out`), and a spy on a local double failed the gate (`cr1b-gate` 1, `x7b.out`). No finding says a rule, severity,
 ignore, scope or assertion was weakened, and the root typed run stayed at 729 rules and 0 findings. Fable also confirmed
 lane P's count from the config and preset files, and the coordinator found Oxlint 1.96.0's rule table equal to the one
 lane P saved: 104 correctness rules not set at the root, 101 turned on by some block and three by none. The fix round is
@@ -4390,15 +4390,62 @@ instead of 729 and reports 91 warnings, exit 1 (`a2-nocat-root`): `vitest/valid-
 5 in `scripts` and 1 in `packages` (`a2-nocat-root.json.log`). On a sample of 31 files both settings report nothing
 (`a2-base-small`, 729 rules; `a2-nocat-small`, 732). The rules this setting alone turns off, with the preset or Core
 block that decides each: 104 correctness rules of the jsx-a11y, React, Next and Vitest plugins, each decided by an
-Ultracite preset: 101 are turned on by a preset in its own scope, and three are set off by their preset everywhere
-(`jsx-a11y/no-autofocus`, `react/forward-ref-uses-ref` and `vitest/valid-title`); none is named by no preset, and the
-body of #3308 lists all 104. A run on a named path with no file to lint exits 0 "on 0 files with 729 rules"
-(`a3-named`); the root variant was not run, so A3's root claim is from reading. Lane P then measured the root case:
-Oxlint 1.96.0 itself refused an empty root selection, with exit 2 and a generic message, but the launcher accepted a
-report of zero files that exited 0. Since #3308 a root run that matches no file exits 2 with "The root lint run matched
-no file" in both cases; a named path is unchanged (P2). The anti-slop patch test passed 6 of 6 (`a-patch`). The
-coordinator's Oxlint half of A1's experiment broke the scratch config with a bad edit and exited 2 (`a1-oxlint`); it was
-not needed (`STATE.md:634`). X4 (A5) was not run.
+Ultracite preset: 101 are turned on by a preset in its own scope (99 stay on there; Core's adaptations block sets
+`jsx-a11y/prefer-tag-over-role` and `vitest/require-mock-type-parameters` off in every source file), and three are set
+off by their preset everywhere (`jsx-a11y/no-autofocus`, `react/forward-ref-uses-ref` and `vitest/valid-title`); none is
+named by no preset. The list below names all 104, as the body of #3308 does. A run on a named path with no file to lint
+exits 0 "on 0 files with 729 rules" (`a3-named`); the root variant was not run, so A3's root claim is from reading. Lane
+P then measured the root case: Oxlint 1.96.0 itself refused an empty root selection, with exit 2 and a generic message,
+but the launcher accepted a report of zero files that exited 0. Since #3308 a root run that matches no file exits 2 with
+"The root lint run matched no file" in both cases; a named path is unchanged (P2). The anti-slop patch test passed 6 of
+6 (`a-patch`). The coordinator's Oxlint half of A1's experiment broke the scratch config with a bad edit and exited 2
+(`a1-oxlint`); it was not needed (`STATE.md:634`). X4 (A5) was not run.
+
+**The 104 rules the category setting alone turns off** (D8 Q3 condition 3), each with the preset scope or Core block
+that decides it, as the body of #3308 lists them. `x9.out` gives the same counts: 35 jsx-a11y, 31 React, 21 Next and 17
+Vitest rules; 101 turned on by some block and three by none.
+
+- On in the React JSX scope (`{apps,packages,tests}/**/*.{tsx,jsx}`), 35: `jsx-a11y/alt-text`,
+  `jsx-a11y/anchor-has-content`, `jsx-a11y/anchor-is-valid`, `jsx-a11y/aria-activedescendant-has-tabindex`,
+  `jsx-a11y/aria-props`, `jsx-a11y/aria-proptypes`, `jsx-a11y/aria-role`, `jsx-a11y/aria-unsupported-elements`,
+  `jsx-a11y/autocomplete-valid`, `jsx-a11y/click-events-have-key-events`, `jsx-a11y/control-has-associated-label`,
+  `jsx-a11y/heading-has-content`, `jsx-a11y/html-has-lang`, `jsx-a11y/iframe-has-title`, `jsx-a11y/img-redundant-alt`,
+  `jsx-a11y/interactive-supports-focus`, `jsx-a11y/label-has-associated-control`, `jsx-a11y/lang`,
+  `jsx-a11y/media-has-caption`, `jsx-a11y/mouse-events-have-key-events`, `jsx-a11y/no-access-key`,
+  `jsx-a11y/no-aria-hidden-on-focusable`, `jsx-a11y/no-distracting-elements`,
+  `jsx-a11y/no-interactive-element-to-noninteractive-role`, `jsx-a11y/no-noninteractive-element-interactions`,
+  `jsx-a11y/no-noninteractive-element-to-interactive-role`, `jsx-a11y/no-noninteractive-tabindex`,
+  `jsx-a11y/no-redundant-roles`, `jsx-a11y/no-static-element-interactions`, `jsx-a11y/role-has-required-aria-props`,
+  `jsx-a11y/role-supports-aria-props`, `jsx-a11y/scope`, `jsx-a11y/tabindex-no-positive`,
+  `react/jsx-props-no-spread-multi`, `react/void-dom-elements-no-children`.
+- On in the React JSX scope and in the parity block for app JavaScript, 6: `react/jsx-key`,
+  `react/jsx-no-duplicate-props`, `react/jsx-no-undef`, `react/no-children-prop`, `react/no-danger-with-children`,
+  `react/no-string-refs`.
+- On in the React TypeScript scope (TypeScript in apps, packages and tests), 22: `react/error-boundaries`,
+  `react/globals`, `react/immutability`, `react/no-direct-mutation-state`, `react/no-find-dom-node`,
+  `react/no-is-mounted`, `react/no-render-return-value`, `react/preserve-manual-memoization`, `react/purity`,
+  `react/refs`, `react/set-state-in-effect`, `react/set-state-in-render`, `react/static-components`, `react/use-memo`,
+  `react/exhaustive-deps`, `react/incompatible-library`, `react/no-did-mount-set-state`,
+  `react/no-did-update-set-state`, `react/no-this-in-sfc`, `react/no-will-update-set-state`, `react/void-use-memo`,
+  `react/no-unsafe`.
+- On in the Next scope (the four apps), 21: `nextjs/google-font-display`, `nextjs/google-font-preconnect`,
+  `nextjs/next-script-for-ga`, `nextjs/no-async-client-component`,
+  `nextjs/no-before-interactive-script-outside-document`, `nextjs/no-css-tags`, `nextjs/no-head-element`,
+  `nextjs/no-img-element`, `nextjs/no-page-custom-font`, `nextjs/no-styled-jsx-in-document`,
+  `nextjs/no-title-in-document-head`, `nextjs/no-typos`, `nextjs/no-unwanted-polyfillio`, `nextjs/inline-script-id`,
+  `nextjs/no-assign-module-variable`, `nextjs/no-document-import-in-page`, `nextjs/no-duplicate-head`,
+  `nextjs/no-head-import-in-document`, `nextjs/no-html-link-for-pages`, `nextjs/no-script-component-in-head`,
+  `nextjs/no-sync-scripts`.
+- On in the Vitest scope (the Vitest test files), 15: `vitest/expect-expect`, `vitest/hoisted-apis-on-top`,
+  `vitest/no-conditional-expect`, `vitest/no-conditional-tests`, `vitest/no-disabled-tests`, `vitest/no-focused-tests`,
+  `vitest/no-standalone-expect`, `vitest/prefer-snapshot-hint`, `vitest/require-awaited-expect-poll`,
+  `vitest/require-local-test-context-for-concurrent-snapshots`, `vitest/require-to-throw-message`,
+  `vitest/valid-describe-callback`, `vitest/valid-expect`, `vitest/valid-expect-in-promise`, `vitest/warn-todo`.
+- Turned on by a preset in its scope and then set off for every source file by the adaptations block (design 4.2), 2:
+  `jsx-a11y/prefer-tag-over-role`, `vitest/require-mock-type-parameters`.
+- Set off by their Ultracite preset, 3: `jsx-a11y/no-autofocus` ("autofocus is a deliberate UX choice"),
+  `react/forward-ref-uses-ref` ("forwardRef is deprecated in React 19"), `vitest/valid-title` ("conflicts with
+  prefer-describe-function-title").
 
 **R1b's experiments** (`x5.out`, `x6.out`). A probe that passes `null` for both arguments of `activate_domain` through
 `rpcArgs` compiles (`h1-a`, no error line), and its result's `p_host` reads as `string` (`STATE.md:661`). With the
@@ -4409,7 +4456,7 @@ compiler does not check the returned object against the function's arguments (`h
 name and `undefined` (`h1-c`, five errors). `rpcArgs` is called on 125 lines in 68 files and `partialRpcArgs` on 2; the
 helper came in with `75c35fb8a9` on 14 December. With `null` no longer accepted, typechecking every workspace gives 220
 errors (TS2322 197, TS2345 23) in 68 files and 105 SQL functions: `packages/api` 206, `apps/admin` 9, `packages/lib` 3
-and `packages/auth` 2, of which 8 are not at a helper call (`h1-scope`, exit 2; `h1-scope.tsv`). D9 read the same rows:
+and `packages/auth` 2, of which 9 are not at a helper call (`h1-scope`, exit 2; `h1-scope.tsv`). D9 read the same rows:
 154 are arguments the generator marks required, 43 optional and 23 whole objects; in its words, "Nullable tenant ids
 reach about 13 functions". The list built under its Q2 condition 7 has 15 ("What was decided" below). A
 `vi.mock("@asym/api/shared/http-errors")` with a reasoned directive passes typed lint (`h2-lint`, 0 findings with 729
@@ -4459,7 +4506,7 @@ Git bundle and the staged files of the two worktrees to patch files, outside the
 grid files, citing `7dd74de8a1^:tooling/eslint-config/nextjs.mjs:43` (`r1a-policy.md:234-264`), which is the apps'
 config (D8 Q2). Three reads of the incumbent configuration show the rule off there:
 
-- `git show 8241b7b8f0:eslint.config.mjs` (the merge of #2725, 22 November 2026): lines 38 to 43 set
+- `git show 8241b7b8f0:eslint.config.mjs` (the merge of #2725, 21 November 2026): lines 38 to 43 set
   `"react-hooks/exhaustive-deps": "error"` on `sourceCodeFiles`, and lines 122 to 130 set it `"off"` for
   `reuiDataGridFiles`, because "The vendored ReUI registry files keep upstream hook dependency lists so they re-sync
   cleanly from the registry".
@@ -4558,11 +4605,11 @@ Core i9-13900H, 20 logical CPUs, 31.3 GiB, Ubuntu 24.04.5 LTS under WSL 3.0.5.0,
 10.13.0 (the three bridges only), TypeScript 7.1.0-beta (TSRS 7.1.0-beta.tsrs7), Vitest 5.0.5 and Ultracite 8.3.2.
 `TURBO_FORCE=true` and `TURBO_TELEMETRY_DISABLED=1` were set, so Turbo read no cache. The temporary directory and the
 Bun cache were the harness's own, and that Bun cache already held the packages. The harness unset the variables of
-sixteen provider and database name prefixes. Each command started with the one-minute load below 4 and the five-minute
-load below 6, under the coordinator's lock; the fast profile also held the two shared push locks.
-`git status --porcelain` was empty before the install, after it, after the three root scripts, after the fast profile,
-after the VR-2, `db:types`, `skills:verify` and documentation-test runs, after each of the two red runs below once its
-files were restored, and at the end.
+sixteen provider and database name prefixes. Before each command the harness waited for a one-minute load below 4 and a
+five-minute load below 6 and then took the coordinator's lock; `format:check` and `lint` started with a one-minute load
+of 4.67 and 4.95. The fast profile also held the two shared push locks. `git status --porcelain` was empty before the
+install, after it, after the three root scripts, after the fast profile, after the VR-2, `db:types`, `skills:verify` and
+documentation-test runs, after each of the two red runs below once its files were restored, and at the end.
 
 <!-- prettier-ignore -->
 | Command | Exit | Wall time (s) | Peak tree PSS (MiB) | Summary |
@@ -4613,7 +4660,34 @@ The eight required checks are checks of a pull request. On the head of #3308 tha
 
 **Not run.** The full `bun run ci:preflight` as one command was not run locally: the machine is shared, and the
 repository's rule keeps whole suites off a shared machine. `test:unit` and `test:acceptance` are read from CI on that
-commit, above.
+commit, above. Its stages ran as follows. The profile lists 27 stages (`scripts/verify/ci-preflight.mjs`); a run on this
+commit selects 26, because the `build` stage is conditional and, with no change against `origin/develop` and without
+`--full`, selects no compilation. Every one of the 26 ran in CI's push run 50182142535, in a step that concluded
+success. Eighteen of them also ran in full in the local fast-profile run above (its `lint` stage and the other seventeen
+stages named under the table). Four ran as separate local commands of the same run: `format:check`, `skills:verify`,
+`verify:supabase-client-inventory` (as `node scripts/verify/supabase-client-inventory.mts --check`, the script's own
+command) and `typecheck`. `verify:eslint` was not in the run; the coordinator ran it afterwards in the same worktree on
+18 December 2026 at 01:14:32Z, with the tree clean before and after, and it exited 0 ("ESLint config verification
+passed."). Three ran in CI only: `test:unit`, `test:acceptance` and `test:oracles`.
+
+Some stages ran in a form other than the profile's own. CI ran `test:unit` as three shards, three Vitest processes on
+three runners that divide the test files between them, where the profile runs one process over all of them. For
+`test:unit`, `test:acceptance` and `test:oracles` CI set `NEXT_PUBLIC_SUPABASE_URL` to `https://example.supabase.co`,
+where the profile sets `https://ci-placeholder.supabase.co` when the shell gives none. The `build` stage of the full
+profile ran only in the pull-request run 50175971773 on `a350f980ae`, which has the same tree: its `build` job
+succeeded, and on the push the `build` job was skipped, since a push to develop selects no build. The `instant-nav` job
+of CI Integration run 50175971537 on that head also built the donor app, and succeeded. In the profile only `--full`
+adds that stage. CI's steps for `verify:migration-expand-only`, `verify:comments` and `verify:service-role-clients`
+compared with the commit before the push; the local fast profile compared with `origin/develop`, which was this commit,
+so there the CI form checked more. In the fast profile the `format` stage was skipped and the `typecheck` stage found no
+package, as said under the table; both ran over the whole repository as the separate commands and in CI.
+
+This account reads the step conclusions of the push run, the workflow file and the local run, and no job log. So it does
+not show which apps the pull-request `build` job compiled, whether CI's `typecheck` replayed a Turbo cache, which files
+each unit shard ran, or which commit CI took as the one before the push; the test counts above come from the CI input,
+not from this account. It does not show whether any `test:unit`, `test:acceptance` or `test:oracles` verdict depends on
+the Supabase address or on sharding. That the profile selects 26 stages on this commit is read from the code and from
+the run's empty diff; the profile itself was not run. Windows and the Shadscan report jobs are outside it.
 
 **VR-2 on `9fefef5d2ef02422c95b3fc86e7011a460c1d2ea`** (design L4; D8 Q5 condition 2):
 

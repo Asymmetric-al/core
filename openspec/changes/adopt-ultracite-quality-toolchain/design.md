@@ -554,7 +554,8 @@ develop (added in `75c35fb8a9`; their cast removed in `66da10d36c` while the con
 
 **D10 (18 December 2026):** MK-1's mechanical closure covers the three ways of E20 in their direct forms, in the trees
 `docs/ci.md` names. A mock or a spy reached through another value is covered by the never-list of section 4.5 and by
-review; a rule or a run-time refusal is added when a review sees one done.
+review; a rule or a run-time refusal is added when a review sees one done. `docs/ci.md` names those trees in PR #3311,
+which is not on develop.
 
 ---
 
