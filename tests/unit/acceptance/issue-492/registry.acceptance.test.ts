@@ -147,14 +147,28 @@ describe("#492 criterion 3: ROLE_DEFAULT_BUNDLES", () => {
     }
   });
 
-  it("criterion 3: adding a StaffSubrole member without an entry fails tsc in the capability files", () => {
+  it("criterion 3: adding a StaffSubrole member without an entry fails tsc in the capability files, in bundles.ts, from a rewritten union that still parses", () => {
     expect(existsSync(`${H.CAP_DIR}/bundles.ts`), "bundles.ts").toBe(true);
     const db = "packages/database/types/database.ts";
 
     const add = (src: string) =>
-      src.replace(/type StaffSubrole =/, '$& "chaplain" |');
+      src.replace(/(type StaffSubrole =[^;]*);/, '$1 | "chaplain";');
 
-    expect(H.errorsAfter(db, add)).not.toEqual([]);
+    expect(
+      add(H.read(db)),
+      `the rewrite adds "chaplain" to StaffSubrole in ${db}`,
+    ).not.toBe(H.read(db));
+    expect(
+      H.syntaxErrorsAfter(db, add),
+      "the rewritten program parses, so a refusal comes from the missing entry and not from a parse error",
+    ).toEqual([]);
+
+    const errors = H.errorsAfter(db, add);
+    expect(errors).not.toEqual([]);
+    expect(
+      errors.map((d) => [d.file, d.code]),
+      "bundles.ts refuses ROLE_DEFAULT_BUNDLES without a staff:chaplain entry (TS2741, a missing property)",
+    ).toContainEqual([`${H.CAP_DIR}/bundles.ts`, 2741]);
   });
 });
 

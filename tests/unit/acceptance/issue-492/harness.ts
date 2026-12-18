@@ -273,13 +273,9 @@ export async function thrown(...args: unknown[]) {
   throw new Error(`expected a throw, got ${JSON.stringify(result)}`);
 }
 
-/**
- * Type-checks the capability files plus virtual fixture files placed in
- * CAP_DIR, with optional in-memory rewrites of real files. Returns diagnostics.
- */
-export function typecheck(
+function capabilityProgram(
   virtual: Record<string, string>,
-  rewrite: Record<string, (src: string) => string> = {},
+  rewrite: Record<string, (src: string) => string>,
 ) {
   const cfg = ts.readConfigFile("packages/auth/tsconfig.json", (file) =>
     ts.sys.readFile(file),
@@ -322,13 +318,35 @@ export function typecheck(
 
   const roots = MODULES.map((m) => path.resolve(CAP_DIR, `${m}.ts`));
   const all = [...roots.filter(existsSync), ...files.keys()];
-  const program = ts.createProgram(all, options, host);
 
-  return ts.getPreEmitDiagnostics(program).map((d) => ({
+  return ts.createProgram(all, options, host);
+}
+
+function located(d: ts.Diagnostic) {
+  return {
     file: path.relative(".", d.file?.fileName ?? "."),
     line: 1 + (d.file?.getLineAndCharacterOfPosition(d.start ?? 0).line ?? -1),
     code: d.code,
-  }));
+  };
+}
+
+/**
+ * Type-checks the capability files plus virtual fixture files placed in
+ * CAP_DIR, with optional in-memory rewrites of real files. Returns diagnostics.
+ */
+export function typecheck(
+  virtual: Record<string, string>,
+  rewrite: Record<string, (src: string) => string> = {},
+) {
+  return ts
+    .getPreEmitDiagnostics(capabilityProgram(virtual, rewrite))
+    .map(located);
+}
+
+export function syntaxErrorsAfter(file: string, edit: (src: string) => string) {
+  return capabilityProgram({}, { [file]: edit })
+    .getSyntacticDiagnostics()
+    .map(located);
 }
 
 export const inCapDir = (d: { file: string }) =>
