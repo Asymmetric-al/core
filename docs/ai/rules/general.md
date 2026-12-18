@@ -59,8 +59,11 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
      database object you changed (grep `tests/` and `scripts/`);
   5. for a migration, the replay
      (`node scripts/verify/supabase-migrations.mjs`) and your own real-stack
-     suites;
-  6. `bun run ci:preflight -- --fast`, which `git push` runs too.
+     suites.
+
+  `git push` runs the fast profile itself (Push gate, below), so do not run
+  `bun run ci:preflight -- --fast` separately.
+
 - Do not run `bun run test:unit`, `bun run test:acceptance`, `bun run check`
   or `bun run ci:preflight` without `--fast` on a machine you share with other
   agents. These commands can monopolize the machine and fail under load.
@@ -71,18 +74,23 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   blocking stages (`-- --full` compiles every app). A push to `production`
   runs it, the Core factory's publish step runs it, and you may run it on a
   machine you do not share. It is not required before a pull request.
-- Push gate: `git push` runs the fast profile (`bun run ci:preflight -- --fast`):
-  formatting of the changed files, repository lint (`bun run lint`),
-  typecheck of the affected workspaces, and the verifiers whose inputs the
-  push changed (it prints a skip line for the others). It runs no unit, acceptance or build stage and
-  skips `skills:verify`, `verify:eslint` and `verify:supabase-client-inventory`.
-  Required CI runs the suites and those verifiers on every pull request,
-  and the build when the change calls for one. The shadcn upstream review
+- Push gate: `git push` runs the fast profile (`bun run ci:preflight -- --fast`)
+  automatically; do not run it separately before a push. It checks
+  formatting of the changed files, lint of the changed JS and TS files (the
+  TanStack Query pass in the affected workspaces, the UI pass only when a UI
+  workspace changed, and the whole repository when a lint configuration or
+  shared lint input changed), typecheck of the affected workspaces, and the
+  verifiers whose inputs the push changed (it prints a skip line for the
+  others). It runs no unit, acceptance or build stage and skips
+  `skills:verify`, `verify:eslint`, `verify:comments` and
+  `verify:supabase-client-inventory`. Required CI runs the suites, the
+  whole-repository lint and those verifiers on every pull request, and the
+  build when the change calls for one. The shadcn upstream review
   is a separate manual check. A release to `production` runs
   `-- --full`, and so does any other authorized push to it;
   `ASYM_PRE_PUSH_PROFILE=full` selects the full profile for any push.
 - A failed stage prints the command that re-runs it alone; run that, fix,
-  then rerun the whole profile.
+  then push again, which reruns the whole profile.
 - `docs/ci.md` owns the exact stage order of both profiles and the dated live
   GitHub required-context inventory.
 - Run focused commands while iterating. Fix formatting with `bun run format <paths>`,

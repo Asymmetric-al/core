@@ -27,6 +27,7 @@ const stageSchema = z.object({
   runs: z
     .array(
       z.object({
+        command: z.string().optional(),
         args: z.array(z.string()),
         env: z.record(z.string(), z.string()).optional(),
       }),
@@ -34,6 +35,7 @@ const stageSchema = z.object({
     .optional(),
   env: z.record(z.string(), z.string()).optional(),
   skip: z.string().optional(),
+  note: z.string().optional(),
 });
 
 const packageJsonSchema = z.object({
@@ -93,9 +95,9 @@ const EXPECTED_STAGES: { id: string; script: string }[] = [
 
 // The fast profile keeps the full profile's order. It leaves out the stages
 // that took more than a few seconds when timed alone on the loaded Windows
-// host (skills:verify 183 s, verify:eslint 54 s), and the unit, acceptance and
-// build stages that required CI runs on every PR. verify:shadcn-diff, which
-// no CI job runs, stays and runs only when the push changes its inputs.
+// host (skills:verify 183 s, verify:eslint 54 s), the comment ratchet (15 s on
+// every push, whatever changed), and the unit, acceptance and build stages
+// that required CI runs on every PR.
 const FAST_STAGE_IDS = [
   "runtime",
   "format",
@@ -109,7 +111,6 @@ const FAST_STAGE_IDS = [
   "verify-migration-expand-only",
   "verify-module-mocks",
   "lint",
-  "verify-comments",
   "verify-service-role-clients",
   "verify-data-boundary",
   "verify-cms-public-sole-entry",
@@ -132,7 +133,6 @@ const SCOPED_STAGE_IDS = [
   "verify-oracles",
   "verify-down-sql-ownership",
   "verify-migration-expand-only",
-  "verify-comments",
   "verify-service-role-clients",
   "verify-data-boundary",
   "verify-cms-public-sole-entry",
@@ -200,14 +200,6 @@ const STAGE_INPUT_SAMPLES = {
     "scripts/lib/migration-lock-state.mjs",
     "scripts/lib/migration-locks.mjs",
   ],
-  "verify-comments": [
-    "apps/donor/app/page.tsx",
-    "packages/auth/middleware.ts",
-    "scripts/verify/comment-ratchet.mjs",
-    "tests/unit/utils.test.ts",
-    "tooling/eslint-config/comment-baseline.json",
-    "playwright.config.ts",
-  ],
   "verify-service-role-clients": [
     "apps/admin/lib/admin-access.ts",
     "packages/api/src/donate/guest/intake-route.ts",
@@ -265,6 +257,69 @@ const AFFECTED_FILTERS = [
   "--filter=./apps/*",
   "--filter=./packages/*",
   "--filter=./tooling/*",
+];
+
+const ROOT_LINT =
+  "node tooling/quality/lint.mts --typed && bun run lint:residual && bun run lint:query && bun run lint:ui";
+
+const RESIDUAL_FLAGS = [
+  "--no-config-lookup",
+  "--config",
+  "tooling/quality/eslint-residual.config.mjs",
+  "--no-inline-config",
+  "--exit-on-fatal-error",
+  "--max-warnings",
+  "0",
+];
+
+const typedOxlint = (...files: string[]) => ({
+  command: "node",
+  args: ["tooling/quality/lint.mts", "--typed", ...files],
+});
+
+const residualEslint = (...files: string[]) => ({
+  command: "node",
+  args: [
+    "node_modules/eslint/bin/eslint.js",
+    ...RESIDUAL_FLAGS,
+    "--no-warn-ignored",
+    ...files,
+  ],
+});
+
+const AFFECTED_QUERY_LINT = {
+  args: [
+    "run",
+    "turbo",
+    "run",
+    "lint:query",
+    "--concurrency=1",
+    ...AFFECTED_FILTERS,
+  ],
+  env: { TURBO_SCM_BASE: "origin/develop" },
+};
+
+const uiLint = (...files: string[]) => ({
+  command: "node",
+  args: ["tooling/eslint-config/lint.mjs", ...files],
+});
+
+const LINT_CONFIG_SAMPLES = [
+  "oxlint.config.mts",
+  "oxfmt.config.mts",
+  "tooling/quality/lint.mts",
+  "tooling/quality/eslint-query.config.mjs",
+  "tooling/quality/patches/ultracite@8.3.2.patch",
+  "tooling/eslint-config/design-system.mjs",
+  "tooling/eslint-config/suppressions.json",
+  "package.json",
+  "bun.lock",
+  "eslint.config.mjs",
+  "apps/admin/eslint.config.ts",
+  "packages/ui/.eslintrc.json",
+  "tsconfig.root.json",
+  "tooling/typescript-config/base.json",
+  "apps/admin/tsconfig.json",
 ];
 
 const everyFileExists = () => true;
@@ -577,6 +632,7 @@ describe("fast pre-push profile", () => {
         "build",
         "skills:verify",
         "verify:eslint",
+        "verify:comments",
       ]) {
         expect(
           commands.filter(
@@ -644,10 +700,8 @@ describe("fast pre-push profile", () => {
     expect(chunks.length).toBeGreaterThan(1);
   });
 
-  it("runs repository lint from the root and affected typecheck as pull-request CI does", () => {
+  it("typechecks the affected workspaces as pull-request CI does", () => {
     const stages = fastStages(["packages/api/src/index.ts"]);
-    expect(stage(stages, "lint").script).toBe("lint");
-    expect(stage(stages, "lint").runs).toBeUndefined();
     expect(stage(stages, "typecheck").runs).toEqual([
       {
         args: ["run", "turbo", "run", "typecheck", ...AFFECTED_FILTERS],
@@ -675,6 +729,190 @@ describe("fast pre-push profile", () => {
       expect(stage(stages, id).skip, id).toBeUndefined();
       expect(stage(stages, id).script, id).toBeDefined();
     }
+  });
+});
+
+describe("fast profile lint scoped to the change", () => {
+  it("scopes each pass of the root lint script, which pull-request CI runs whole", () => {
+    const { scripts } = packageJsonSchema.parse(
+      JSON.parse(readFileSync("package.json", "utf-8")),
+    );
+
+    expect(scripts.lint).toBe(ROOT_LINT);
+    expect(scripts["lint:residual"]).toBe(
+      ["node node_modules/eslint/bin/eslint.js", ...RESIDUAL_FLAGS, "."].join(
+        " ",
+      ),
+    );
+    expect(scripts["lint:query"]).toBe("turbo run lint:query --concurrency=1");
+    expect(scripts["lint:ui"]).toBe("node tooling/eslint-config/lint.mjs");
+
+    const lint = jobSteps("lint");
+    expect(lint.some((step) => /run: bun run lint\s*$/.test(step))).toBe(true);
+  });
+
+  it("lints only the changed JS and TS files that still exist, and query-lints the affected workspaces", () => {
+    const lint = stage(
+      fastStages(
+        [
+          "packages/api/src/donate/intake.ts",
+          "scripts/verify/example.mjs",
+          "packages/api/src/removed.ts",
+          "docs/ci.md",
+          "supabase/migrations/20270101000000_example.sql",
+        ],
+        (file) => file !== "packages/api/src/removed.ts",
+      ),
+      "lint",
+    );
+
+    const files = [
+      "./packages/api/src/donate/intake.ts",
+      "./scripts/verify/example.mjs",
+    ];
+
+    expect(lint.script).toBeUndefined();
+    expect(lint.skip).toBeUndefined();
+    expect(lint.runs).toEqual([
+      typedOxlint(...files),
+      residualEslint(...files),
+      AFFECTED_QUERY_LINT,
+    ]);
+  });
+
+  it("recognises every JS and TS extension the root lint reads", () => {
+    const files = ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"].map(
+      (extension) => `packages/lib/src/example.${extension}`,
+    );
+
+    const lint = stage(fastStages(files), "lint");
+    expect(lint.runs?.[0]).toEqual(
+      typedOxlint(...files.map((file) => `./${file}`)),
+    );
+  });
+
+  it("runs the UI lint on the changed files of a UI workspace only", () => {
+    const lint = stage(
+      fastStages([
+        "apps/admin/app/(app)/support/tickets/[id]/page.tsx",
+        "packages/ui/components/shadcn/button.tsx",
+        "packages/api/src/index.ts",
+      ]),
+      "lint",
+    );
+
+    expect(lint.runs?.at(-1)).toEqual(
+      uiLint(
+        "./apps/admin/app/(app)/support/tickets/[id]/page.tsx",
+        "./packages/ui/components/shadcn/button.tsx",
+      ),
+    );
+
+    const api = stage(fastStages(["packages/api/src/index.ts"]), "lint");
+    expect(api.runs?.map((run) => run.args[0])).not.toContain(
+      "tooling/eslint-config/lint.mjs",
+    );
+    expect(api.runs?.some((run) => run.args.includes("lint:ui"))).toBe(false);
+  });
+
+  it("runs the whole UI lint when a UI workspace's styles, shadcn config or manifest change", () => {
+    for (const file of [
+      "packages/ui/styles/globals.css",
+      "apps/donor/components.json",
+      "packages/missionary/package.json",
+    ]) {
+      const lint = stage(fastStages(["docs/ci.md", file]), "lint");
+      expect(lint.skip, file).toBeUndefined();
+      expect(lint.runs, file).toEqual([{ args: ["run", "lint:ui"] }]);
+    }
+  });
+
+  it("lints the whole repository when a lint configuration or shared tooling changes", () => {
+    for (const file of LINT_CONFIG_SAMPLES) {
+      const lint = stage(fastStages(["apps/admin/app/page.tsx", file]), "lint");
+
+      expect(lint.script, file).toBe("lint");
+      expect(lint.runs, file).toBeUndefined();
+      expect(lint.skip, file).toBeUndefined();
+      expect(lint.note, file).toMatch(/whole repository/);
+    }
+  });
+
+  it("lints the whole repository when the change set is unknown or empty", () => {
+    for (const changedFiles of [null, []]) {
+      const lint = stage(fastStages(changedFiles), "lint");
+      expect(lint.script).toBe("lint");
+      expect(lint.runs).toBeUndefined();
+      expect(lint.skip).toBeUndefined();
+    }
+  });
+
+  it("skips lint with a printed reason when no lintable file changed", () => {
+    for (const [changedFiles, exists] of [
+      [["README.md", "docs/ai/rules/general.md"], everyFileExists],
+      [["supabase/migrations/20270101000000_example.sql"], everyFileExists],
+      [["apps/admin/app/removed.tsx"], () => false],
+      [["apps/admin/README.md"], everyFileExists],
+    ] as const) {
+      const lint = stage(fastStages([...changedFiles], exists), "lint");
+      expect(lint.runs, changedFiles.join(",")).toEqual([]);
+      expect(lint.skip, changedFiles.join(",")).toMatch(
+        /no changed JS or TS file to lint; required CI lints the whole repository on every pull request/,
+      );
+    }
+  });
+
+  it("splits a long lint file list so no command line grows too long", () => {
+    const files = Array.from(
+      { length: 400 },
+      (_, index) => `packages/api/src/example/very/long/path/${index}.ts`,
+    );
+
+    const runs = stage(fastStages(files), "lint").runs ?? [];
+
+    const oxlint = runs.filter(
+      (run) => run.args[0] === "tooling/quality/lint.mts",
+    );
+
+    const eslint = runs.filter(
+      (run) => run.args[0] === "node_modules/eslint/bin/eslint.js",
+    );
+
+    expect(oxlint.length).toBeGreaterThan(1);
+    expect(eslint).toHaveLength(oxlint.length);
+    expect(oxlint.flatMap((run) => run.args.slice(2))).toEqual(
+      files.map((file) => `./${file}`),
+    );
+
+    for (const run of [...oxlint, ...eslint]) {
+      expect(run.args.join(" ").length).toBeLessThanOrEqual(6500);
+    }
+  });
+
+  it("re-runs a scoped lint through the fast preflight, which rebuilds its file list", () => {
+    const scoped = stage(fastStages(["packages/api/src/index.ts"]), "lint");
+    expect(rerunCommand(scoped, "fast")).toBe(
+      "bun run ci:preflight -- --fast --only lint",
+    );
+  });
+
+  it("leaves the comment ratchet to the required lint job", () => {
+    for (const changedFiles of [null, [], ["apps/admin/app/page.tsx"]]) {
+      expect(
+        fastStages(changedFiles).map((candidate) => candidate.id),
+      ).not.toContain("verify-comments");
+    }
+
+    const ratchet = jobSteps("lint").filter((step) =>
+      step.includes("run: bun run verify:comments"),
+    );
+
+    expect(ratchet).toHaveLength(1);
+    expect(ratchet[0]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
+    expect(
+      stage(getPreflightStages(FULL_DOCS_CHANGE) as Stage[], "verify-comments")
+        .script,
+    ).toBe("verify:comments");
   });
 });
 
@@ -775,7 +1013,8 @@ describe("fast profile stages scoped to their inputs", () => {
       (candidate) =>
         candidate.skip !== undefined &&
         candidate.skip.length > 0 &&
-        candidate.id !== "format",
+        candidate.id !== "format" &&
+        candidate.id !== "lint",
     );
 
     expect(scoped.map((candidate) => candidate.id)).toEqual(SCOPED_STAGE_IDS);
@@ -927,7 +1166,7 @@ describe("preflight arguments and output", () => {
     expect(text).not.toMatch(/run the full preflight/);
     expect(text).not.toMatch(/build stages on every pull request/);
     expect(text).toMatch(
-      /the whole unit and acceptance suites, the oracle laws, skills:verify, verify:eslint and verify:supabase-client-inventory on every pull request/,
+      /the whole unit and acceptance suites, the oracle laws, the whole-repository lint, skills:verify, verify:eslint, verify:comments and verify:supabase-client-inventory on every pull request/,
     );
     expect(text).toMatch(/the build when the change calls for one/);
     expect(text).toContain("docs/ai/rules/general.md");
@@ -1004,6 +1243,37 @@ describe("runTeed child completion", () => {
     });
     expect(out.chunks.join("")).toBe("hello world\n");
     expect(err.chunks.join("")).toBe("warn\n");
+  });
+
+  it("spawns Bun unless the run names its own command", async () => {
+    const spawned: string[] = [];
+
+    for (const command of [undefined, "node"]) {
+      const child = createFakeChild();
+
+      const pending = runTeed(
+        ["tooling/quality/lint.mts", "--typed"],
+        {},
+        {
+          command,
+          spawnProcess: (name: string) => {
+            spawned.push(name);
+
+            return child;
+          },
+          stdout: createSink(),
+          stderr: createSink(),
+        },
+      );
+
+      child.stdout.end();
+      child.stderr.end();
+      child.emit("exit", 0, null);
+      child.emit("close", 0, null);
+      await expect(pending).resolves.toEqual({ status: 0, tail: "" });
+    }
+
+    expect(spawned).toEqual(["bun", "node"]);
   });
 
   it("resolves after exit when detached descendants keep stdio pipes open", async () => {

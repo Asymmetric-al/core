@@ -112,8 +112,10 @@ Required CI runs the whole unit suite, the whole acceptance suite, the
 `migrate` job, the browser smoke and the API contract check on every push to a
 same-repository pull request, and the build of the apps a change calls for
 (every app on a pull request into `production`), so a handback or a push needs
-only the checks the change itself calls for. The rule and its six items are in
-`docs/ai/rules/general.md` (CI gate). Two of the items are searches.
+only the checks the change itself calls for. The rule and its five items are in
+`docs/ai/rules/general.md` (CI gate). Two of the items are searches. `git push`
+runs the fast profile itself, so do not run `bun run ci:preflight -- --fast`
+separately.
 
 **Every test file that names a file the branch changed.** A helper changed
 without the unit test that names it was the miss this rule comes from. One
@@ -264,8 +266,8 @@ inputs and otherwise print `==> SKIP <stage> (no change to its inputs; …)`.
 The shared inputs include `oxfmt.config.mts`, `scripts/lib/format-options.mts`,
 `.gitignore`, `.prettierignore` and EditorConfig files.
 When the branch diff cannot be read, every stage runs on the whole
-repository; when it is empty, every scoped stage runs. Every stage runs
-without the network:
+repository; when it is empty, every scoped stage runs and lint reads the whole
+repository. Every stage runs without the network:
 
 1. `verify:node-version`
 2. `format:check` (Oxfmt) on the changed files that still exist
@@ -273,11 +275,31 @@ without the network:
    (scoped)
 4. `openspec:validate`, `verify:openspec-deltas`, `verify:oracles` (scoped)
 5. `verify:module-mocks`
-6. Repository lint (`bun run lint`, uncached from the root, as pull-request CI runs it)
-7. `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
+6. Lint of the change (see below)
+7. `verify:service-role-clients`, `verify:data-boundary`,
    `verify:cms-public-sole-entry`, `verify:cms-override-inventory`, `verify:workspace-contract` (scoped);
    `verify:bun-lock-drift`, `verify:shadcn-config`
 8. Typecheck of the affected workspaces (`turbo run typecheck --affected`)
+
+The lint stage scopes each pass of `bun run lint` to the change:
+
+- typed Oxlint (`node tooling/quality/lint.mts --typed <files>`) and the
+  residual ESLint pass (the `lint:residual` flags plus `--no-warn-ignored`)
+  read the changed JS and TS files that still exist;
+- the TanStack Query pass runs in the affected workspaces
+  (`turbo run lint:query --affected` with `TURBO_SCM_BASE=origin/develop`, as
+  typecheck does);
+- the UI pass (`tooling/eslint-config/lint.mjs`) reads the changed JS and TS
+  files of the six UI workspaces, and runs on every UI workspace when a
+  stylesheet, `components.json` or `package.json` in one of them changed.
+
+A change to `oxlint.config.mts`, `oxfmt.config.mts`, anything under
+`tooling/quality/` or `tooling/eslint-config/`, the root `package.json`,
+`bun.lock`, any ESLint configuration file or any `tsconfig*.json` (including
+`tooling/typescript-config/`) runs the whole `bun run lint` instead. A push
+that changes no JS or TS file, and no UI workspace stylesheet or
+configuration, skips lint with a printed line. Required CI's `lint` job runs
+the whole `bun run lint` on every pull request.
 
 The scoped verifiers' input lists are in `scripts/verify/ci-preflight.mjs`
 (`STAGE_INPUTS`, taken from a trace of the files each one reads, plus shared
@@ -292,6 +314,7 @@ every pull request:
 | `skills:verify`                    | 183 s alone on a loaded Windows host          | `integrity` job (required through `ci-gate`)        |
 | `verify:supabase-client-inventory` | 65 s alone on the same host                   | `integrity` job (required through `ci-gate`)        |
 | `verify:eslint`                    | 54 s alone on the same host                   | `lint` job (required through `ci-gate`)             |
+| `verify:comments`                  | 15 s on every push, whatever it changes       | `lint` job (required through `ci-gate`)             |
 | Compilation                        | Minutes per app                               | `build` job when the compilation plan selects apps  |
 | `test:unit`                        | The longest stage                             | `test-unit` job (required through `ci-gate`)        |
 | `test:acceptance`                  | Runs after the unit suite in the full profile | `acceptance-tests` job (required through `ci-gate`) |
