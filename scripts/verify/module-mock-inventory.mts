@@ -42,7 +42,7 @@ const MOCK_METHODS = new Set(["mock", "doMock", "unstable_mockModule"]);
 
 const MOCK_RECEIVERS = new Set(["vi", "vitest", "jest"]);
 
-const PATH_SPECIFIER = /^(?:\.|[/\\]|[A-Za-z]:|file:)/;
+const PATH_SPECIFIER = /^(?:\.\.?(?:[/\\]|$)|[/\\]|[A-Za-z]:|file:)/;
 
 const TEST_FILE_PATTERN =
   /^(?:tests\/unit\/.*\.[cm]?[jt]sx?|tests\/setup\/.*\.[cm]?[jt]sx?|packages\/api\/tests\/unit\/.*\.[cm]?[jt]sx?|packages\/auth\/.*\.test\.ts|apps\/factory-console\/tests\/.*\.[cm]?[jt]sx?|tests\/integration\/api-contract\/.*\.[cm]?[jt]sx?|packages\/(?:api|auth)\/tests\/oracles\/.*\.[cm]?[jt]sx?)$/;
@@ -133,7 +133,20 @@ export function classifySpecifier(
       )
     : specifier;
 
-  const segments = target.split(/[/\\]/);
+  const isPath = PATH_SPECIFIER.test(target);
+  const slashed = target.replaceAll("\\", "/");
+
+  const segments = (isPath ? path.posix.normalize(slashed) : slashed).split(
+    "/",
+  );
+
+  if (
+    !isPath &&
+    segments.some((segment) => segment === "." || segment === "..")
+  ) {
+    return "core-internal";
+  }
+
   const lastNodeModules = segments.lastIndexOf("node_modules");
 
   if (lastNodeModules !== -1) {
@@ -146,7 +159,7 @@ export function classifySpecifier(
   }
 
   if (
-    PATH_SPECIFIER.test(target) ||
+    isPath ||
     target.startsWith("@/") ||
     target === "@payload-config" ||
     isCorePackage(target, packages)

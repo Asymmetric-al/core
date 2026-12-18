@@ -118,6 +118,59 @@ describe("MK-1 module mock inventory", () => {
     );
   });
 
+  it("resolves . and .. in a path before it looks for node_modules", () => {
+    expect(
+      classifySpecifier(
+        "../../../node_modules/next/../../packages/api/src/shared/http-errors",
+      ),
+    ).toBe("core-internal");
+    expect(
+      classifySpecifier(
+        "../../../node_modules/../packages/api/src/shared/http-errors.ts",
+      ),
+    ).toBe("core-internal");
+    expect(
+      classifySpecifier("/repo/node_modules/next/../../packages/api/src/x.ts"),
+    ).toBe("core-internal");
+    expect(
+      classifySpecifier(
+        String.raw`C:\repo\node_modules\next\..\..\packages\api\src\x.ts`,
+      ),
+    ).toBe("core-internal");
+    expect(
+      classifySpecifier(
+        "file:///repo/node_modules/next/%2E%2E/%2E%2E/packages/api/src/x.ts",
+      ),
+    ).toBe("core-internal");
+    expect(
+      classifySpecifier(
+        "../node_modules/@asym/ui/node_modules/recharts/../../dist/chart.js",
+      ),
+    ).toBe("core-internal");
+    expect(classifySpecifier("lodash/../../packages/api/src/x")).toBe(
+      "core-internal",
+    );
+    expect(
+      classifySpecifier("../../../../packages/ui/node_modules/recharts"),
+    ).toBe("external-boundary");
+    expect(
+      classifySpecifier("/repo/node_modules/recharts/./dist/index.js"),
+    ).toBe("external-boundary");
+    expect(
+      classifySpecifier(
+        "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
+      ),
+    ).toBe("external-boundary");
+  });
+
+  it("reads a bare name that starts with a dot as a package name", () => {
+    expect(classifySpecifier(".prisma/client")).toBe("external-boundary");
+    expect(classifySpecifier(".")).toBe("core-internal");
+    expect(classifySpecifier("..")).toBe("core-internal");
+    expect(classifySpecifier("./")).toBe("core-internal");
+    expect(classifySpecifier(String.raw`..\lib\auth`)).toBe("core-internal");
+  });
+
   it("classifies a workspace package outside the @asym scope as Core-owned", () => {
     const packages = ["give-hope-tools"];
 
