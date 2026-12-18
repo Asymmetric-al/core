@@ -476,10 +476,11 @@ describe("ci-preflight contract", () => {
 
   it("checks the design L6 module mock policy in the blocking integrity job and on every fast push", () => {
     const policy = integritySteps().filter((step) =>
-      step.includes("run: bun run verify:module-mocks"),
+      step.includes("bun run verify:module-mocks"),
     );
 
     expect(policy).toHaveLength(1);
+    expect(policy[0]?.trimEnd()).toBe("run: bun run verify:module-mocks");
     expect(policy[0]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
 
     const { scripts } = packageJsonSchema.parse(

@@ -1,9 +1,10 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -858,4 +859,53 @@ describe("module mock discovery", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("skips a tracked file that is gone from the working tree", () => {
+    const root = gitTree({
+      "tests/unit/a.test.ts": "export {};\n",
+      "tests/unit/gone.test.ts": `import { vi } from "vitest";\nvi.mock("./target");\n`,
+    });
+
+    try {
+      rmSync(path.join(root, "tests/unit/gone.test.ts"));
+
+      expect(trackedTestFiles(root)).toEqual(["tests/unit/a.test.ts"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("fails the --policy entry with the located line of an offender in a temporary tree", () => {
+    const script = "scripts/verify/module-mock-inventory.mts";
+
+    const root = gitTree({
+      "package.json": JSON.stringify({ workspaces: [] }),
+      "tests/unit/probe.test.ts": `import { vi } from "vitest";\nvi.mock("./target");\n`,
+      [script]: readFileSync(script, "utf-8"),
+      "scripts/lib/format-source.mts": readFileSync(
+        "scripts/lib/format-source.mts",
+        "utf-8",
+      ),
+    });
+
+    const modules = path.join(root, "node_modules");
+
+    try {
+      symlinkSync(path.resolve("node_modules"), modules, "junction");
+
+      const result = spawnSync(process.execPath, [script, "--policy"], {
+        cwd: root,
+        encoding: "utf-8",
+        env: gitEnvironment,
+      });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr.split("\n")[0]).toBe(
+        "tests/unit/probe.test.ts:2:1 vi.mock ./target core-internal",
+      );
+    } finally {
+      rmSync(modules, { force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

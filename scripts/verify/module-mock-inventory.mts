@@ -76,7 +76,7 @@ export function trackedTestFiles(root: string) {
         maxBuffer: 64 * 1024 * 1024,
       },
     ).split("\0"),
-  );
+  ).filter((file) => existsSync(path.join(root, file)));
 }
 
 function workspaceOf(file: string) {
