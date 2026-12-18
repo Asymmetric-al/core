@@ -230,7 +230,7 @@ production-targeting push always select full mode:
 10. `verify:down-sql-ownership`
 11. `verify:migration-expand-only`
 12. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
-13. `verify:module-mocks` (design L6). It reads every direct `vi`, `vitest` and `jest` module mock (`mock`, `doMock`, `unstable_mockModule`), and every direct `spyOn` on a name declared by `import * as` or by a declaration whose value is `await import(...)`, in every tracked JavaScript or TypeScript file under `tests/`, under each app's and package's `tests/` folder and under any `__mocks__/` folder, and in `packages/auth/**/*.test.ts`, and fails on any that is not a mock of an external boundary. `core-testing/no-mock-evasion` refuses the aliased and computed forms it models in the same files, outside the lint-ignored `tests/fixtures/skills/` and `tests/fixtures/capability-registry/`, and `verify:eslint` refuses any directive that switches it or `vitest/no-restricted-vi-methods` off. Neither reads a mock or a spy reached through another value: a module namespace held in an object, an array or a function result, or re-exported by name, and then spied on; `vi` reached through a function result, an object property or a parameter; or a mock method handed to another function, as in `Reflect.apply(vi.mock, …)`. Those are ways around mock detection, which `docs/ai/rules/code-quality.md` forbids, and a review refuses them.
+13. `verify:module-mocks` (design L6). It reads every direct `vi`, `vitest` and `jest` module mock (`mock`, `doMock`, `unstable_mockModule`), and every direct `spyOn` on a name declared by `import * as` or by a declaration whose value is `await import(...)`, in every tracked JavaScript or TypeScript file under `tests/`, under each app's and package's `tests/` folder and under any `__mocks__/` folder, and in `packages/auth/**/*.test.ts`, and fails on any that is not a mock of an external boundary. `core-testing/no-mock-evasion` refuses the aliased and computed forms it models in the same files, except under a path Oxlint ignores: today `tests/fixtures/skills/` and `tests/fixtures/capability-registry/`, and any folder named `dist`, `build`, `out` or `coverage`, among others. `verify:eslint` refuses any `oxlint-disable` directive that names it or `vitest/no-restricted-vi-methods`, except under a root folder it skips, such as `vendor/` or `.codex/`. Both run in the `lint` job. Neither reads a mock or a spy reached through another value, for example: a module namespace held in an object, an array or a function result, passed as an argument, or re-exported by name, and then spied on; `vi` reached through a function result, an object property, an array element, a conditional or logical expression, a parameter, or a helper that re-exports it under another name; or a mock method handed to another function, as in `Reflect.apply(vi.mock, …)`. Those are ways around mock detection, which `docs/ai/rules/code-quality.md` forbids, and a review refuses them.
 14. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
 15. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
 16. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
@@ -470,14 +470,19 @@ bun run openspec:validate
   `tests/`, under each app's and package's `tests/` folder and under any
   `__mocks__/` folder, and in `packages/auth/**/*.test.ts`, and fails on any
   that is not a mock of an external boundary. `core-testing/no-mock-evasion`
-  refuses the aliased and computed forms it models in the same files, outside
-  the lint-ignored `tests/fixtures/skills/` and
-  `tests/fixtures/capability-registry/`, and `verify:eslint` refuses any
-  directive that switches it or `vitest/no-restricted-vi-methods` off. Neither
-  reads a mock or a spy reached through another value: a module namespace
-  held in an object, an array or a function result, or re-exported by name,
-  and then spied on; `vi` reached through a function result, an object
-  property or a parameter; or a mock method handed to another function, as in
+  refuses the aliased and computed forms it models in the same files, except
+  under a path Oxlint ignores: today `tests/fixtures/skills/` and
+  `tests/fixtures/capability-registry/`, and any folder named `dist`,
+  `build`, `out` or `coverage`, among others. `verify:eslint` refuses any
+  `oxlint-disable` directive that names it or
+  `vitest/no-restricted-vi-methods`, except under a root folder it skips,
+  such as `vendor/` or `.codex/`. Both run in the `lint` job. Neither reads a
+  mock or a spy reached through another value, for example: a module
+  namespace held in an object, an array or a function result, passed as an
+  argument, or re-exported by name, and then spied on; `vi` reached through a
+  function result, an object property, an array element, a conditional or
+  logical expression, a parameter, or a helper that re-exports it under
+  another name; or a mock method handed to another function, as in
   `Reflect.apply(vi.mock, …)`. Those are ways around mock detection, which
   `docs/ai/rules/code-quality.md` forbids, and a review refuses them.
 - _Why it exists:_ Prevents mirror and specification drift under its own check
