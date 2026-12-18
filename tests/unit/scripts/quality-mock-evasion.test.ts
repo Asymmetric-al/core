@@ -214,6 +214,222 @@ test("uses denied vi mock methods", async () => {
   );
 
   it(
+    "rejects the vitest export when it is renamed, aliased or read from a namespace",
+    () => {
+      const diagnostics = lintSamples(
+        directory,
+        new Map([
+          [
+            "tests/unit/mk1-vitest-export-evasion.ts",
+            `import * as testApi from "vitest";
+import { vitest, vitest as renamed } from "vitest";
+
+const alias = vitest;
+
+export function evadeThroughVitest() {
+  renamed.mock("./target");
+  alias.doMock("./target");
+  testApi.vitest.mock("./target");
+}
+`,
+          ],
+        ]),
+        1,
+      );
+
+      expect(diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+      ]);
+    },
+    timeout,
+  );
+
+  it(
+    "rejects each aliased, computed or namespace form it reads as a call when the call is written with new",
+    () => {
+      const samples = new Map<string, string>([
+        [
+          "tests/unit/mk1-new-alias.test.ts",
+          `import { expect, test, vi, vi as renamedVi } from "vitest";
+
+new renamedVi.mock("./target");
+
+new vi["mock"]("./target");
+
+const alias = vi;
+const transitive = alias;
+const { doMock } = vi;
+const extracted = vi.mock;
+
+function deferredInstall() {
+  new laterAlias.doMock("./target");
+}
+
+const laterAlias = vi;
+
+test("evades via aliases with new", () => {
+  let destructured: typeof vi.doMock = () => vi;
+  ({ doMock: destructured } = vi);
+  new alias.mock("./target");
+  new transitive["doMock"]("./target");
+  new doMock("./target");
+  new extracted("./target");
+  new (0, vi.doMock)("./target");
+  new (0, vi).doMock("./target");
+  new vi.doMock.call(null, "./target");
+  new destructured("./target");
+  deferredInstall();
+  expect(true).toBe(true);
+});
+`,
+        ],
+        [
+          "tests/unit/mk1-new-vitest-ns.test.ts",
+          `import * as testApi from "vitest";
+
+const { vi: renamed } = testApi;
+
+testApi.test("evades via vitest namespace with new", async () => {
+  new testApi.vi.mock("./target");
+  new renamed.doMock("./target");
+  const dynamicVitest = await import("vitest");
+  new dynamicVitest.vi.mock("./target");
+  await import("vitest").then(({ vi: promisedVi }) => new promisedVi.doMock("./target"));
+  await import("vitest").then(({ vi: { doMock: promisedDoMock } }) => new promisedDoMock("./target"));
+  testApi.expect(true).toBe(true);
+});
+`,
+        ],
+        [
+          "tests/unit/mk1-new-spy-ns.test.ts",
+          `import * as subject from "./subject";
+import * as testApi from "vitest";
+import { expect, test, vi } from "vitest";
+
+const aliasedSubject = subject;
+const { spyOn } = vi;
+
+test("evades via module namespace spyOn with new", async () => {
+  new vi.spyOn(subject, "run");
+  new vi.spyOn(aliasedSubject, "run");
+  new testApi.vi.spyOn(subject, "run");
+  new spyOn(subject, "run");
+  const dynamic = await import("./subject");
+  new vi.spyOn(dynamic, "run");
+  const actual = await vi.importActual("./subject");
+  new vi.spyOn(actual, "run");
+  await import("./subject").then((mod) => new vi.spyOn(mod, "run"));
+  let outerTarget = subject;
+
+  function resetLater() {
+    outerTarget = { run: () => 0 };
+  }
+
+  new vi.spyOn(outerTarget, "run");
+  resetLater();
+  expect(true).toBe(true);
+});
+`,
+        ],
+        [
+          "tests/unit/mk1-new-vitest-export.ts",
+          `import * as testApi from "vitest";
+import { vitest, vitest as renamed } from "vitest";
+
+const alias = vitest;
+
+export function evadeThroughVitest() {
+  new renamed.mock("./target");
+  new alias.doMock("./target");
+  new testApi.vitest.mock("./target");
+}
+`,
+        ],
+      ]);
+
+      const diagnostics = lintSamples(directory, samples, 1);
+
+      const aliased = "aliased or destructured";
+      const framework = "namespace import of vitest";
+      const spy = "namespace import with spyOn";
+
+      const reasons = (file: string) =>
+        diagnostics
+          .filter(
+            (row) =>
+              row.filename === file &&
+              row.code === "core-testing(no-mock-evasion)",
+          )
+          .map(
+            (row) =>
+              [aliased, framework, spy].find((reason) =>
+                row.message.includes(reason),
+              ) ?? row.message,
+          );
+
+      expect(reasons("tests/unit/mk1-new-alias.test.ts")).toEqual(
+        Array.from({ length: 11 }, () => aliased),
+      );
+      expect(reasons("tests/unit/mk1-new-vitest-ns.test.ts")).toEqual([
+        framework,
+        aliased,
+        framework,
+        aliased,
+        aliased,
+      ]);
+      expect(reasons("tests/unit/mk1-new-spy-ns.test.ts")).toEqual(
+        Array.from({ length: 8 }, () => spy),
+      );
+      expect(reasons("tests/unit/mk1-new-vitest-export.ts")).toEqual([
+        aliased,
+        aliased,
+        framework,
+      ]);
+    },
+    timeout,
+  );
+
+  it(
+    "rejects an aliased vi in the helper trees the module mock gate reads, where Oxlint does not ignore the path",
+    () => {
+      const evasion = `import { vi } from "vitest";
+
+export function evadeInHelper() {
+  const alias = vi;
+  alias.doMock("./target");
+}
+`;
+
+      const files = [
+        "tests/fixtures/mk1-fixture-evasion.ts",
+        "tests/mocks/mk1-mocks-evasion.ts",
+        "tests/e2e/mk1-e2e-evasion.spec.ts",
+        "packages/api/tests/fixtures/mk1-api-evasion.ts",
+        "packages/auth/tests/fixtures/mk1-auth-evasion.ts",
+        "__mocks__/mk1-root-evasion.ts",
+        "packages/ui/src/__mocks__/mk1-ui-evasion.ts",
+      ];
+
+      const diagnostics = lintSamples(
+        directory,
+        new Map(files.map((file) => [file, evasion])),
+        1,
+      );
+
+      expect(
+        files.map((file) =>
+          diagnostics
+            .filter((row) => row.filename === file)
+            .map((row) => row.code),
+        ),
+      ).toEqual(files.map(() => ["core-testing(no-mock-evasion)"]));
+    },
+    timeout,
+  );
+
+  it(
     "accepts clean spies on objects and globals, normal namespace calls, and shadowed bindings",
     () => {
       const samples = new Map<string, string>([

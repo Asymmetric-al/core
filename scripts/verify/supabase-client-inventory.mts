@@ -788,7 +788,7 @@ if (import.meta.main) {
   const files = execFileSync(
     "git",
     ["ls-files", "-c", "-z", "--", "packages", "apps", "scripts", "tests"],
-    { cwd: repo, encoding: "utf-8" },
+    { cwd: repo, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
   )
     .split("\0")
     .filter((file) => /\.[cm]?[jt]sx?$/.test(file))

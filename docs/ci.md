@@ -230,21 +230,22 @@ production-targeting push always select full mode:
 10. `verify:down-sql-ownership`
 11. `verify:migration-expand-only`
 12. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
-13. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
-14. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
-15. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
-16. `verify:data-boundary`
-17. `verify:cms-public-sole-entry`
-18. `verify:cms-override-inventory`
-19. `verify:workspace-contract`
-20. `verify:bun-lock-drift`
-21. `verify:eslint`
-22. `verify:shadcn-config`
-23. `typecheck`
-24. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
-25. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
-26. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
-27. `test:oracles` (the oracle laws with the fixed seed), as its own stage
+13. `verify:module-mocks` (design L6). It reads every direct `vi`, `vitest` and `jest` module mock (`mock`, `doMock`, `unstable_mockModule`), and every direct `spyOn` on a name declared by `import * as` or by a declaration whose value is `await import(...)`, in every tracked JavaScript or TypeScript file under `tests/`, under each app's and package's `tests/` folder and under any `__mocks__/` folder, and in `packages/auth/**/*.test.ts`, and fails on every module mock that is not a mock of an external boundary and on every such spy, whatever the module. The external-boundary exception is for module mocks only: `vi.spyOn(fs, "readFileSync")` after `import * as fs from "node:fs"` fails too. A call is direct when it is written on the name `vi`, `vitest` or `jest` itself and on the method name itself; parentheses and type-only syntax around the receiver, the callee, the first argument or the awaited import (`!`, `as`, `<T>`, `satisfies`, type arguments) do not hide it, and neither does an escaped letter. A call written with `new` is read as a call. It also fails on a tracked link or submodule at or under `tests/`, `apps/`, `packages/` or a `__mocks__/` folder, without reading through it, because Vitest could run a test file behind it that the gate cannot list, and it fails when it reads no file at all. It classifies a specifier by its name, not through Vitest's alias table: `server-only` and `@tiptap/react/menus`, which `vitest.config.mts` points at shims under `tests/mocks/`, stay external boundaries, and `@payload-config`, which it points at `apps/admin/payload.config.ts`, is Core-owned. `core-testing/no-mock-evasion` refuses the aliased and computed forms it models in the same files, except under a path Oxlint ignores: today `tests/fixtures/skills/` and `tests/fixtures/capability-registry/`, and any folder named `dist`, `build`, `out` or `coverage`, among others. `verify:eslint` refuses any `oxlint-disable` directive that names it or `vitest/no-restricted-vi-methods`, except under a folder it skips: a root folder such as `vendor/` or `.codex/`, or any folder named `dist`, `build`, `out` or `coverage`, among others. Both run in the `lint` job. Neither the gate nor the rule reads a mock or a spy reached through another value, for example: a module namespace held in an object, an array or a function result, passed as an argument, or re-exported by name, and then spied on; `vi` reached through a function result, an object property, an array element, a conditional or logical expression, a parameter, or a helper that re-exports it under another name; an awaited `vi`; or a mock method read as a value, as in `(vi.mock ?? vi.doMock)(…)` or `Reflect.apply(vi.mock, …)`. Those are ways around mock detection, which `docs/ai/rules/code-quality.md` forbids, and a review refuses them.
+14. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
+15. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
+16. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
+17. `verify:data-boundary`
+18. `verify:cms-public-sole-entry`
+19. `verify:cms-override-inventory`
+20. `verify:workspace-contract`
+21. `verify:bun-lock-drift`
+22. `verify:eslint`
+23. `verify:shadcn-config`
+24. `typecheck`
+25. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
+26. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
+27. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
+28. `test:oracles` (the oracle laws with the fixed seed), as its own stage
 
 The shadcn upstream review (`bun run verify:shadcn-diff`) is not a preflight
 stage or a GitHub check. It compares every installed component with the public
@@ -271,11 +272,12 @@ without the network:
 3. `verify:phase25-spec`, `verify:phase27-spec`, `verify:phase28-spec`
    (scoped)
 4. `openspec:validate`, `verify:openspec-deltas`, `verify:oracles` (scoped)
-5. Repository lint (`bun run lint`, uncached from the root, as pull-request CI runs it)
-6. `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
+5. `verify:module-mocks`
+6. Repository lint (`bun run lint`, uncached from the root, as pull-request CI runs it)
+7. `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
    `verify:cms-public-sole-entry`, `verify:cms-override-inventory`, `verify:workspace-contract` (scoped);
    `verify:bun-lock-drift`, `verify:shadcn-config`
-7. Typecheck of the affected workspaces (`turbo run typecheck --affected`)
+8. Typecheck of the affected workspaces (`turbo run typecheck --affected`)
 
 The scoped verifiers' input lists are in `scripts/verify/ci-preflight.mjs`
 (`STAGE_INPUTS`, taken from a trace of the files each one reads, plus shared
@@ -449,17 +451,56 @@ bun run openspec:validate
   `bun run verify:oracles` (each oracle law still cites accepted text that
   holds its quoted clause, each oracle has its companion file, and each gap
   ledger is well formed; it runs no law), `bun run verify:down-sql-ownership`,
-  `bun run verify:migration-expand-only -- --require-base` and
+  `bun run verify:migration-expand-only -- --require-base`,
   `bun run verify:supabase-client-inventory` (every Supabase client factory,
   wrapper and call site in `apps/`, `packages/`, `scripts/` and `tests/`
   matches
   `openspec/changes/adopt-ultracite-quality-toolchain/records/supabase-client-inventory.json`;
   regenerate it with `node scripts/verify/supabase-client-inventory.mts --write`
-  and review the diff). On a pull request and in the merge
-  queue the step sets `ORACLE_REVIEW_BASE`, and the check prints a notice on
+  and review the diff) and `bun run verify:module-mocks` (design L6). On a
+  pull request and in the merge queue the `verify:oracles` step sets
+  `ORACLE_REVIEW_BASE`, and the check prints a notice on
   the run for each law whose cited file the change edits, so the reviewer
   reads that law again. A notice is not a failure. Locally,
   `bun run verify:oracles -- --changed-since <base>` prints the same lines.
+  `verify:module-mocks` reads every direct `vi`, `vitest` and `jest` module mock
+  (`mock`, `doMock`, `unstable_mockModule`), and every direct `spyOn` on a name
+  declared by `import * as` or by a declaration whose value is
+  `await import(...)`, in every tracked JavaScript or TypeScript file under
+  `tests/`, under each app's and package's `tests/` folder and under any
+  `__mocks__/` folder, and in `packages/auth/**/*.test.ts`, and fails on every
+  module mock that is not a mock of an external boundary and on every such spy,
+  whatever the module. The external-boundary exception is for module mocks only:
+  `vi.spyOn(fs, "readFileSync")` after `import * as fs from "node:fs"` fails
+  too. A call is direct when it is written on the name `vi`, `vitest` or `jest`
+  itself and on the method name itself; parentheses and type-only syntax around
+  the receiver, the callee, the first argument or the awaited import (`!`, `as`,
+  `<T>`, `satisfies`, type arguments) do not hide it, and neither does an
+  escaped letter. A call written with `new` is read as a call. It also fails on
+  a tracked link or submodule at or under `tests/`, `apps/`, `packages/` or a
+  `__mocks__/` folder, without reading through it, because Vitest could run a
+  test file behind it that the gate cannot list, and it fails when it reads no
+  file at all. It classifies a specifier by its name, not through Vitest's alias
+  table: `server-only` and `@tiptap/react/menus`, which `vitest.config.mts`
+  points at shims under `tests/mocks/`, stay external boundaries, and
+  `@payload-config`, which it points at `apps/admin/payload.config.ts`, is
+  Core-owned. `core-testing/no-mock-evasion` refuses the aliased and computed
+  forms it models in the same files, except under a path Oxlint ignores: today
+  `tests/fixtures/skills/` and `tests/fixtures/capability-registry/`, and any
+  folder named `dist`, `build`, `out` or `coverage`, among others.
+  `verify:eslint` refuses any `oxlint-disable` directive that names it or
+  `vitest/no-restricted-vi-methods`, except under a folder it skips: a root
+  folder such as `vendor/` or `.codex/`, or any folder named `dist`, `build`,
+  `out` or `coverage`, among others. Both run in the `lint` job. Neither the
+  gate nor the rule reads a mock or a spy reached through another value, for
+  example: a module namespace held in an object, an array or a function result,
+  passed as an argument, or re-exported by name, and then spied on; `vi` reached
+  through a function result, an object property, an array element, a conditional
+  or logical expression, a parameter, or a helper that re-exports it under
+  another name; an awaited `vi`; or a mock method read as a value, as in
+  `(vi.mock ?? vi.doMock)(…)` or `Reflect.apply(vi.mock, …)`. Those are ways
+  around mock detection, which `docs/ai/rules/code-quality.md` forbids, and a
+  review refuses them.
 - _Why it exists:_ Prevents mirror and specification drift under its own check
   name. `ci-gate` requires it alongside format, lint, typecheck, build, and unit
   tests.
