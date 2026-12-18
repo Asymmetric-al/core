@@ -544,6 +544,103 @@ describe("design L6 module mock policy", () => {
     expect(offenders).toHaveLength(4);
   });
 
+  it("reads a mock or a spy whose callee is wrapped in parentheses, a non-null assertion, a type assertion or satisfies", () => {
+    const offenders = moduleMockPolicyOffenders(
+      scan({
+        "tests/unit/wrapped.test.ts": [
+          `import * as fs from "node:fs";`,
+          `import { vi } from "vitest";`,
+          `vi.mock!("@asym/api/shared/http-errors", () => ({}));`,
+          `(vi.mock satisfies typeof vi.mock)("@asym/api/admin", () => ({}));`,
+          `(vi.doMock as typeof vi.doMock)("@asym/auth/context", () => ({}));`,
+          `(<typeof vi.mock>vi.mock)("./helper", () => ({}));`,
+          `vi.spyOn!(fs, "readFileSync");`,
+          `(vi.spyOn as typeof vi.spyOn)(fs, "existsSync");`,
+          `vi?.mock("../lib/auth");`,
+          `vi.mock?.("@/lib/client");`,
+        ].join("\n"),
+        "tests/unit/wrapped.test.js": [
+          `import { vi } from "vitest";`,
+          `(vi.mock)("@asym/api/admin");`,
+        ].join("\n"),
+      }),
+    );
+
+    expect(
+      offenders.map(({ file, line, kind, method, specifier }) => ({
+        file,
+        line,
+        kind,
+        method,
+        specifier,
+      })),
+    ).toEqual([
+      {
+        file: "tests/unit/wrapped.test.js",
+        line: 2,
+        kind: "module-mock",
+        method: "vi.mock",
+        specifier: "@asym/api/admin",
+      },
+      {
+        file: "tests/unit/wrapped.test.ts",
+        line: 3,
+        kind: "module-mock",
+        method: "vi.mock",
+        specifier: "@asym/api/shared/http-errors",
+      },
+      {
+        file: "tests/unit/wrapped.test.ts",
+        line: 4,
+        kind: "module-mock",
+        method: "vi.mock",
+        specifier: "@asym/api/admin",
+      },
+      {
+        file: "tests/unit/wrapped.test.ts",
+        line: 5,
+        kind: "module-mock",
+        method: "vi.doMock",
+        specifier: "@asym/auth/context",
+      },
+      {
+        file: "tests/unit/wrapped.test.ts",
+        line: 6,
+        kind: "module-mock",
+        method: "vi.mock",
+        specifier: "./helper",
+      },
+      {
+        file: "tests/unit/wrapped.test.ts",
+        line: 7,
+        kind: "namespace-spy",
+        method: "vi.spyOn",
+        specifier: "node:fs",
+      },
+      {
+        file: "tests/unit/wrapped.test.ts",
+        line: 8,
+        kind: "namespace-spy",
+        method: "vi.spyOn",
+        specifier: "node:fs",
+      },
+      {
+        file: "tests/unit/wrapped.test.ts",
+        line: 9,
+        kind: "module-mock",
+        method: "vi.mock",
+        specifier: "../lib/auth",
+      },
+      {
+        file: "tests/unit/wrapped.test.ts",
+        line: 10,
+        kind: "module-mock",
+        method: "vi.mock",
+        specifier: "@/lib/client",
+      },
+    ]);
+  });
+
   it("does not take a local value for a namespace because another scope binds its name to one", () => {
     const inventory = scan({
       "tests/unit/sibling.test.ts": [

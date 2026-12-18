@@ -348,12 +348,17 @@ export function collectModuleMocks(
     };
 
     const visit = (node: ts.Node) => {
+      const callee = ts.isCallExpression(node)
+        ? unwrap(node.expression)
+        : undefined;
+
       if (
+        callee &&
         ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(node.expression)
+        ts.isPropertyAccessExpression(callee)
       ) {
-        const receiver = unwrap(node.expression.expression);
-        const methodName = node.expression.name.text;
+        const receiver = unwrap(callee.expression);
+        const methodName = callee.name.text;
 
         if (ts.isIdentifier(receiver) && MOCK_RECEIVERS.has(receiver.text)) {
           if (MOCK_METHODS.has(methodName)) {
