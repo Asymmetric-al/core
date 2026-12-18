@@ -221,6 +221,31 @@ describe("MK-1 module mock inventory", () => {
     ).toBe("external-boundary");
   });
 
+  it("drops a query or a fragment before it classifies a specifier", () => {
+    expect(
+      classifySpecifier(
+        "../../../packages/api/src/shared/http-errors.ts?x=/node_modules/next",
+      ),
+    ).toBe("core-internal");
+    expect(
+      classifySpecifier(
+        "../../../packages/api/src/shared/http-errors.ts#/node_modules/next",
+      ),
+    ).toBe("core-internal");
+    expect(
+      classifySpecifier("@asym/api/shared/http-errors?x=/node_modules/next"),
+    ).toBe("core-internal");
+    expect(classifySpecifier("next/headers?x=1")).toBe("external-boundary");
+    expect(
+      classifySpecifier(
+        "file:///repo/packages/api/src/x.ts?x=/node_modules/next",
+      ),
+    ).toBe("core-internal");
+    expect(
+      classifySpecifier("file:///repo/node_modules/recharts/x.js?x=/packages"),
+    ).toBe("external-boundary");
+  });
+
   it("reads a bare name that starts with a dot as a package name", () => {
     expect(classifySpecifier(".prisma/client")).toBe("external-boundary");
     expect(classifySpecifier(".")).toBe("core-internal");

@@ -147,6 +147,16 @@ function isCorePackage(target: string, packages: readonly string[]) {
   );
 }
 
+function withoutQueryOrFragment(specifier: string) {
+  if (specifier.startsWith("#")) {
+    return specifier;
+  }
+
+  const end = specifier.slice(1).search(/[#?]/);
+
+  return end === -1 ? specifier : specifier.slice(0, end + 1);
+}
+
 export function classifySpecifier(
   specifier: string | null,
   packages: readonly string[] = corePackages,
@@ -155,11 +165,13 @@ export function classifySpecifier(
     return "dynamic";
   }
 
-  const target = specifier.startsWith("file:")
-    ? specifier.replaceAll(/%([\dA-Fa-f]{2})/g, (_escape, hex: string) =>
+  const bare = withoutQueryOrFragment(specifier);
+
+  const target = bare.startsWith("file:")
+    ? bare.replaceAll(/%([\dA-Fa-f]{2})/g, (_escape, hex: string) =>
         String.fromCodePoint(Number.parseInt(hex, 16)),
       )
-    : specifier;
+    : bare;
 
   const isPath = PATH_SPECIFIER.test(target);
   const slashed = target.replaceAll("\\", "/");
