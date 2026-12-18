@@ -114,6 +114,15 @@ function runNodeScript(
   });
 }
 
+function runGit(tempRoot: string, ...arguments_: string[]) {
+  return execFileSync("git", arguments_, {
+    cwd: tempRoot,
+    encoding: "utf-8",
+    env: isolatedGitEnv,
+    stdio: "pipe",
+  });
+}
+
 async function createWorkspaceContractRepo() {
   const tempRoot = await createTempRepo("workspace-contract");
   await copyScript(tempRoot, "scripts/verify-workspace-contract.mjs");
@@ -2751,6 +2760,136 @@ describe("verify-eslint-config", () => {
 
     expect(() =>
       runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
+  it.each([".eslintignore", "packages/lib/.eslintignore"])(
+    "rejects the ESLint ignore file %s, which Oxlint reads",
+    async (file) => {
+      const tempRoot = await createEslintVerifyRepo();
+      await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+      await writeFile(path.join(tempRoot, file), "packages/**\n");
+
+      expect(() =>
+        runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+      ).toThrow(
+        new RegExp(
+          `ESLint ignore file must not exist: ${file.replaceAll(".", "\\.")}\\. Oxlint reads every \\.eslintignore, so its patterns would take files out of lint without a recorded reason\\.`,
+          "u",
+        ),
+      );
+    },
+  );
+
+  it("rejects a tracked source file that a nested .gitignore ignores, and names it", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await mkdir(path.join(tempRoot, "packages/lib/src"), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, "packages/lib/src/value.ts"),
+      "export const value = 1;\n",
+    );
+    await writeFile(
+      path.join(tempRoot, "packages/lib/src/notes.md"),
+      "# Notes\n",
+    );
+    runGit(tempRoot, "init", "-q");
+    runGit(tempRoot, "add", ".");
+    await writeFile(path.join(tempRoot, "packages/lib/.gitignore"), "src/\n");
+
+    let failure = "";
+
+    try {
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs");
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
+
+    expect(failure).toContain(
+      "Tracked source file is ignored by git: packages/lib/src/value.ts. Oxlint skips what git ignores, so an ignore file would take this file out of lint without a recorded reason.",
+    );
+    expect(failure).not.toContain("notes.md");
+  });
+
+  it("rejects a tracked source file that the repository's info/exclude ignores", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await mkdir(path.join(tempRoot, "packages/lib"), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, "packages/lib/value.ts"),
+      "export const value = 1;\n",
+    );
+    runGit(tempRoot, "init", "-q");
+    runGit(tempRoot, "add", ".");
+    await writeFile(
+      path.join(tempRoot, ".git/info/exclude"),
+      "packages/lib/value.ts\n",
+    );
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      /Tracked source file is ignored by git: packages\/lib\/value\.ts\./u,
+    );
+  });
+
+  it("passes a .gitignore that matches only untracked files", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await mkdir(path.join(tempRoot, "packages/lib"), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, "packages/lib/value.ts"),
+      "export const value = 1;\n",
+    );
+    runGit(tempRoot, "init", "-q");
+    runGit(tempRoot, "add", ".");
+    await writeFile(
+      path.join(tempRoot, "packages/lib/.gitignore"),
+      "*.generated.ts\n",
+    );
+    await writeFile(
+      path.join(tempRoot, "packages/lib/value.generated.ts"),
+      "export const generated = 1;\n",
+    );
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
+  it("does not read git's global excludes file, which Oxlint does not read", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const globalConfig = path.join(tempRoot, "global.gitconfig");
+    const globalIgnore = path.join(tempRoot, "global.ignore");
+
+    await mkdir(path.join(tempRoot, "packages/lib"), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, "packages/lib/value.ts"),
+      "export const value = 1;\n",
+    );
+    runGit(tempRoot, "init", "-q");
+    runGit(tempRoot, "add", ".");
+    await writeFile(globalIgnore, "packages/lib/value.ts\n");
+    await writeFile(
+      globalConfig,
+      `[core]\n\texcludesFile = ${globalIgnore.replaceAll("\\", "/")}\n`,
+    );
+
+    expect(
+      runGit(
+        tempRoot,
+        "-c",
+        `include.path=${globalConfig.replaceAll("\\", "/")}`,
+        "ls-files",
+        "-c",
+        "-i",
+        "--exclude-standard",
+      ),
+    ).toBe("packages/lib/value.ts\n");
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs", [], {
+        GIT_CONFIG_GLOBAL: globalConfig,
+      }),
     ).not.toThrow();
   });
 

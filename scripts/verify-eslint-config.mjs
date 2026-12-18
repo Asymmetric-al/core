@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -206,6 +207,10 @@ async function verifyRetiredConfigFiles() {
       errors.push(
         `Legacy ESLint config is not allowed: ${toRelative(filePath)}`,
       );
+    } else if (/^\.eslintignore$/i.test(name)) {
+      errors.push(
+        `ESLint ignore file must not exist: ${toRelative(filePath)}. Oxlint reads every .eslintignore, so its patterns would take files out of lint without a recorded reason.`,
+      );
     } else if (RETIRED_CONFIG.test(name)) {
       errors.push(
         `Retired lint or format config must not exist: ${toRelative(filePath)}`,
@@ -321,6 +326,47 @@ async function verifyDisableCommentFormat() {
   }
 }
 
+function git(args) {
+  return execFileSync("git", args, {
+    cwd: ROOT,
+    encoding: "utf-8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+async function verifyTrackedSourceNotIgnored() {
+  let listed;
+
+  try {
+    const exclude = git(["rev-parse", "--git-path", "info/exclude"]).trim();
+
+    listed = git([
+      "ls-files",
+      "-z",
+      "--cached",
+      "--ignored",
+      "--exclude-per-directory=.gitignore",
+      ...((await pathExists(path.resolve(ROOT, exclude)))
+        ? [`--exclude-from=${exclude}`]
+        : []),
+    ]);
+  } catch (error) {
+    errors.push(
+      `Cannot list the tracked files git ignores: ${error instanceof Error ? error.message : String(error)}`,
+    );
+
+    return;
+  }
+
+  for (const file of listed.split("\0")) {
+    if (SOURCE_EXTENSIONS.has(path.extname(file))) {
+      errors.push(
+        `Tracked source file is ignored by git: ${file}. Oxlint skips what git ignores, so an ignore file would take this file out of lint without a recorded reason.`,
+      );
+    }
+  }
+}
+
 async function verifyArchitectureRules() {
   const configPath = path.join(ROOT, "oxlint.config.mts");
 
@@ -398,6 +444,7 @@ async function main() {
   await verifyWorkspaceLintConfigs();
   await verifyRetiredConfigFiles();
   await verifyDisableCommentFormat();
+  await verifyTrackedSourceNotIgnored();
   await verifyArchitectureRules();
 
   try {
