@@ -62,19 +62,21 @@ describe("#492 criterion 10: dormant tenantOverrides", () => {
     }
   });
 
-  it("criterion 10: tsc rejects tenantOverrides = {}", () => {
-    const diags = H.typecheck({
-      "acc492-ovr.ts": [
-        'import { resolveEffectiveCapabilities as r } from "./effective-capabilities";',
-        'export const ok = r({ tenantId: "t", sources: [] }, undefined);',
-        'export const bad = r({ tenantId: "t", sources: [] }, {});',
-      ].join("\n"),
+  describe.each(H.COMPILERS)("under %s", (_compiler, typecheck) => {
+    it("criterion 10: tsc rejects tenantOverrides = {}", () => {
+      const diags = typecheck({
+        "acc492-ovr.ts": [
+          'import { resolveEffectiveCapabilities as r } from "./effective-capabilities";',
+          'export const ok = r({ tenantId: "t", sources: [] }, undefined);',
+          'export const bad = r({ tenantId: "t", sources: [] }, {});',
+        ].join("\n"),
+      });
+
+      const mine = diags
+        .filter(H.inCapDir)
+        .map((d) => [d.file.slice(-13), d.line]);
+
+      expect(mine).toEqual([["acc492-ovr.ts", 3]]);
     });
-
-    const mine = diags
-      .filter(H.inCapDir)
-      .map((d) => [d.file.slice(-13), d.line]);
-
-    expect(mine).toEqual([["acc492-ovr.ts", 3]]);
   });
 });
