@@ -1,5 +1,7 @@
 # Handoff: the quality-toolchain migration (AL-2728)
 
+**Status (17 December 2026).** `final-handoff.md` supersedes this file as the handoff of record. This file is kept as history for two reasons: section 6 is the only place that quotes the owner's decisions, which `design.md`, `tasks.md` and `evidence.md` cite by ID, and section 0 records the merge order those documents refer to. Its figures, its order and its next steps are not current; where it and `final-handoff.md` disagree, `final-handoff.md` is right. **Amendment of 17 December 2026 (delegated owner decision D7):** the instruction to delete this file at close-out is withdrawn, because deleting it would orphan those references.
+
 First written on 20 November 2026, when the owner paused the work. Rewritten on 1 December 2026 for the agent that
 resumes it, after develop had moved about 2,300 commits. The pause is over: the stack it waited for has merged.
 
@@ -18,8 +20,8 @@ once (E86). Evidence E85 to E88 records the state of develop at `5ad471c58`. UP-
 Oxlint 1.96.0, Oxfmt 0.81.0 and TSRS 7.1.0-beta.tsrs7, not to the newest releases, because of two upstream
 regressions (decision 6.15, E91). The owner's decisions of the same day are 6.13 and 6.16 to 6.19 (section 6).
 
-The 20 November version of this file is in the git history at `ac61fe5bd`. Delete this file at close-out; the final
-handoff of task CL-1 replaces it.
+The 20 November version of this file is in the git history at `ac61fe5bd`. This file is kept at close-out (amendment of
+17 December 2026, see the status note); `final-handoff.md` supersedes it.
 
 ## 0. Current state and order (12 December 2026)
 
@@ -799,7 +801,7 @@ script no longer runs ESLint. So a check run after step 1 or step 7 cannot show 
 - Run VR-12 on a fresh install, then hold the independent final review.
 - Write the final handoff. Validate and reconcile the OpenSpec change: design section 5 step 4 and E64 get a
   superseded note, and the comment baseline belongs to `ban-source-comments`, outside "No Baseline Remains".
-- Delete this file.
+- Keep this file, with its status note (amendment of 17 December 2026).
 
 ## 8. Resuming
 
