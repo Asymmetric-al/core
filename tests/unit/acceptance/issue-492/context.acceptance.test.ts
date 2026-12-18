@@ -58,38 +58,40 @@ describe("#492 criterion 6: multi-hat resolves only the selected context", () =>
     expect((await H.thrown(two)).code).toBe("multiple_assignments");
   });
 
-  it("criterion 6: tsc rejects AuthenticatedContext, a memberships array or profileRole", () => {
-    const head = [
-      'import { resolveEffectiveCapabilities as r } from "./effective-capabilities";',
-      'import type { AuthenticatedContext } from "../context";',
-      "declare const auth: AuthenticatedContext;",
-    ];
+  describe.each(H.COMPILERS)("under %s", (_compiler, typecheck) => {
+    it("criterion 6: tsc rejects AuthenticatedContext, a memberships array or profileRole", () => {
+      const head = [
+        'import { resolveEffectiveCapabilities as r } from "./effective-capabilities";',
+        'import type { AuthenticatedContext } from "../context";',
+        "declare const auth: AuthenticatedContext;",
+      ];
 
-    const cases = {
-      "acc492-auth.ts": "export const a = r(auth);",
-      "acc492-mem.ts":
-        'export const a = r({ tenantId: "t", sources: [], memberships: auth.memberships });',
-      "acc492-role.ts":
-        'export const a = r({ tenantId: "t", sources: [], profileRole: "admin" });',
-      "acc492-ok.ts": 'export const a = r({ tenantId: "t", sources: [] });',
-    };
+      const cases = {
+        "acc492-auth.ts": "export const a = r(auth);",
+        "acc492-mem.ts":
+          'export const a = r({ tenantId: "t", sources: [], memberships: auth.memberships });',
+        "acc492-role.ts":
+          'export const a = r({ tenantId: "t", sources: [], profileRole: "admin" });',
+        "acc492-ok.ts": 'export const a = r({ tenantId: "t", sources: [] });',
+      };
 
-    const diags = H.typecheck(
-      Object.fromEntries(
-        Object.entries(cases).map(([f, l]) => [f, [...head, l].join("\n")]),
-      ),
-    );
+      const diags = typecheck(
+        Object.fromEntries(
+          Object.entries(cases).map(([f, l]) => [f, [...head, l].join("\n")]),
+        ),
+      );
 
-    const lines = (f: string) =>
-      diags.filter((d) => d.file.endsWith(f)).map((d) => d.line);
+      const lines = (f: string) =>
+        diags.filter((d) => d.file.endsWith(f)).map((d) => d.line);
 
-    for (const f of Object.keys(cases)) {
-      expect(lines(f), f).toEqual(f.endsWith("ok.ts") ? [] : [4]);
-    }
+      for (const f of Object.keys(cases)) {
+        expect(lines(f), f).toEqual(f.endsWith("ok.ts") ? [] : [4]);
+      }
 
-    expect(
-      diags.filter(H.inCapDir).filter((d) => !d.file.includes("acc492-")),
-    ).toEqual([]);
+      expect(
+        diags.filter(H.inCapDir).filter((d) => !d.file.includes("acc492-")),
+      ).toEqual([]);
+    });
   });
 });
 
