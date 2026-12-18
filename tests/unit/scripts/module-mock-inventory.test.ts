@@ -17,8 +17,10 @@ import {
   checkModuleMockInventory,
   classifySpecifier,
   collectModuleMocks,
+  moduleMockLinkFailure,
   moduleMockPolicyFailure,
   moduleMockPolicyOffenders,
+  readTrackedListing,
   scannedTestFiles,
   trackedTestFiles,
   workspacePackageNames,
@@ -28,7 +30,10 @@ const gitEnvironment = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
 );
 
-function gitTree(files: Record<string, string>) {
+function gitTree(
+  files: Record<string, string>,
+  links: Record<string, string> = {},
+) {
   const root = mkdtempSync(path.join(tmpdir(), "module-mock-git-"));
 
   for (const [file, source] of Object.entries(files)) {
@@ -36,32 +41,47 @@ function gitTree(files: Record<string, string>) {
     writeFileSync(path.join(root, file), source);
   }
 
+  for (const [link, target] of Object.entries(links)) {
+    mkdirSync(path.dirname(path.join(root, link)), { recursive: true });
+    symlinkSync(target, path.join(root, link));
+  }
+
   execFileSync("git", ["init", "-q"], {
     cwd: root,
     env: gitEnvironment,
     stdio: "ignore",
   });
-  execFileSync("git", ["add", "--", ...Object.keys(files)], {
-    cwd: root,
-    env: gitEnvironment,
-    stdio: "ignore",
-  });
+  execFileSync(
+    "git",
+    ["add", "--", ...Object.keys(files), ...Object.keys(links)],
+    {
+      cwd: root,
+      env: gitEnvironment,
+      stdio: "ignore",
+    },
+  );
 
   return root;
 }
 
-function runPolicy(files: Record<string, string>) {
+function runPolicy(
+  files: Record<string, string>,
+  links: Record<string, string> = {},
+) {
   const script = "scripts/verify/module-mock-inventory.mts";
 
-  const root = gitTree({
-    "package.json": JSON.stringify({ workspaces: [] }),
-    [script]: readFileSync(script, "utf-8"),
-    "scripts/lib/format-source.mts": readFileSync(
-      "scripts/lib/format-source.mts",
-      "utf-8",
-    ),
-    ...files,
-  });
+  const root = gitTree(
+    {
+      "package.json": JSON.stringify({ workspaces: [] }),
+      [script]: readFileSync(script, "utf-8"),
+      "scripts/lib/format-source.mts": readFileSync(
+        "scripts/lib/format-source.mts",
+        "utf-8",
+      ),
+      ...files,
+    },
+    links,
+  );
 
   const modules = path.join(root, "node_modules");
 
@@ -1351,6 +1371,49 @@ describe("module mock discovery", () => {
     }
   });
 
+  it("takes a tracked link or submodule from the index listing as an offender and never as a file to read", () => {
+    const blob = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+
+    const { files, links } = readTrackedListing(
+      [
+        `100644 ${blob} 0\ttests/unit/a.test.ts`,
+        `120000 ${blob} 0\ttests/unit/linked`,
+        `120000 ${blob} 0\ttests/unit/x.test.ts`,
+        `160000 ${blob} 0\tpackages/api/tests/vendor`,
+        `120000 ${blob} 0\t__mocks__`,
+        `120000 ${blob} 0\tpackages/ui/src/a\nb`,
+        `100755 ${blob} 0\tpackages/api/tests/run.ts`,
+        `100644 ${blob} 0\tpackages/api/src/admin.ts`,
+        "",
+      ].join("\0"),
+    );
+
+    expect(files).toEqual([
+      "packages/api/tests/run.ts",
+      "tests/unit/a.test.ts",
+    ]);
+    expect(links).toEqual([
+      { file: "tests/unit/linked", kind: "link" },
+      { file: "tests/unit/x.test.ts", kind: "link" },
+      { file: "packages/api/tests/vendor", kind: "submodule" },
+      { file: "__mocks__", kind: "link" },
+      { file: "packages/ui/src/a\nb", kind: "link" },
+    ]);
+
+    const lines = moduleMockLinkFailure(links);
+
+    expect(lines.slice(0, -1)).toEqual([
+      "tests/unit/linked tracked link",
+      "tests/unit/x.test.ts tracked link",
+      "packages/api/tests/vendor tracked submodule",
+      "__mocks__ tracked link",
+      String.raw`packages/ui/src/a\nb tracked link`,
+    ]);
+    expect(lines.at(-1)).toMatch(/link or submodule/u);
+    expect(lines.at(-1)).toMatch(/without the module mock gate reading it/u);
+    expect(moduleMockLinkFailure([])).toEqual([]);
+  });
+
   it("fails the --policy entry with the located line of an offender in a temporary tree", () => {
     const result = runPolicy({
       "tests/unit/probe.test.ts": `import { vi } from "vitest";\nvi.mock("./target");\n`,
@@ -1374,6 +1437,42 @@ describe("module mock discovery", () => {
       expect(result.stderr.split("\n")[0]).toBe(
         String.raw`tests/unit/a\nb.test.ts:2:1 vi.mock ./target core-internal`,
       );
+    },
+    30_000,
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "fails the --policy entry on each tracked link in the scanned trees without reading through it",
+    () => {
+      const clean = `import { vi } from "vitest";\nvi.mock("next/headers");\n`;
+
+      const unlinked = runPolicy({ "tests/unit/clean.test.ts": clean });
+
+      expect(unlinked.status).toBe(0);
+      expect(unlinked.stdout).toMatch(/^Module mock inventory: 1 entries/u);
+
+      const result = runPolicy(
+        {
+          "tests/unit/clean.test.ts": clean,
+          "docs/linked/core.test.ts": `import { vi } from "vitest";\nvi.mock("@asym/api/shared/http-errors");\n`,
+        },
+        {
+          "tests/unit/linked": "../../docs/linked",
+          "tests/unit/gone.test.ts": "../../docs/missing.test.ts",
+          __mocks__: "docs/linked",
+        },
+      );
+
+      const lines = result.stderr.trimEnd().split("\n");
+
+      expect(result.status).toBe(1);
+      expect(lines.slice(0, -1)).toEqual([
+        "__mocks__ tracked link",
+        "tests/unit/gone.test.ts tracked link",
+        "tests/unit/linked tracked link",
+      ]);
+      expect(lines.at(-1)).toMatch(/link or submodule/u);
+      expect(result.stderr).not.toMatch(/ENOENT|EISDIR|Error/u);
     },
     30_000,
   );
