@@ -19,7 +19,14 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   `no-restricted-imports` tiers, `core/no-comments`, `core-testing/no-mock-evasion`,
   `own-api/no-direct-call` and `tenant-navigation/*`. Keep reasons for
   overrides and ignores in config data. `bun run verify:eslint` rejects
-  per-workspace `eslint.config.mjs` files.
+  per-workspace `eslint.config.mjs` files. It rejects an `.eslintignore`
+  file in every folder it checks, because Oxlint reads one at every level.
+  It fails for each tracked JavaScript or TypeScript file that a
+  `.gitignore` or the repository's `info/exclude` matches, because Oxlint
+  skips that file. It rejects, in every source file it checks, a block
+  comment whose first word is `eslint`, such as
+  `/* eslint shadcn/no-restyle: "off" */`, because in a UI workspace the UI
+  bridge would apply it as rule settings.
 - **Pinned tools:** Keep Ultracite, Oxlint, Oxfmt and TSRS together at the
   versions in `package.json` and `bun.lock`. Keep the anti-slop alias crash
   patch in `tooling/quality/patches/` until an approved upstream version

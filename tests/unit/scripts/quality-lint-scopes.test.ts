@@ -2282,18 +2282,18 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 158 rules restored in root tests (VR-4)",
+    "enforces the 161 rules restored in root tests (VR-4)",
     () => {
-      expect(new Set(testRules.map(({ rule }) => rule)).size).toBe(158);
+      expect(new Set(testRules.map(({ rule }) => rule)).size).toBe(161);
       expect(seedMisses(testRules)).toEqual([]);
     },
     2 * timeout,
   );
 
   it(
-    "enforces all 81 rules restored outside the root test tree (VR-4)",
+    "enforces all 84 rules restored outside the root test tree (VR-4)",
     () => {
-      expect(new Set(workspaceRules.map(({ rule }) => rule)).size).toBe(81);
+      expect(new Set(workspaceRules.map(({ rule }) => rule)).size).toBe(84);
       expect(seedMisses(workspaceRules)).toEqual([]);
     },
     2 * timeout,
