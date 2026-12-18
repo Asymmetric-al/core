@@ -60,7 +60,8 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   5. for a migration, the replay
      (`node scripts/verify/supabase-migrations.mjs`) and your own real-stack
      suites;
-  6. `bun run ci:preflight -- --fast`, which `git push` runs too.
+  6. the fast profile (`bun run ci:preflight -- --fast`), which `git push`
+     runs itself: do not run it separately before a push.
 - Do not run `bun run test:unit`, `bun run test:acceptance`, `bun run check`
   or `bun run ci:preflight` without `--fast` on a machine you share with other
   agents. These commands can monopolize the machine and fail under load.
@@ -71,12 +72,15 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   blocking stages (`-- --full` compiles every app). A push to `production`
   runs it, the Core factory's publish step runs it, and you may run it on a
   machine you do not share. It is not required before a pull request.
-- Push gate: `git push` runs the fast profile (`bun run ci:preflight -- --fast`):
-  formatting of the changed files, repository lint (`bun run lint`),
+- Push gate: `git push` runs the fast profile (`bun run ci:preflight -- --fast`)
+  automatically, so do not run it yourself first: formatting of the changed
+  files, lint of the changed files and the affected workspaces (the whole
+  repository when lint configuration or shared lint tooling changes),
   typecheck of the affected workspaces, and the verifiers whose inputs the
   push changed (it prints a skip line for the others). It runs no unit, acceptance or build stage and
-  skips `skills:verify`, `verify:eslint` and `verify:supabase-client-inventory`.
-  Required CI runs the suites and those verifiers on every pull request,
+  skips `skills:verify`, `verify:eslint`, `verify:comments` and
+  `verify:supabase-client-inventory`. Required CI runs the suites, the
+  whole-repository lint and those verifiers on every pull request,
   and the build when the change calls for one. The shadcn upstream review
   is a separate manual check. A release to `production` runs
   `-- --full`, and so does any other authorized push to it;
@@ -199,7 +203,7 @@ lower class than the classifier recommends.
 ## Minimal examples
 
 - Branch name: `feature/AL-123-add-metrics-card`
-- Local check before a push: `bun run ci:preflight -- --fast`
+- Push gate: `git push` (it runs `bun run ci:preflight -- --fast` itself)
 
 ## Common mistakes / pitfalls
 

@@ -109,14 +109,13 @@ affected tests, then stage again. See the [quality rulebook](../../ai/rules/code
 
 ```bash
 # Local checks sized by the change (docs/ai/rules/general.md, CI gate): the
-# tests that name a file you changed, then the fast profile, which git push
-# runs too. --run runs the test files of the root Vitest configuration and
-# prints the others as "not run here": run each of those with its own runner.
-# Required CI runs the whole suites on every push to a same-repository pull
-# request; the full profile (bun run ci:preflight) is for a machine you do not
-# share.
+# tests that name a file you changed. git push then runs the fast profile
+# (bun run ci:preflight -- --fast) itself, so do not run it separately. --run
+# runs the test files of the root Vitest configuration and prints the others
+# as "not run here": run each of those with its own runner. Required CI runs
+# the whole suites on every push to a same-repository pull request; the full
+# profile (bun run ci:preflight) is for a machine you do not share.
 node scripts/verify/tests-naming-changes.mjs --run
-bun run ci:preflight -- --fast
 
 # After font asset or loader changes, in Linux/WSL with Playwright Chromium
 bun run verify:fonts:offline
@@ -240,7 +239,8 @@ import type { MetricCardProps } from "./metric-card";
 ## Turborepo Workflow
 
 Turbo orchestrates workspace tasks. For the complete lint gate, use the
-root script that CI and fast preflight run.
+root script that CI runs; the fast preflight runs its parts on what a push
+changed.
 
 ### Common Commands
 
