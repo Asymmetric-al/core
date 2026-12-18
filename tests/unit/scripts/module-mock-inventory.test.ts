@@ -160,7 +160,7 @@ describe("MK-1 module mock inventory", () => {
     ).toBe("external-boundary");
   });
 
-  it("classifies a root-relative, absolute or file URL path as Core-owned unless it reaches an external package through node_modules", () => {
+  it("classifies a root-relative, absolute or lower-case file: URL path as Core-owned unless it reaches an external package through node_modules", () => {
     expect(classifySpecifier("/packages/api/src/shared/http-errors.ts")).toBe(
       "core-internal",
     );
