@@ -3,11 +3,8 @@ import path from "node:path";
 
 import ts from "typescript";
 
-import {
-  FIXTURE_PATHS,
-  inNativeScratch,
-  runNativeCompiler,
-} from "./generated-client-fixture";
+import { inNativeScratch } from "../../../setup/native-compiler";
+import { FIXTURE_PATHS, runNativeCompiler } from "./generated-client-fixture";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
