@@ -17,7 +17,11 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   combining Ultracite core and anti-slop with scoped React, Next.js and
   Vitest rules, five TanStack Query rules and Playwright. Core adds
   `no-restricted-imports` tiers, `core/no-comments`, `core-testing/no-mock-evasion`,
-  `own-api/no-direct-call` and `tenant-navigation/*`. Keep reasons for
+  `core-testing/no-test-seam`, `own-api/no-direct-call` and `tenant-navigation/*`.
+  `core-testing/no-test-seam` lets only tests use the seven test seams listed
+  in `tooling/quality/no-mock-evasion.mjs`, which build a stand-in auth or
+  tenant reader or swap a resource for a whole async context; outside the
+  test paths only the file that defines a seam may use it. Keep reasons for
   overrides and ignores in config data. `bun run verify:eslint` rejects
   per-workspace `eslint.config.mjs` files. It rejects an `.eslintignore`
   file in every folder it checks, because Oxlint reads one at every level.
