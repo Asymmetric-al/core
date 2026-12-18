@@ -247,6 +247,151 @@ export function evadeThroughVitest() {
   );
 
   it(
+    "rejects each aliased, computed or namespace form it reads as a call when the call is written with new",
+    () => {
+      const samples = new Map<string, string>([
+        [
+          "tests/unit/mk1-new-alias.test.ts",
+          `import { expect, test, vi, vi as renamedVi } from "vitest";
+
+new renamedVi.mock("./target");
+
+new vi["mock"]("./target");
+
+const alias = vi;
+const transitive = alias;
+const { doMock } = vi;
+const extracted = vi.mock;
+
+function deferredInstall() {
+  new laterAlias.doMock("./target");
+}
+
+const laterAlias = vi;
+
+test("evades via aliases with new", () => {
+  let destructured: typeof vi.doMock = () => vi;
+  ({ doMock: destructured } = vi);
+  new alias.mock("./target");
+  new transitive["doMock"]("./target");
+  new doMock("./target");
+  new extracted("./target");
+  new (0, vi.doMock)("./target");
+  new (0, vi).doMock("./target");
+  new vi.doMock.call(null, "./target");
+  new destructured("./target");
+  deferredInstall();
+  expect(true).toBe(true);
+});
+`,
+        ],
+        [
+          "tests/unit/mk1-new-vitest-ns.test.ts",
+          `import * as testApi from "vitest";
+
+const { vi: renamed } = testApi;
+
+testApi.test("evades via vitest namespace with new", async () => {
+  new testApi.vi.mock("./target");
+  new renamed.doMock("./target");
+  const dynamicVitest = await import("vitest");
+  new dynamicVitest.vi.mock("./target");
+  await import("vitest").then(({ vi: promisedVi }) => new promisedVi.doMock("./target"));
+  await import("vitest").then(({ vi: { doMock: promisedDoMock } }) => new promisedDoMock("./target"));
+  testApi.expect(true).toBe(true);
+});
+`,
+        ],
+        [
+          "tests/unit/mk1-new-spy-ns.test.ts",
+          `import * as subject from "./subject";
+import * as testApi from "vitest";
+import { expect, test, vi } from "vitest";
+
+const aliasedSubject = subject;
+const { spyOn } = vi;
+
+test("evades via module namespace spyOn with new", async () => {
+  new vi.spyOn(subject, "run");
+  new vi.spyOn(aliasedSubject, "run");
+  new testApi.vi.spyOn(subject, "run");
+  new spyOn(subject, "run");
+  const dynamic = await import("./subject");
+  new vi.spyOn(dynamic, "run");
+  const actual = await vi.importActual("./subject");
+  new vi.spyOn(actual, "run");
+  await import("./subject").then((mod) => new vi.spyOn(mod, "run"));
+  let outerTarget = subject;
+
+  function resetLater() {
+    outerTarget = { run: () => 0 };
+  }
+
+  new vi.spyOn(outerTarget, "run");
+  resetLater();
+  expect(true).toBe(true);
+});
+`,
+        ],
+        [
+          "tests/unit/mk1-new-vitest-export.ts",
+          `import * as testApi from "vitest";
+import { vitest, vitest as renamed } from "vitest";
+
+const alias = vitest;
+
+export function evadeThroughVitest() {
+  new renamed.mock("./target");
+  new alias.doMock("./target");
+  new testApi.vitest.mock("./target");
+}
+`,
+        ],
+      ]);
+
+      const diagnostics = lintSamples(directory, samples, 1);
+
+      const aliased = "aliased or destructured";
+      const framework = "namespace import of vitest";
+      const spy = "namespace import with spyOn";
+
+      const reasons = (file: string) =>
+        diagnostics
+          .filter(
+            (row) =>
+              row.filename === file &&
+              row.code === "core-testing(no-mock-evasion)",
+          )
+          .map(
+            (row) =>
+              [aliased, framework, spy].find((reason) =>
+                row.message.includes(reason),
+              ) ?? row.message,
+          );
+
+      expect(reasons("tests/unit/mk1-new-alias.test.ts")).toEqual(
+        Array.from({ length: 11 }, () => aliased),
+      );
+      expect(reasons("tests/unit/mk1-new-vitest-ns.test.ts")).toEqual([
+        framework,
+        aliased,
+        framework,
+        aliased,
+        aliased,
+      ]);
+      expect(reasons("tests/unit/mk1-new-spy-ns.test.ts")).toEqual(
+        Array.from({ length: 8 }, () => spy),
+      );
+      expect(reasons("tests/unit/mk1-new-vitest-export.ts")).toEqual([
+        aliased,
+        aliased,
+        framework,
+      ]);
+    },
+    timeout,
+  );
+
+  it(
     "rejects an aliased vi in the helper trees the module mock gate reads, outside the two lint-ignored fixture folders",
     () => {
       const evasion = `import { vi } from "vitest";

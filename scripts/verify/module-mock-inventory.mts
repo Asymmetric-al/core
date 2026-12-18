@@ -354,21 +354,21 @@ export function collectModuleMocks(
     };
 
     const visit = (node: ts.Node) => {
-      const callee = ts.isCallExpression(node)
-        ? unwrap(node.expression)
-        : undefined;
+      const invocation =
+        ts.isCallExpression(node) || ts.isNewExpression(node)
+          ? node
+          : undefined;
 
-      if (
-        callee &&
-        ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(callee)
-      ) {
+      const callee = invocation ? unwrap(invocation.expression) : undefined;
+
+      if (invocation && callee && ts.isPropertyAccessExpression(callee)) {
+        const args = invocation.arguments ?? [];
         const receiver = unwrap(callee.expression);
         const methodName = callee.name.text;
 
         if (ts.isIdentifier(receiver) && MOCK_RECEIVERS.has(receiver.text)) {
           if (MOCK_METHODS.has(methodName)) {
-            const firstArg = node.arguments[0];
+            const firstArg = args[0];
             const unwrappedArg = firstArg ? unwrap(firstArg) : null;
             let specifier: string | null = null;
 
@@ -402,7 +402,7 @@ export function collectModuleMocks(
               category: classifySpecifier(specifier),
             });
           } else if (methodName === "spyOn") {
-            const firstArg = node.arguments[0];
+            const firstArg = args[0];
             const unwrappedArg = firstArg ? unwrap(firstArg) : null;
 
             const binding =

@@ -741,6 +741,179 @@ describe("design L6 module mock policy", () => {
     ]);
   });
 
+  it("reads a mock or a spy written with new exactly as the call", () => {
+    const inventory = scan({
+      "tests/unit/constructed.test.ts": [
+        `import * as fs from "node:fs";`,
+        `import { jest } from "@jest/globals";`,
+        `import { vi, vitest } from "vitest";`,
+        `const errors = await import("@asym/api/shared/http-errors");`,
+        `new vi.spyOn(fs, "readFileSync");`,
+        `new vi.spyOn(errors, "toErrorResponse");`,
+        `new vitest.spyOn(fs, "existsSync");`,
+        `new jest.spyOn(errors, "toErrorResponse");`,
+        `new vi.mock("@asym/api/shared/http-errors", () => ({}));`,
+        `new vitest.doMock("@asym/api/admin", () => ({}));`,
+        `new jest.unstable_mockModule("@asym/auth/context", () => ({}));`,
+        `new (vi.spyOn as typeof vi.spyOn)(fs, "readFileSync");`,
+        `new vi.spyOn!(errors, "toErrorResponse");`,
+        `new (vi.mock satisfies typeof vi.mock)("./helper", () => ({}));`,
+        `new (<typeof vi.doMock>vi.doMock)("../lib/auth", () => ({}));`,
+        `new (vi.spyOn<typeof fs, "readFileSync">)(fs, "readFileSync");`,
+        `new (vi as typeof vi).spyOn((fs as typeof fs), "existsSync");`,
+        `new vi.mock(import("@/lib/client"), () => ({}));`,
+        `new vi.spyOn(console, "error");`,
+        `new vi.mock("next/headers");`,
+      ].join("\n"),
+      "tests/unit/scripts/helper.mjs": [
+        `import * as errors from "@asym/api/shared/http-errors";`,
+        `import { vi } from "vitest";`,
+        `export const spy = new vi.spyOn(errors, "toErrorResponse");`,
+      ].join("\n"),
+    });
+
+    expect(
+      inventory.entries.map(
+        ({ file, line, kind, method, specifier, category }) => ({
+          file,
+          line,
+          kind,
+          method,
+          specifier,
+          category,
+        }),
+      ),
+    ).toEqual([
+      ...[
+        {
+          line: 5,
+          kind: "namespace-spy",
+          method: "vi.spyOn",
+          specifier: "node:fs",
+          category: "external-boundary",
+        },
+        {
+          line: 6,
+          kind: "namespace-spy",
+          method: "vi.spyOn",
+          specifier: "@asym/api/shared/http-errors",
+          category: "core-internal",
+        },
+        {
+          line: 7,
+          kind: "namespace-spy",
+          method: "vitest.spyOn",
+          specifier: "node:fs",
+          category: "external-boundary",
+        },
+        {
+          line: 8,
+          kind: "namespace-spy",
+          method: "jest.spyOn",
+          specifier: "@asym/api/shared/http-errors",
+          category: "core-internal",
+        },
+        {
+          line: 9,
+          kind: "module-mock",
+          method: "vi.mock",
+          specifier: "@asym/api/shared/http-errors",
+          category: "core-internal",
+        },
+        {
+          line: 10,
+          kind: "module-mock",
+          method: "vitest.doMock",
+          specifier: "@asym/api/admin",
+          category: "core-internal",
+        },
+        {
+          line: 11,
+          kind: "module-mock",
+          method: "jest.unstable_mockModule",
+          specifier: "@asym/auth/context",
+          category: "core-internal",
+        },
+        {
+          line: 12,
+          kind: "namespace-spy",
+          method: "vi.spyOn",
+          specifier: "node:fs",
+          category: "external-boundary",
+        },
+        {
+          line: 13,
+          kind: "namespace-spy",
+          method: "vi.spyOn",
+          specifier: "@asym/api/shared/http-errors",
+          category: "core-internal",
+        },
+        {
+          line: 14,
+          kind: "module-mock",
+          method: "vi.mock",
+          specifier: "./helper",
+          category: "core-internal",
+        },
+        {
+          line: 15,
+          kind: "module-mock",
+          method: "vi.doMock",
+          specifier: "../lib/auth",
+          category: "core-internal",
+        },
+        {
+          line: 16,
+          kind: "namespace-spy",
+          method: "vi.spyOn",
+          specifier: "node:fs",
+          category: "external-boundary",
+        },
+        {
+          line: 17,
+          kind: "namespace-spy",
+          method: "vi.spyOn",
+          specifier: "node:fs",
+          category: "external-boundary",
+        },
+        {
+          line: 18,
+          kind: "module-mock",
+          method: "vi.mock",
+          specifier: "@/lib/client",
+          category: "core-internal",
+        },
+        {
+          line: 20,
+          kind: "module-mock",
+          method: "vi.mock",
+          specifier: "next/headers",
+          category: "external-boundary",
+        },
+      ].map((entry) => ({ file: "tests/unit/constructed.test.ts", ...entry })),
+      {
+        file: "tests/unit/scripts/helper.mjs",
+        line: 3,
+        kind: "namespace-spy",
+        method: "vi.spyOn",
+        specifier: "@asym/api/shared/http-errors",
+        category: "core-internal",
+      },
+    ]);
+    expect(
+      moduleMockPolicyOffenders(inventory).map(({ file, line }) => [
+        file,
+        line,
+      ]),
+    ).toEqual([
+      ...[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map((line) => [
+        "tests/unit/constructed.test.ts",
+        line,
+      ]),
+      ["tests/unit/scripts/helper.mjs", 3],
+    ]);
+  });
+
   it("reads a mock or a spy whose method name is written with an escaped letter in a file that holds no other mock text", () => {
     const offenders = moduleMockPolicyOffenders(
       scan({
