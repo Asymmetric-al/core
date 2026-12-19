@@ -9,6 +9,7 @@ import {
   PROJECTS,
   parseVercelEnvEntries,
 } from "./vercel-production-readiness.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
 
@@ -147,7 +148,7 @@ export function collectVercelEnvInventory({ scope, environments }) {
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (invokedDirectly(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2));
   const inventory = collectVercelEnvInventory(args);
   console.log(formatVercelEnvInventory(inventory));

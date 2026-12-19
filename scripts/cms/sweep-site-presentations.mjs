@@ -12,6 +12,7 @@ import {
 import { uuidKey } from "./lib/site-presentation-records.mjs";
 import { scrubbed } from "./lib/sweep-output.mjs";
 import { adminAppDir } from "./lib/paths.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const SWEEP_ROLE = "cms_runtime";
 
@@ -131,7 +132,7 @@ async function main() {
   }
 }
 
-if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
+if (invokedDirectly(import.meta.url)) {
   try {
     await main();
   } catch (error) {

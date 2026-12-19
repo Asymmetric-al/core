@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { z } from "zod";
 
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
+
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 
 export const inventoryFile = "tooling/quality/program-inventory.json";
@@ -1073,7 +1075,7 @@ async function main(argv: readonly string[]) {
   return 1;
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   try {
     process.exitCode = await main(process.argv.slice(2));
   } catch (error) {

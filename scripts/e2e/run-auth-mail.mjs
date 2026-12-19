@@ -24,6 +24,7 @@ import {
   LOOPBACK_DATABASE_HOSTS,
   isLoopbackDatabaseUrl,
 } from "../../packages/env/src/database-url.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 
@@ -198,9 +199,6 @@ function main(args) {
   return run.status ?? 1;
 }
 
-const invokedDirectly =
-  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
-
-if (invokedDirectly) {
+if (invokedDirectly(import.meta.url)) {
   process.exit(main(process.argv.slice(2)));
 }

@@ -26,6 +26,7 @@ import {
   requireDisposableDatabase,
   requireDisposableTarget,
 } from "./lib/environment-marker.mjs";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const PINNED_SUPABASE_CLI_VERSION = "2.121.0";
 const forcePinned = process.env.SUPABASE_CLI_FORCE_PINNED === "1";
@@ -409,9 +410,6 @@ export function main(args = process.argv.slice(2)) {
   return result.status ?? 1;
 }
 
-const invokedDirectly =
-  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
-
-if (invokedDirectly) {
+if (invokedDirectly(import.meta.url)) {
   process.exit(main());
 }

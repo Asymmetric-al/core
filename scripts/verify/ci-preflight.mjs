@@ -1,13 +1,14 @@
 import { execFileSync, spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import {
   BUILD_APPS,
   readCompilationChanges,
   resolveCompilation,
 } from "./ci-build-policy.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -852,10 +853,7 @@ async function main() {
   return 0;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     process.exitCode = await main();
   } catch (error) {

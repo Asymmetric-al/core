@@ -18,6 +18,11 @@ function runScanner(files: Record<string, string>) {
     const scanner = path.join(root, "scripts/verify/data-boundary-check.mjs");
     mkdirSync(path.dirname(scanner), { recursive: true });
     copyFileSync("scripts/verify/data-boundary-check.mjs", scanner);
+    mkdirSync(path.join(root, "scripts/lib"), { recursive: true });
+    copyFileSync(
+      "scripts/lib/invoked-directly.mjs",
+      path.join(root, "scripts/lib/invoked-directly.mjs"),
+    );
 
     for (const [file, content] of Object.entries(files)) {
       const target = path.join(root, file);

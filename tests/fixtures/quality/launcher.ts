@@ -32,6 +32,11 @@ export const policyFiles = [
   "tests/fixtures/base-ui-compliance/tsconfig.json",
 ];
 
+export const launcherFiles = [
+  "tooling/quality/lint.mts",
+  "scripts/lib/invoked-directly.mjs",
+];
+
 export const launcher = path.join(root, "tooling/quality/lint.mts");
 export const timeout = 120_000;
 
@@ -100,7 +105,7 @@ export function policyFixture() {
     "junction",
   );
 
-  for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
+  for (const file of [...policyFiles, ...launcherFiles]) {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     copyFileSync(path.join(root, file), path.join(directory, file));
   }

@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../../scripts/lib/invoked-directly.mjs";
 
 const root = realpathSync(fileURLToPath(new URL("../../", import.meta.url)));
 
@@ -31,6 +32,6 @@ export function run(args: readonly string[]): number {
   return result.status ?? 1;
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = run(process.argv.slice(2));
 }

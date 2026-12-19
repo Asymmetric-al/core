@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 
 import { inspectCutover } from "../../packages/api/src/domains/website-health.ts";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export async function runCheckDomainCutover(args, deps) {
   const argv = args ?? process.argv.slice(2);
@@ -53,6 +54,6 @@ export async function runCheckDomainCutover(args, deps) {
   }
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = await runCheckDomainCutover();
 }

@@ -29,6 +29,7 @@ import {
   waitForQuietMachine,
 } from "./run-n2-on-proof.mts";
 import type { StackValues } from "./run-n2-on-proof.mts";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const GUEST_GIVING_PORTS = {
   donor: Number(process.env.GUEST_GIVING_DONOR_PORT || 3165),
@@ -1761,7 +1762,7 @@ export async function main(
   return result;
 }
 
-if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
+if (invokedDirectly(import.meta.url)) {
   try {
     process.exit(await main());
   } catch (error) {

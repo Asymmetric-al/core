@@ -16,6 +16,7 @@ import { z } from "zod";
 import policy from "../../../oxlint.config.mts";
 import {
   invoke,
+  launcherFiles,
   policyFiles,
   removeFixture,
   root,
@@ -190,7 +191,7 @@ let fail: ReturnType<typeof lint>;
 let clean: ReturnType<typeof lint>;
 
 beforeAll(() => {
-  for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
+  for (const file of [...policyFiles, ...launcherFiles]) {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     copyFileSync(path.join(root, file), path.join(directory, file));
   }

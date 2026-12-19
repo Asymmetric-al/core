@@ -84,6 +84,10 @@ function runPolicy(
         "scripts/lib/format-source.mts",
         "utf-8",
       ),
+      "scripts/lib/invoked-directly.mjs": readFileSync(
+        "scripts/lib/invoked-directly.mjs",
+        "utf-8",
+      ),
       ...files,
     },
     links,

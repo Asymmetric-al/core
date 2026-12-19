@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export function realPath(file) {
   const missing = [];
@@ -603,18 +604,6 @@ function main() {
   return response.exit;
 }
 
-function invokedDirectly() {
-  if (!process.argv[1]) {
-    return false;
-  }
-
-  try {
-    return realpathSync(path.resolve(process.argv[1])) === import.meta.filename;
-  } catch {
-    return false;
-  }
-}
-
-if (invokedDirectly()) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = main();
 }
