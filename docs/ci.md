@@ -1048,18 +1048,26 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   required checks (`ALLGREEN`), at most 3 entries built at once and 5 merged
   together, a wait of 1 minute for a first entry, and a check timeout of 120
   minutes. A pull request whose eight contexts passed is added with **Merge
-  when ready** or `gh pr merge <number>`; GitHub refuses a direct merge.
-  While its checks are still pending, `gh pr merge <number>` is refused with
-  "Auto merge is not allowed for this repository" (seen on 2026-12-19: the
-  repository setting `allow_auto_merge` is `false`), so add it after they
-  pass. For each entry GitHub pushes a
+  when ready**; GitHub refuses a direct merge. From a shell, add it through
+  the API, bound to the head that was checked:
+  `gh api graphql -f query='mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{position}}}' -f id="$(gh pr view <number> --json id --jq .id)" -f sha=<head commit>`.
+  `gh pr merge <number>` was refused both times it was tried on 2026-12-19,
+  with "Auto merge is not allowed for this repository" (the repository
+  setting `allow_auto_merge` is `false`): once while required checks were
+  pending, and once with all eight green and the non-required `test-e2e`
+  failed. For each entry GitHub pushes a
   `gh-readonly-queue/develop/...` branch that holds `develop`, the entries
   ahead of it and the pull request, and `ci.yml`, `ci-integration.yml`,
   `local-supabase.yml` and `api-contract.yml` run on it under `merge_group`
   and report the eight contexts; `test-e2e` is skipped there by design. So a
   pull request is tested against the `develop` it merges into without a
   manual branch update and a second run of its own checks. A failed or
-  timed-out entry leaves the queue and its pull request stays open. Readback:
+  timed-out entry leaves the queue and its pull request stays open. The
+  first entry, #3332, joined at 17:36:46Z on 2026-12-19 and was merged at
+  18:14:15Z as `b9d878e27b`, the commit the queue had tested: the eight
+  contexts reported `success` on it, and `test-e2e` and `e2e-gate` were
+  skipped. The push of that commit to `develop` then started the same
+  workflows on it once more. Readback:
   `gh api repos/Asymmetric-al/core/rules/branches/develop --jq '.[].type'`
   prints `merge_queue`, and
   `gh api repos/Asymmetric-al/core/branches/develop/protection --jq .required_status_checks.strict`
