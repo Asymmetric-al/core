@@ -1012,7 +1012,7 @@ required. Those two sets must not be conflated.
 
 Verified through the GitHub branch-protection API on 2026-12-19:
 
-- `develop` uses strict status checks and requires eight contexts:
+- `develop` requires eight contexts:
   `ci-gate`, `e2e-smoke-gate`, `migrate`, `smoke`, `local-supabase`,
   `local-supabase-auth-mail-a`, `local-supabase-auth-mail-b` and
   `api-contract`. `ci-gate` comes from `ci.yml`; `e2e-smoke-gate`, `migrate`
@@ -1040,6 +1040,32 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   design. `docs/ai/rules/testing.md` lists the rules and the guard's known
   limits (its run-line scan is a denylist, and work under exactly
   `failure()` is accepted).
+- `develop` merges through GitHub's merge queue, read back on 2026-12-19.
+  The classic rule no longer asks a branch to be up to date
+  (`required_status_checks.strict` is `false`); the repository ruleset
+  `develop merge queue` (id 29991479, active, no bypass actor) requires the
+  queue in its place. Its settings: merge commits, every entry must pass the
+  required checks (`ALLGREEN`), at most 3 entries built at once and 5 merged
+  together, a wait of 1 minute for a first entry, and a check timeout of 120
+  minutes. A pull request whose eight contexts passed is added with **Merge
+  when ready** or `gh pr merge <number>`; GitHub refuses a direct merge.
+  While its checks are still pending, `gh pr merge <number>` is refused with
+  "Auto merge is not allowed for this repository" (seen on 2026-12-19: the
+  repository setting `allow_auto_merge` is `false`), so add it after they
+  pass. For each entry GitHub pushes a
+  `gh-readonly-queue/develop/...` branch that holds `develop`, the entries
+  ahead of it and the pull request, and `ci.yml`, `ci-integration.yml`,
+  `local-supabase.yml` and `api-contract.yml` run on it under `merge_group`
+  and report the eight contexts; `test-e2e` is skipped there by design. So a
+  pull request is tested against the `develop` it merges into without a
+  manual branch update and a second run of its own checks. A failed or
+  timed-out entry leaves the queue and its pull request stays open. Readback:
+  `gh api repos/Asymmetric-al/core/rules/branches/develop --jq '.[].type'`
+  prints `merge_queue`, and
+  `gh api repos/Asymmetric-al/core/branches/develop/protection --jq .required_status_checks.strict`
+  prints `false`. `docs/ops/archon-vm100-factory-runbook.md` ("Merge queue on
+  develop") holds the order for turning it on and off and what the factory
+  needs.
 - `production` uses strict status checks and requires `ci-gate`, `e2e-gate`,
   `e2e-smoke-gate`, `migrate`, `release-source-gate`, and `smoke`.
 - Both branches enforce administrators and disable force pushes and deletion.
