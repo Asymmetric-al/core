@@ -5,6 +5,7 @@ import type {
   Json,
   JsonObject,
   RpcArgs,
+  RpcClient,
   RpcFunctionName,
 } from "@asym/database/types";
 import { z } from "zod";
@@ -67,8 +68,10 @@ async function callLinks<FnName extends RpcFunctionName>(
     throw new ProtectedLinksUnavailableError();
   }
 
+  const functions: RpcClient = client;
+
   try {
-    const { data, error } = await client.rpc(name, rpcArgs(name, args));
+    const { data, error } = await functions.rpc(name, rpcArgs(name, args));
 
     if (error) {
       throw new ProtectedLinksUnavailableError();
