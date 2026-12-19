@@ -20,8 +20,10 @@ historical; this is the current compiler and tsconfig policy.
 Exact tested versions belong to manifests and `bun.lock`. The
 [toolchain verifier](../../scripts/verify/typescript-toolchain.mjs) checks
 installed identities, the root command, all workspace compiler declarations,
-that tsrs ports the pinned release, that no manifest script runs a compiler
-except through the launcher, the parser's physical API resolution and the
+that tsrs ports the pinned release, that no manifest script names `tsc` or
+`tsgo` (so none runs a compiler except through the launcher, behind a wrapper
+or not), that each Next app's `typecheck` script starts with `next typegen &&`
+and then runs the launcher, the parser's physical API resolution and the
 editor SDK. It runs inside
 `verify:workspace-contract` and therefore normal preflight and CI.
 [Compatibility tests](../../tests/unit/scripts/typescript-toolchain.test.ts)
@@ -56,7 +58,7 @@ upstream parser or editor APIs change.
 The live presets under `tooling/typescript-config/` are authoritative.
 
 - All presets and workspace `lib` overrides include `ES2023.Intl` for `Intl.StringNumericLiteral`. This opts into library declarations without changing the emit target or bringing DOM types into Node-only packages.
-- Each Next app runs `next typegen` before its type check (`node ../../tooling/quality/typecheck.mts --noEmit`). Include `.next/types/**/*.ts`: a declarations-only glob misses the generated route validator.
+- Each Next app runs `next typegen` before its type check (`node ../../tooling/quality/typecheck.mts --noEmit`); the toolchain verifier fails for a workspace with a `next.config.*` file whose `typecheck` script does not start that way. Include `.next/types/**/*.ts`: a declarations-only glob misses the generated route validator.
 
 - Next and bundled workspaces use `moduleResolution: "bundler"`. Node-first
   emitted packages may use NodeNext when that matches their runtime and exports.

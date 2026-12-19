@@ -20,6 +20,7 @@ import {
   validateCompilerToolchain,
   verifyCompilerToolchain,
   verifyLintBackends,
+  verifyRouteTypes,
   verifyTypecheckScripts,
 } from "../../../scripts/verify/typescript-toolchain.mjs";
 import { listRoots } from "../../../scripts/verify/typescript-programs.mts";
@@ -142,6 +143,12 @@ describe("type-check scripts", () => {
       "the native compiler by a workspace bin path",
       "../../node_modules/.bin/tsgo -p tsconfig.json",
     ],
+    ["a compiler behind env", "env NODE_ENV=production tsc --noEmit"],
+    ["a compiler behind cross-env", "cross-env CI=1 tsc --noEmit"],
+    ["a compiler behind a shell", 'sh -c "tsc --noEmit"'],
+    ["a compiler after a pipe", "node list-projects.mjs | tsc --build"],
+    ["a compiler behind another command", "time tsgo -p tsconfig.json"],
+    ["a compiler in a subshell", "(tsc --noEmit)"],
   ])("checks %s", (variant, typecheck) => {
     const parent = os.tmpdir();
     const root = mkdtempSync(path.join(parent, "quality-typecheck-scripts-"));
@@ -179,7 +186,7 @@ describe("type-check scripts", () => {
       const refusal = [
         "threw",
         expect.stringContaining(
-          "packages/lib/package.json: script typecheck runs a TypeScript compiler directly",
+          "packages/lib/package.json: script typecheck names a TypeScript compiler",
         ),
       ];
 
@@ -232,6 +239,74 @@ describe("type-check scripts", () => {
   });
 });
 
+describe("route types before an app's type check", () => {
+  const launched = "node ../../tooling/quality/typecheck.mts --noEmit";
+  const refusal = "apps/web/package.json: script typecheck must start with";
+
+  it.each([
+    [
+      "typegen then the launcher",
+      `next typegen && ${launched}`,
+      ["apps/web/package.json"],
+    ],
+    ["the launcher alone", launched, refusal],
+    ["typegen after the launcher", `${launched} && next typegen`, refusal],
+    ["typegen whose failure is ignored", `next typegen; ${launched}`, refusal],
+    [
+      "typegen that may be skipped",
+      `next typegen || true && ${launched}`,
+      refusal,
+    ],
+    ["typegen then another command", "next typegen && next lint", refusal],
+    ["no type-check script", null, refusal],
+  ])("checks %s", (_variant, typecheck, expected) => {
+    const parent = os.tmpdir();
+    const root = mkdtempSync(path.join(parent, "quality-route-types-"));
+
+    const manifests = {
+      "apps/web/package.json": {
+        scripts: typecheck === null ? {} : { typecheck },
+      },
+      "packages/lib/package.json": { scripts: { typecheck: launched } },
+    };
+
+    try {
+      for (const [file, manifest] of Object.entries(manifests)) {
+        const destination = path.join(root, file);
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, JSON.stringify(manifest));
+      }
+
+      writeFileSync(path.join(root, "apps/web/next.config.ts"), "");
+
+      let result: string[] | string;
+
+      try {
+        result = z
+          .array(z.string())
+          .parse(
+            verifyRouteTypes(root, [
+              "apps/web/package.json",
+              "packages/lib/package.json",
+            ]),
+          );
+      } catch (error) {
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+
+        result = error.message.slice(0, refusal.length);
+      }
+
+      expect(result).toEqual(expected);
+    } finally {
+      if (path.dirname(root) === parent) {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+});
+
 describe("product compiler and JavaScript API boundary", () => {
   const toolchain = z.looseObject({
     api: z.looseObject({
@@ -266,6 +341,19 @@ describe("product compiler and JavaScript API boundary", () => {
         ),
       ).toBe(true);
     }
+  });
+
+  it("requires generated route types before the type check of each of the four apps", () => {
+    expect(
+      z
+        .looseObject({ routeTypedApps: z.array(z.string()) })
+        .parse(verifyCompilerToolchain()).routeTypedApps,
+    ).toEqual([
+      "apps/admin/package.json",
+      "apps/donor/package.json",
+      "apps/factory-console/package.json",
+      "apps/missionary/package.json",
+    ]);
   });
 
   it("types Admin image imports before Next generates its declarations", () => {

@@ -8,8 +8,13 @@ const nativeVersion = "7.1.2";
 
 const launcher = "tooling/quality/typecheck.mts";
 
-const directCompiler =
-  /(?:^|&&|\|\||;)\s*(?:\w+=\S*\s+)*(?:(?:npx|bunx|pnpm exec|bun x)\s+(?:-[\w-]+(?:=\S+|\s+[^\s-]\S*)?\s+)*)?(?:\S*node_modules\/\.bin\/)?(?:tsc|tsgo)\b|typescript(?:\/native)?\/(?:lib\/tsc\.js|bin\/tsc)\b/;
+const namedCompiler = /\b(?:tsc|tsgo)\b/;
+
+const routeTypes = "next typegen && ";
+
+const nextConfigs = ["ts", "mts", "js", "mjs", "cjs"].map(
+  (extension) => `next.config.${extension}`,
+);
 
 export function validateCompilerToolchain(snapshot) {
   const { api, native, parser, tsrsTypescript, workspaces } = snapshot;
@@ -207,9 +212,9 @@ export function verifyTypecheckScripts(root, workspacePaths) {
         continue;
       }
 
-      if (directCompiler.test(script)) {
+      if (namedCompiler.test(script)) {
         throw new Error(
-          `${file}: script ${name} runs a TypeScript compiler directly; type checks run through ${launcher}`,
+          `${file}: script ${name} names a TypeScript compiler (tsc or tsgo); type checks run through ${launcher}`,
         );
       }
 
@@ -224,6 +229,31 @@ export function verifyTypecheckScripts(root, workspacePaths) {
   }
 
   return launched;
+}
+
+export function verifyRouteTypes(root, workspacePaths) {
+  const apps = workspacePaths.filter((file) =>
+    nextConfigs.some((config) =>
+      existsSync(path.join(root, path.dirname(file), config)),
+    ),
+  );
+
+  for (const file of apps) {
+    const script = readJson(path.join(root, file)).scripts?.typecheck;
+
+    const checked =
+      typeof script === "string" && script.startsWith(routeTypes)
+        ? script.slice(routeTypes.length).split(/&&|\|\||;|\|/)[0]
+        : "";
+
+    if (!checked.includes(launcher)) {
+      throw new Error(
+        `${file}: script typecheck must start with "${routeTypes}" and then type-check through ${launcher}, so that the routes are checked against the types Next generates`,
+      );
+    }
+  }
+
+  return apps.map((file) => file.replaceAll("\\", "/"));
 }
 
 export function verifyCompilerToolchain(root = repoRoot) {
@@ -281,6 +311,7 @@ export function verifyCompilerToolchain(root = repoRoot) {
     tsrsTypescript: readJson(path.join(root, "node_modules/tsrs/package.json"))
       .tsrs?.typescriptVersion,
     launchedScripts: verifyTypecheckScripts(root, workspacePaths),
+    routeTypedApps: verifyRouteTypes(root, workspacePaths),
     api: {
       declared: rootPackage.devDependencies.typescript,
       installed: api.version,
@@ -317,7 +348,7 @@ if (
   try {
     const snapshot = verifyCompilerToolchain();
     console.log(
-      `TypeScript ${snapshot.native.installed}: ${snapshot.workspaces.length} product workspaces; API/editor/parser ${snapshot.api.installed}; TSRS ${snapshot.tsrs} (TypeScript ${snapshot.tsrsTypescript}) checks ${snapshot.launchedScripts} scripts`,
+      `TypeScript ${snapshot.native.installed}: ${snapshot.workspaces.length} product workspaces; API/editor/parser ${snapshot.api.installed}; TSRS ${snapshot.tsrs} (TypeScript ${snapshot.tsrsTypescript}) checks ${snapshot.launchedScripts} scripts; ${snapshot.routeTypedApps.length} apps generate route types first`,
     );
   } catch (error) {
     console.error(error.message);
