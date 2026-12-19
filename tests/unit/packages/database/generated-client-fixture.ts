@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import ts from "typescript";
@@ -150,7 +151,11 @@ export function runNativeCompiler(
   const { diagnostics, programFiles } = runNativeProject(
     scratch,
     {
-      compilerOptions: { ...NATIVE_COMPILER_OPTIONS, paths },
+      compilerOptions: {
+        ...NATIVE_COMPILER_OPTIONS,
+        paths,
+        rootDirs: [REPO_ROOT, scratch],
+      },
       files: files.map((file) => path.relative(scratch, file)),
     },
     files,
@@ -173,9 +178,10 @@ export function compileNativeFixture(
 ): FixtureResult {
   const fileName = path.basename(fixturePath);
 
-  return inNativeScratch(path.dirname(path.dirname(fixturePath)), (scratch) => {
-    const fixtureFile = path.join(scratch, fileName);
+  return inNativeScratch(realpathSync(tmpdir()), (scratch) => {
+    const fixtureFile = path.join(scratch, fixturePath);
 
+    mkdirSync(path.dirname(fixtureFile), { recursive: true });
     writeFileSync(fixtureFile, sourceText);
 
     const { diagnostics } = runNativeCompiler(scratch, [fixtureFile]);
