@@ -263,7 +263,11 @@ function unreadRouteTypes(api, root, config) {
       writeFileSync(probe, "");
     }
 
-    const read = api.readConfigFile(file, api.sys.readFile);
+    const read = api.readConfigFile(
+      file.split(path.sep).join("/"),
+      api.sys.readFile,
+    );
+
     const tree = root.replaceAll("\\", "/");
     const mirror = scratch.replaceAll("\\", "/");
 
