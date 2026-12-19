@@ -107,6 +107,20 @@ needs an include pattern. The
 [program tests](../../tests/unit/scripts/typescript-programs.test.ts) fail until
 it is compiled.
 
+Typed lint checks the root configuration files against `tsconfig.root.json`
+too. The root `tsconfig.json` is a solution file: it lists no files, sets no
+compiler option and refers to `tsconfig.root.json`. TSRS, editors, Playwright
+and Vite follow that reference for root files only, so Vitest transforms a
+root file that a test imports with the options of `tsconfig.root.json`; every other file keeps
+its nearest `tsconfig.json`, and Bun, which does not follow references, sees an
+empty config. One named limit (AL-3309) remains:
+`typescript/no-unsafe-type-assertion` is off in `playwright.auth-mail.config.ts`,
+`playwright.guest-giving.config.ts` and `playwright.public-release.config.ts`.
+Playwright 1.64.1 declares `webServer.env` with string values, but its runner
+unsets an inherited variable for a key set to `undefined`, and these three
+configs clear inherited variables that way. Every other typed rule applies to
+them. The limit ends when Playwright types `env` values as `string | undefined`.
+
 Central tests under `tests/` have lint-context programs instead: a
 directory-rooted `tsconfig.json` per alias owner (Admin, Donor, Missionary, the
 UI package, CMS and the Donor acceptance directory `issue-2364`) and the

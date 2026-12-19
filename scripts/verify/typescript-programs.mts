@@ -133,6 +133,11 @@ export const nonPrograms: readonly { pattern: RegExp; reason: string }[] = [
       /^\.(?:agents|claude|cursor)\/skills\/typescript-expert\/references\/tsconfig-strict\.json$/,
     reason: "Skill reference document",
   },
+  {
+    pattern: /^tsconfig\.json$/,
+    reason:
+      "Solution file: it owns no file and refers editors and typed lint to tsconfig.root.json, the program of the root configuration files.",
+  },
 ];
 
 // Why a tracked TypeScript file belongs to no program. First matching prefix wins.
