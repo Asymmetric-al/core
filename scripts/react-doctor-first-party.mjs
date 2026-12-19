@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import path from "node:path";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const reactDoctorRunner = "bunx";
 
@@ -137,10 +137,7 @@ export function runReactDoctorTargets({
   return 0;
 }
 
-const scriptPath = import.meta.filename;
-
-const isDirectExecution =
-  process.argv[1] && path.resolve(process.argv[1]) === scriptPath;
+const isDirectExecution = invokedDirectly(import.meta.url);
 
 if (isDirectExecution) {
   process.exit(runReactDoctorTargets());

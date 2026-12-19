@@ -14,6 +14,7 @@ import {
   BYPASS_SECRETS,
   MIGRATION_HEALTH_PATH,
 } from "../release/vercel-release.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
 
@@ -1088,8 +1089,7 @@ async function main() {
   }
 }
 
-const isDirectRun =
-  process.argv[1] && import.meta.filename === path.resolve(process.argv[1]);
+const isDirectRun = invokedDirectly(import.meta.url);
 
 if (isDirectRun) {
   await main();

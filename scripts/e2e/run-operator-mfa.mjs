@@ -21,6 +21,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 import { LOOPBACK_HOSTS, isLoopbackDatabaseUrl } from "../lib/psql.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 
@@ -137,9 +138,6 @@ export function runOperatorMfa(args, spawn = spawnSync) {
   return run.status ?? 1;
 }
 
-const invokedDirectly =
-  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
-
-if (invokedDirectly) {
+if (invokedDirectly(import.meta.url)) {
   process.exit(runOperatorMfa(process.argv.slice(2)));
 }

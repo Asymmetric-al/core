@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import ts from "typescript";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
@@ -657,7 +658,7 @@ export function runOverrideInventory({ roots = SCAN_ROOTS } = {}) {
   return { findings, failures: judgeOverrideInventory(findings) };
 }
 
-if (path.resolve(process.argv[1] ?? "") === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   const { findings, failures } = runOverrideInventory();
 
   if (failures.length > 0) {

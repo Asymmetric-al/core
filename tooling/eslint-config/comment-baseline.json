@@ -1126,7 +1126,7 @@
   "scripts/tsconfig-future-audit.mjs": 1,
   "scripts/update-skill-audit-hashes.mjs": 2,
   "scripts/vercel/should-ignore-build.mjs": 3,
-  "scripts/verify-e2e-loop.mjs": 3,
+  "scripts/verify-e2e-loop.mjs": 2,
   "scripts/verify-e2e.mjs": 12,
   "scripts/verify-money-units.ts": 2,
   "scripts/verify-workspace-contract.mjs": 1,

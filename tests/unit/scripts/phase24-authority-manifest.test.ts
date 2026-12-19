@@ -103,6 +103,7 @@ function checkout() {
 
   const files = [
     catalogPath,
+    "scripts/lib/invoked-directly.mjs",
     "docs/ai/document-authority.md",
     ...Object.values(catalog.authorities),
   ];

@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const POSTGRES_IMAGE =
   "postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";
@@ -219,7 +220,7 @@ export function runBackupRestoreProof() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (invokedDirectly(import.meta.url)) {
   const summary = runBackupRestoreProof();
   console.log(formatBackupRestoreSummary(summary));
   process.exitCode = summary.status === "passed" ? 0 : 1;

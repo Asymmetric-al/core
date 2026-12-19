@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -790,7 +791,7 @@ async function main(argv: readonly string[]) {
   return 1;
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   try {
     process.exitCode = await main(process.argv.slice(2));
   } catch (error) {

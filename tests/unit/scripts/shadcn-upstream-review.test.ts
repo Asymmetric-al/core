@@ -819,6 +819,11 @@ describe("shadcn upstream review gate", () => {
       path.join(scripts, "shadcn-diff.mjs"),
       readFileSync("scripts/verify/shadcn-diff.mjs"),
     );
+    mkdirSync(path.join(root, "scripts/lib"), { recursive: true });
+    writeFileSync(
+      path.join(root, "scripts/lib/invoked-directly.mjs"),
+      readFileSync("scripts/lib/invoked-directly.mjs"),
+    );
     writeFileSync(
       path.join(cli, "package.json"),
       JSON.stringify({

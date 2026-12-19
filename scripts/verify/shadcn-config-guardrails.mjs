@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -296,8 +297,6 @@ async function main() {
   console.log("[shadcn-config] OK (shared config guardrails preserved)");
 }
 
-const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
-
-if (executedPath === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   await main();
 }

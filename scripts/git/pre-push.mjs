@@ -8,6 +8,7 @@ import {
   parsePrePushUpdates,
   targetsBranch,
 } from "./pre-push-guard.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 // Selects the preflight profile for a push that does not target production.
 // The Core factory's publish step sets it to "full"
@@ -96,6 +97,6 @@ function runCli() {
   return runPrePush({ input });
 }
 
-if (process.argv[1] && import.meta.filename === process.argv[1]) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = runCli();
 }

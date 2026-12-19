@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { installNative } from "./install-native.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -85,7 +86,7 @@ export function runSetupCloud({
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   try {
     runSetupCloud({ args: process.argv.slice(2) });
     console.log(

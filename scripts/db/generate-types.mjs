@@ -12,6 +12,7 @@ import { POSTGRES_IMAGE } from "../api-contract/stack.mjs";
 import { formatSource } from "../lib/format-source.mts";
 import { sqlArgumentRules } from "./sql-argument-rules.mts";
 import { acceptSqlNullArguments } from "./sql-null-arguments.mts";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const generatedFile = fileURLToPath(
   new URL(
@@ -325,7 +326,7 @@ export async function generateDatabaseTypes({
   }
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   const args = process.argv.slice(2);
 
   if (args.length > 1 || (args.length && args[0] !== "--check")) {

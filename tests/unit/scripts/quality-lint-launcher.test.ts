@@ -26,7 +26,7 @@ import {
 import {
   bin,
   invoke,
-  launcher,
+  launcherFiles,
   removeFixture,
   root,
   timeout,
@@ -50,8 +50,12 @@ beforeEach(() => {
   git(["init", "--quiet"]);
   writeFileSync(path.join(repo, ".gitignore"), "node_modules/\n");
   script = path.join(repo, "tooling/quality/lint.mts");
-  mkdirSync(path.join(repo, "tooling/quality"), { recursive: true });
-  copyFileSync(launcher, script);
+
+  for (const file of launcherFiles) {
+    mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    copyFileSync(path.join(root, file), path.join(repo, file));
+  }
+
   const modules = path.join(repo, "node_modules");
   mkdirSync(path.join(modules, ".bin"), { recursive: true });
   symlinkSync(

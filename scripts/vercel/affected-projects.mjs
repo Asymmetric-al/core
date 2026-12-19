@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const DEFAULT_SCOPE = "asymmetric-al";
 export const TEAM_ID = "team_YrLB8jJARcRH0jnF1HPpPGTB";
@@ -386,8 +387,7 @@ function main() {
   process.exitCode = report.ok ? 0 : 1;
 }
 
-const isDirectRun =
-  process.argv[1] && import.meta.filename === path.resolve(process.argv[1]);
+const isDirectRun = invokedDirectly(import.meta.url);
 
 if (isDirectRun) {
   try {

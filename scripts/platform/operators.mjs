@@ -33,7 +33,6 @@
 // the argument list nor in the SQL text. Output: one JSON line on standard
 // output, the result; psql's error on standard error and a non-zero exit when
 // the database refuses.
-import path from "node:path";
 
 import { libpqQueryEntries } from "../../packages/env/src/database-url.mjs";
 import { assertProjectCaFile } from "../cms/lib/postgres.mjs";
@@ -43,6 +42,7 @@ import {
   spawnPsql,
 } from "../lib/psql.mjs";
 import { assertDatabaseTarget } from "../release/lib/database-target.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const ACTIONS = Object.freeze(["add", "remove", "list"]);
 
@@ -375,9 +375,6 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   }
 }
 
-const invokedDirectly =
-  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
-
-if (invokedDirectly) {
+if (invokedDirectly(import.meta.url)) {
   process.exit(main());
 }

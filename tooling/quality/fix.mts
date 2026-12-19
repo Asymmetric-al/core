@@ -6,6 +6,7 @@ import type {
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { invokedDirectly } from "../../scripts/lib/invoked-directly.mjs";
 
 const root = realpathSync(path.resolve(import.meta.dirname, "../.."));
 
@@ -143,6 +144,6 @@ export function runFix(
   return lintStatus;
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = runFix(process.argv.slice(2));
 }

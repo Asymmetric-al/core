@@ -11,6 +11,7 @@ import { cpus } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
+import { invokedDirectly } from "../../scripts/lib/invoked-directly.mjs";
 
 const root = realpathSync(fileURLToPath(new URL("../../", import.meta.url)));
 
@@ -718,6 +719,6 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
   }
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = run(process.argv.slice(2));
 }
