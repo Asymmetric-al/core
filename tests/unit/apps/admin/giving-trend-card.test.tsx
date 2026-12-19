@@ -163,6 +163,16 @@ describe("GivingTrendCard", () => {
           expect(Array.from(bars, (bar) => bar.getAttribute("height"))).toEqual(
             MONTHS.map(() => String((PLOT_HEIGHT * majorUnits) / axisMax)),
           );
+          expect(
+            Array.from(bars, (bar) => bar.getAttribute("fill-opacity")),
+          ).toEqual(
+            MONTHS.map((_month, index) =>
+              index === MONTHS.length - 1 ? "0.45" : "1",
+            ),
+          );
+          expect(
+            new Set(Array.from(bars, (bar) => bar.getAttribute("fill"))),
+          ).toEqual(new Set(["var(--color-net)"]));
         },
         { timeout: 10_000 },
       );

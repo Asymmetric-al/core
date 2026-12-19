@@ -1,12 +1,16 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 
 import ts from "typescript";
 
+import {
+  inNativeScratch,
+  runNativeProject,
+} from "../../../setup/native-compiler";
+
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
-const FIXTURE_PATHS = {
+export const FIXTURE_PATHS = {
   "@asym/auth/bearer": [path.join(REPO_ROOT, "packages/auth/bearer.ts")],
   "@asym/database/request-scope-headers": [
     path.join(REPO_ROOT, "packages/database/request-scope-headers.ts"),
@@ -45,13 +49,6 @@ const NATIVE_COMPILER_OPTIONS = {
   types: [],
   paths: FIXTURE_PATHS,
 };
-
-const NATIVE_TSC = path.join(
-  REPO_ROOT,
-  "node_modules/@typescript/native/lib/tsc.js",
-);
-
-const LOCATED_ERROR = /^(.+)\((\d+),\d+\): error TS(\d+): (.*)$/;
 
 type FixtureDiagnostic = { code: number; line: number; message: string };
 
@@ -138,68 +135,55 @@ export function compileVirtualFixture(
   return { diagnostics, sourceFile };
 }
 
+type NativeDiagnostic = FixtureDiagnostic & { file: string };
+
+type NativeRun = {
+  diagnostics: NativeDiagnostic[];
+  programFiles: ReadonlySet<string>;
+};
+
+export function runNativeCompiler(
+  scratch: string,
+  files: readonly string[],
+  paths: Readonly<Record<string, readonly string[]>> = FIXTURE_PATHS,
+): NativeRun {
+  const { diagnostics, programFiles } = runNativeProject(
+    scratch,
+    {
+      compilerOptions: { ...NATIVE_COMPILER_OPTIONS, paths },
+      files: files.map((file) => path.relative(scratch, file)),
+    },
+    files,
+  );
+
+  return {
+    diagnostics: diagnostics.map(({ file, code, line, message }) => ({
+      file,
+      code,
+      line,
+      message,
+    })),
+    programFiles,
+  };
+}
+
 export function compileNativeFixture(
   sourceText: string,
   fixturePath: string,
 ): FixtureResult {
   const fileName = path.basename(fixturePath);
 
-  const scratch = mkdtempSync(
-    path.join(REPO_ROOT, path.dirname(path.dirname(fixturePath)), ".native-"),
-  );
+  return inNativeScratch(path.dirname(path.dirname(fixturePath)), (scratch) => {
+    const fixtureFile = path.join(scratch, fileName);
 
-  try {
-    writeFileSync(path.join(scratch, fileName), sourceText);
-    writeFileSync(
-      path.join(scratch, "tsconfig.json"),
-      JSON.stringify({
-        compilerOptions: NATIVE_COMPILER_OPTIONS,
-        files: [fileName],
-      }),
-    );
+    writeFileSync(fixtureFile, sourceText);
 
-    const result = spawnSync(
-      process.execPath,
-      [NATIVE_TSC, "--pretty", "false", "-p", scratch],
-      { cwd: REPO_ROOT, encoding: "utf-8", timeout: 60_000 },
-    );
-
-    if (result.error) {
-      throw result.error;
-    }
-
-    const output = `${result.stdout}${result.stderr}`;
-
-    if (result.status === null || ![0, 1, 2].includes(result.status)) {
-      throw new Error(`The native compiler failed:\n${output}`);
-    }
-
-    const diagnostics: FixtureDiagnostic[] = [];
-
-    for (const line of output.split(/\r?\n/)) {
-      if (line.trim() === "" || /^\s/.test(line)) {
-        continue;
-      }
-
-      const match = LOCATED_ERROR.exec(line);
-
-      if (!match) {
-        throw new Error(`Unexpected native compiler output: ${line}`);
-      }
-
-      const [, file = "", lineNumber = "", code = "", message = ""] = match;
-
-      if (path.resolve(REPO_ROOT, file) === path.join(scratch, fileName)) {
-        diagnostics.push({
-          code: Number(code),
-          line: Number(lineNumber),
-          message,
-        });
-      }
-    }
+    const { diagnostics } = runNativeCompiler(scratch, [fixtureFile]);
 
     return {
-      diagnostics,
+      diagnostics: diagnostics
+        .filter((diag) => diag.file === fixtureFile)
+        .map(({ code, line, message }) => ({ code, line, message })),
       sourceFile: ts.createSourceFile(
         fileName,
         sourceText,
@@ -207,9 +191,7 @@ export function compileNativeFixture(
         true,
       ),
     };
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  });
 }
 
 export function lineRangeForFunction(

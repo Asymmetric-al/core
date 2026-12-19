@@ -100,6 +100,16 @@ const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
   },
   {
     reason:
+      "Decision 6.21: a focusable separator is a window splitter, which WAI-ARIA 1.2 counts as a widget, so it keeps its tab stop beside the rule's default tabpanel, while every other non-interactive tab stop stays an error; Oxlint 1.98.0 counts every separator as non-interactive, as eslint-plugin-jsx-a11y does.",
+    rules: {
+      "jsx-a11y/no-noninteractive-tabindex": [
+        "error",
+        { roles: ["tabpanel", "separator"] },
+      ],
+    },
+  },
+  {
+    reason:
       "Design 4.2: a function may name a module constant or class declared below it, because it runs after the module has loaded, while a use in the same scope stays an error; == null is Core's test for null or undefined.",
     rules: {
       "no-use-before-define": ["error", { variables: false, classes: false }],
@@ -857,19 +867,26 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design 4.5: MK-1 mock-evasion checks cover both test suites, imported test helper modules and the unit setup files Vitest loads before every test.",
+      "Design 4.5: MK-1 mock-evasion checks cover the files verify:module-mocks reads: everything under tests/ and each app's and package's tests/ folder, the auth package's tests and any __mocks__ folder, outside the paths ignorePatterns lists.",
     override: {
       files: [
-        "tests/setup/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-        "tests/unit/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-        "packages/api/tests/unit/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        `tests/${source}`,
+        `{apps,packages}/*/tests/${source}`,
         "packages/auth/**/*.test.ts",
-        "apps/factory-console/tests/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-        "tests/integration/api-contract/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-        "packages/{api,auth}/tests/oracles/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        `**/__mocks__/${source}`,
       ],
-      excludeFiles: e2e,
       rules: mockEvasionRules,
+    },
+  },
+  {
+    reason:
+      "AL-2728: only tests may use the seams that build a stand-in reader or swap a resource for a whole async context, so no first-party file outside the test paths uses one except the file that defines it.",
+    override: {
+      files: ["apps", "packages", "scripts", "tooling"].map(
+        (area) => `${area}/${source}`,
+      ),
+      excludeFiles: tests,
+      rules: { "core-testing/no-test-seam": "error" },
     },
   },
   {

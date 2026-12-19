@@ -422,6 +422,8 @@ describe("generated Supabase Database types", () => {
           (guarded) =>
             guarded.rpc("acquire_workflow_work_claim", {
               p_subject_type: "",
+              p_subject_id: "sub-1",
+              p_claimed_by: "worker-1",
             }),
           fakeAdmin,
         ),
@@ -460,6 +462,8 @@ describe("generated Supabase Database types", () => {
         (guarded) =>
           guarded.rpc("acquire_workflow_work_claim", {
             p_subject_type: "donation",
+            p_subject_id: "sub-1",
+            p_claimed_by: "worker-1",
           }),
         fakeAdmin,
       );
@@ -467,7 +471,12 @@ describe("generated Supabase Database types", () => {
       expect(calls).toEqual([
         {
           fn: "acquire_workflow_work_claim",
-          args: { p_tenant_id: tenantId, p_subject_type: "donation" },
+          args: {
+            p_tenant_id: tenantId,
+            p_subject_type: "donation",
+            p_subject_id: "sub-1",
+            p_claimed_by: "worker-1",
+          },
         },
       ]);
     });

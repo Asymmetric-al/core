@@ -10,8 +10,19 @@ import {
   generateDatabaseTypes,
   replayPublicSchema,
 } from "../../../scripts/db/generate-types.mjs";
+import type { SqlArgumentRules } from "../../../scripts/db/sql-null-arguments.mts";
 
 const roots: string[] = [];
+
+const rules: SqlArgumentRules = {
+  tenantIds: {
+    reason: "A tenant id keeps its type.",
+    suffix: "_tenant_id",
+    otherNames: [],
+  },
+  tenantArgumentsAcceptingNull: [],
+  bigintArgumentsAcceptingDecimalText: [],
+};
 
 const schema = `export type Database = {
   public: {
@@ -57,16 +68,46 @@ test("checks regenerated public types without publishing a stale or partial file
   const { root, output } = await fixture();
   const replay = () => Promise.resolve(schema);
   await expect(
-    generateDatabaseTypes({ output, replay, check: true }),
+    generateDatabaseTypes({ output, replay, rules, check: true }),
   ).rejects.toThrow(/stale/);
   await expect(readFile(output, "utf-8")).resolves.toBe("previous");
-  await generateDatabaseTypes({ output, replay });
+  await generateDatabaseTypes({ output, replay, rules });
   const formatted = await readFile(output, "utf-8");
   expect(formatted).toContain("id: string; party_id: string | null");
-  await generateDatabaseTypes({ output, replay, check: true });
-  await generateDatabaseTypes({ output, replay });
+  await generateDatabaseTypes({ output, replay, rules, check: true });
+  await generateDatabaseTypes({ output, replay, rules });
   await expect(readFile(output, "utf-8")).resolves.toBe(formatted);
   await expect(readdir(root)).resolves.toEqual(["supabase.generated.ts"]);
+});
+
+test("writes SQL NULL into function arguments after formatting and keeps tenant ids non-null", async () => {
+  const { output } = await fixture();
+
+  const replay = () =>
+    Promise.resolve(
+      schema.replace(
+        "worker_count: { Args: never; Returns: number }",
+        "worker_count: { Args: { p_limit: number; p_tenant_id: string }; Returns: number }",
+      ),
+    );
+
+  await generateDatabaseTypes({ output, replay, rules });
+  const written = await readFile(output, "utf-8");
+  expect(written).toContain(
+    "Args: { p_limit: number | null; p_tenant_id: string }",
+  );
+  await generateDatabaseTypes({ output, replay, rules, check: true });
+});
+
+test("applies the committed argument rules and refuses output that lacks a listed name before replacing the previous types", async () => {
+  const { output } = await fixture();
+
+  await expect(
+    generateDatabaseTypes({ output, replay: () => Promise.resolve(schema) }),
+  ).rejects.toThrow(
+    "No SQL function has the argument p_tenant, which is listed as a tenant id",
+  );
+  await expect(readFile(output, "utf-8")).resolves.toBe("previous");
 });
 
 test.each([

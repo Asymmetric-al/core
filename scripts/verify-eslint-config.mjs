@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -56,6 +57,8 @@ const ROOT_ONLY = new Set([
 
 const DISABLE_FORMAT =
   /eslint-disable(?:-next-line|-line)?\s+[^\n]+--\s*(TODO\([^)]+\)|[A-Z]+-\d+)/;
+
+const ESLINT_CONFIG_TEXT = /\/\*\s*eslint(?:\s|\*\/)/;
 
 const RETIRED_CONFIG =
   /^(?:eslint\.config\.[cm]?[jt]s|\.prettierrc(?:\..+)?|prettier\.config\.[^.]+|biome\.jsonc?)$/i;
@@ -204,6 +207,10 @@ async function verifyRetiredConfigFiles() {
       errors.push(
         `Legacy ESLint config is not allowed: ${toRelative(filePath)}`,
       );
+    } else if (/^\.eslintignore$/i.test(name)) {
+      errors.push(
+        `ESLint ignore file must not exist: ${toRelative(filePath)}. Oxlint reads every .eslintignore, so its patterns would take files out of lint without a recorded reason.`,
+      );
     } else if (RETIRED_CONFIG.test(name)) {
       errors.push(
         `Retired lint or format config must not exist: ${toRelative(filePath)}`,
@@ -221,6 +228,13 @@ async function verifyRetiredConfigFiles() {
 
 function isPayloadGeneratedTypesFile(filePath) {
   return path.basename(filePath) === "payload-types.ts";
+}
+
+function isEslintConfigComment({ type, value }) {
+  return (
+    type === "Block" &&
+    /^eslint(?:\s|$)/.test(value.split(/\s-{2,}\s/, 1)[0].trim())
+  );
 }
 
 async function verifyDisableCommentFormat() {
@@ -248,10 +262,24 @@ async function verifyDisableCommentFormat() {
       throw error;
     }
 
-    for (const line of invalidOxlintDirectives(content, toRelative(filePath))) {
+    for (const { line, message } of invalidOxlintDirectives(
+      content,
+      toRelative(filePath),
+    )) {
       errors.push(
-        `Invalid oxlint-disable at ${toRelative(filePath)}:${line}. Name the rule and state the invariant and AL issue after --. Oracle suppressions are restricted to the reviewed boxed-string law.`,
+        `Invalid oxlint-disable at ${toRelative(filePath)}:${line}. ${message}`,
       );
+    }
+
+    if (ESLINT_CONFIG_TEXT.test(content)) {
+      for (const comment of parseSource(content, toRelative(filePath))
+        .comments) {
+        if (isEslintConfigComment(comment)) {
+          errors.push(
+            `ESLint configuration comment at ${toRelative(filePath)}:${comment.loc.start.line}. In a UI workspace the UI bridge would apply it as rule settings, which can turn a rule off or lower its severity, and no ledger records it; fix the finding instead.`,
+          );
+        }
+      }
     }
 
     if (
@@ -294,6 +322,48 @@ async function verifyDisableCommentFormat() {
       if (/^\s*eslint-disable/.test(value) && !DISABLE_FORMAT.test(value)) {
         errors.push(`Invalid eslint-disable format: ${at}`);
       }
+    }
+  }
+}
+
+function git(args) {
+  return execFileSync("git", args, {
+    cwd: ROOT,
+    encoding: "utf-8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+async function verifyTrackedSourceNotIgnored() {
+  let listed;
+
+  try {
+    const exclude = path.resolve(
+      ROOT,
+      git(["rev-parse", "--git-path", "info/exclude"]).trim(),
+    );
+
+    listed = git([
+      "ls-files",
+      "-z",
+      "--cached",
+      "--ignored",
+      "--exclude-per-directory=.gitignore",
+      ...((await pathExists(exclude)) ? [`--exclude-from=${exclude}`] : []),
+    ]);
+  } catch (error) {
+    errors.push(
+      `Cannot list the tracked files git ignores: ${error instanceof Error ? error.message : String(error)}`,
+    );
+
+    return;
+  }
+
+  for (const file of listed.split("\0")) {
+    if (SOURCE_EXTENSIONS.has(path.extname(file))) {
+      errors.push(
+        `Tracked source file is ignored by git: ${file}. Oxlint skips what git ignores, so an ignore file would take this file out of lint without a recorded reason.`,
+      );
     }
   }
 }
@@ -375,6 +445,7 @@ async function main() {
   await verifyWorkspaceLintConfigs();
   await verifyRetiredConfigFiles();
   await verifyDisableCommentFormat();
+  await verifyTrackedSourceNotIgnored();
   await verifyArchitectureRules();
 
   try {

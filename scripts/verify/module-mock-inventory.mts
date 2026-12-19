@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import ts from "typescript";
+import { z } from "zod";
 
 import { formatSource } from "../lib/format-source.mts";
 
@@ -39,8 +40,84 @@ export type MockInventory = {
 
 const MOCK_METHODS = new Set(["mock", "doMock", "unstable_mockModule"]);
 
+const MOCK_RECEIVERS = new Set(["vi", "vitest", "jest"]);
+
+const PATH_SPECIFIER = /^(?:\.\.?(?:[/\\]|$)|[/\\]|[A-Za-z]:|file:)/;
+
 const TEST_FILE_PATTERN =
-  /^(?:tests\/unit\/.*\.[cm]?[jt]sx?|packages\/api\/tests\/unit\/.*\.[cm]?[jt]sx?|packages\/auth\/.*\.test\.ts|apps\/factory-console\/tests\/.*\.[cm]?[jt]sx?|tests\/integration\/api-contract\/.*\.[cm]?[jt]sx?|packages\/(?:api|auth)\/tests\/oracles\/.*\.[cm]?[jt]sx?)$/;
+  /^(?:(?:tests|(?:apps|packages)\/[^/]+\/tests)\/.*\.[cm]?[jt]sx?|(?:.*\/)?__mocks__\/.*\.[cm]?[jt]sx?|packages\/auth\/.*\.test\.ts)$/s;
+
+export function scannedTestFiles(files: readonly string[]) {
+  return files.filter((file) => TEST_FILE_PATTERN.test(file)).sort();
+}
+
+const gitEnvironment = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+);
+
+export type TrackedLink = { file: string; kind: "link" | "submodule" };
+
+const LINK_KINDS = new Map<string, TrackedLink["kind"]>([
+  ["120000", "link"],
+  ["160000", "submodule"],
+]);
+
+export function readTrackedListing(listing: string) {
+  const files: string[] = [];
+  const links: TrackedLink[] = [];
+
+  for (const entry of listing.split("\0")) {
+    const tab = entry.indexOf("\t");
+
+    if (tab !== -1) {
+      const file = entry.slice(tab + 1);
+      const kind = LINK_KINDS.get(entry.slice(0, entry.indexOf(" ")));
+
+      if (kind === undefined) {
+        files.push(file);
+      } else {
+        links.push({ file, kind });
+      }
+    }
+  }
+
+  return { files: scannedTestFiles(files), links };
+}
+
+function trackedListing(root: string) {
+  return readTrackedListing(
+    execFileSync(
+      "git",
+      [
+        "ls-files",
+        "-s",
+        "-z",
+        "--",
+        "tests",
+        "packages",
+        "apps",
+        ":(glob)**/__mocks__/**",
+        ":(glob)**/__mocks__",
+      ],
+      {
+        cwd: root,
+        encoding: "utf-8",
+        env: gitEnvironment,
+        maxBuffer: 64 * 1024 * 1024,
+      },
+    ),
+  );
+}
+
+export function trackedTestFiles(root: string) {
+  return trackedListing(root).files.filter((file) =>
+    existsSync(path.join(root, file)),
+  );
+}
+
+export function trackedLinks(root: string) {
+  return trackedListing(root).links;
+}
 
 function workspaceOf(file: string) {
   const parts = file.split("/");
@@ -56,20 +133,116 @@ function workspaceOf(file: string) {
   return parts[0] ?? "root";
 }
 
-export function classifySpecifier(specifier: string | null): MockCategory {
+const rootManifestSchema = z.object({ workspaces: z.array(z.string()) });
+
+const workspaceManifestSchema = z.object({ name: z.string().optional() });
+
+export function workspacePackageNames(root: string): string[] {
+  const manifest = rootManifestSchema.safeParse(
+    JSON.parse(readFileSync(path.join(root, "package.json"), "utf-8")),
+  );
+
+  if (!manifest.success) {
+    throw new Error(
+      "Expected the root package.json workspaces to be a list of paths",
+    );
+  }
+
+  const directories = manifest.data.workspaces.flatMap((pattern) => {
+    const parent = pattern.endsWith("/*") ? pattern.slice(0, -2) : null;
+
+    if (/[*?[\]{}!]/.test(parent ?? pattern)) {
+      throw new Error(`Unsupported workspace pattern ${pattern}`);
+    }
+
+    if (parent === null) {
+      return [pattern];
+    }
+
+    return readdirSync(path.join(root, parent), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => `${parent}/${entry.name}`);
+  });
+
+  const names = directories
+    .map((directory) => path.join(root, directory, "package.json"))
+    .filter((file) => existsSync(file))
+    .flatMap((file) => {
+      const { name } = workspaceManifestSchema.parse(
+        JSON.parse(readFileSync(file, "utf-8")),
+      );
+
+      return name === undefined ? [] : [name];
+    });
+
+  return [...new Set(names)].sort();
+}
+
+const corePackages = workspacePackageNames(repo);
+
+function isCorePackage(target: string, packages: readonly string[]) {
+  return (
+    target.startsWith("@asym/") ||
+    packages.some((name) => target === name || target.startsWith(`${name}/`))
+  );
+}
+
+function withoutQueryOrFragment(specifier: string) {
+  if (specifier.startsWith("#")) {
+    return specifier;
+  }
+
+  const end = specifier.slice(1).search(/[#?]/);
+
+  return end === -1 ? specifier : specifier.slice(0, end + 1);
+}
+
+export function classifySpecifier(
+  specifier: string | null,
+  packages: readonly string[] = corePackages,
+): MockCategory {
   if (specifier === null) {
     return "dynamic";
   }
 
-  if (/(?:^|\/)node_modules\//.test(specifier)) {
-    return "external-boundary";
+  const bare = withoutQueryOrFragment(specifier);
+
+  const target = bare.startsWith("file:")
+    ? bare.replaceAll(/%([\dA-Fa-f]{2})/g, (_escape, hex: string) =>
+        String.fromCodePoint(Number.parseInt(hex, 16)),
+      )
+    : bare;
+
+  const isPath = PATH_SPECIFIER.test(target);
+  const slashed = target.replaceAll("\\", "/");
+
+  const segments = (isPath ? path.posix.normalize(slashed) : slashed).split(
+    "/",
+  );
+
+  if (
+    !isPath &&
+    segments.some((segment) => segment === "." || segment === "..")
+  ) {
+    return "core-internal";
+  }
+
+  const lastNodeModules = segments.lastIndexOf("node_modules");
+
+  if (lastNodeModules !== -1) {
+    return isCorePackage(
+      segments.slice(lastNodeModules + 1).join("/"),
+      packages,
+    )
+      ? "core-internal"
+      : "external-boundary";
   }
 
   if (
-    specifier.startsWith(".") ||
-    specifier.startsWith("@/") ||
-    specifier.startsWith("@asym/") ||
-    specifier === "@payload-config"
+    isPath ||
+    target.startsWith("@/") ||
+    target === "@payload-config" ||
+    isCorePackage(target, packages)
   ) {
     return "core-internal";
   }
@@ -85,12 +258,77 @@ function unwrap(expr: ts.Expression): ts.Expression {
     ts.isAsExpression(current) ||
     ts.isTypeAssertionExpression(current) ||
     ts.isNonNullExpression(current) ||
-    ts.isSatisfiesExpression(current)
+    ts.isSatisfiesExpression(current) ||
+    ts.isExpressionWithTypeArguments(current)
   ) {
     current = current.expression;
   }
 
   return current;
+}
+
+function namespaceBinding(
+  node: ts.Node,
+): { name: string; specifier: string | null } | undefined {
+  if (ts.isNamespaceImport(node)) {
+    const { moduleSpecifier } = node.parent.parent;
+
+    return {
+      name: node.name.text,
+      specifier: ts.isStringLiteral(moduleSpecifier)
+        ? moduleSpecifier.text
+        : null,
+    };
+  }
+
+  if (
+    !ts.isVariableDeclaration(node) ||
+    !ts.isIdentifier(node.name) ||
+    !node.initializer
+  ) {
+    return undefined;
+  }
+
+  const init = unwrap(node.initializer);
+  const awaited = ts.isAwaitExpression(init) ? unwrap(init.expression) : init;
+
+  if (
+    !ts.isAwaitExpression(init) ||
+    !ts.isCallExpression(awaited) ||
+    awaited.expression.kind !== ts.SyntaxKind.ImportKeyword
+  ) {
+    return undefined;
+  }
+
+  const arg = awaited.arguments[0];
+  const unwrappedArg = arg ? unwrap(arg) : null;
+
+  return {
+    name: node.name.text,
+    specifier:
+      unwrappedArg && ts.isStringLiteralLike(unwrappedArg)
+        ? unwrappedArg.text
+        : null,
+  };
+}
+
+function bindingChecker(source: ts.SourceFile) {
+  const options: ts.CompilerOptions = {
+    allowJs: true,
+    noLib: true,
+    noResolve: true,
+    types: [],
+  };
+
+  const host: ts.CompilerHost = {
+    ...ts.createCompilerHost(options),
+    getSourceFile: (fileName) =>
+      fileName === source.fileName ? source : undefined,
+  };
+
+  return ts
+    .createProgram({ rootNames: [source.fileName], options, host })
+    .getTypeChecker();
 }
 
 function sortedRecord(map: Map<string, number>): Record<string, number> {
@@ -123,14 +361,6 @@ export function collectModuleMocks(
     const absolute = path.resolve(root, file);
     const sourceText = readFileSync(absolute, "utf-8");
 
-    if (
-      !sourceText.includes("mock") &&
-      !sourceText.includes("Mock") &&
-      !sourceText.includes("spyOn")
-    ) {
-      continue;
-    }
-
     const source = ts.createSourceFile(
       file,
       sourceText,
@@ -138,62 +368,47 @@ export function collectModuleMocks(
       true,
     );
 
-    const namespaces = new Map<string, string | null>();
+    const namespaceNames = new Set<string>();
 
-    const collectNamespaces = (node: ts.Node) => {
-      if (
-        ts.isImportDeclaration(node) &&
-        ts.isStringLiteral(node.moduleSpecifier) &&
-        node.importClause?.namedBindings &&
-        ts.isNamespaceImport(node.importClause.namedBindings)
-      ) {
-        namespaces.set(
-          node.importClause.namedBindings.name.text,
-          node.moduleSpecifier.text,
-        );
-      } else if (
-        ts.isVariableDeclaration(node) &&
-        ts.isIdentifier(node.name) &&
-        node.initializer
-      ) {
-        const init = unwrap(node.initializer);
+    const collectNamespaceNames = (node: ts.Node) => {
+      const binding = namespaceBinding(node);
 
-        if (
-          ts.isAwaitExpression(init) &&
-          ts.isCallExpression(init.expression) &&
-          init.expression.expression.kind === ts.SyntaxKind.ImportKeyword
-        ) {
-          const arg = init.expression.arguments[0];
-          const unwrappedArg = arg ? unwrap(arg) : null;
-
-          const spec =
-            unwrappedArg && ts.isStringLiteralLike(unwrappedArg)
-              ? unwrappedArg.text
-              : null;
-
-          namespaces.set(node.name.text, spec);
-        }
+      if (binding) {
+        namespaceNames.add(binding.name);
       }
 
-      ts.forEachChild(node, collectNamespaces);
+      ts.forEachChild(node, collectNamespaceNames);
     };
 
-    collectNamespaces(source);
+    collectNamespaceNames(source);
+
+    let checker: ts.TypeChecker | undefined;
+
+    const resolveNamespace = (identifier: ts.Identifier) => {
+      checker ??= bindingChecker(source);
+
+      return checker
+        .getSymbolAtLocation(identifier)
+        ?.declarations?.map((declaration) => namespaceBinding(declaration))
+        .find((binding) => binding !== undefined);
+    };
 
     const visit = (node: ts.Node) => {
-      if (
-        ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(node.expression)
-      ) {
-        const receiver = unwrap(node.expression.expression);
-        const methodName = node.expression.name.text;
+      const invocation =
+        ts.isCallExpression(node) || ts.isNewExpression(node)
+          ? node
+          : undefined;
 
-        if (
-          ts.isIdentifier(receiver) &&
-          (receiver.text === "vi" || receiver.text === "jest")
-        ) {
+      const callee = invocation ? unwrap(invocation.expression) : undefined;
+
+      if (invocation && callee && ts.isPropertyAccessExpression(callee)) {
+        const args = invocation.arguments ?? [];
+        const receiver = unwrap(callee.expression);
+        const methodName = callee.name.text;
+
+        if (ts.isIdentifier(receiver) && MOCK_RECEIVERS.has(receiver.text)) {
           if (MOCK_METHODS.has(methodName)) {
-            const firstArg = node.arguments[0];
+            const firstArg = args[0];
             const unwrappedArg = firstArg ? unwrap(firstArg) : null;
             let specifier: string | null = null;
 
@@ -227,16 +442,17 @@ export function collectModuleMocks(
               category: classifySpecifier(specifier),
             });
           } else if (methodName === "spyOn") {
-            const firstArg = node.arguments[0];
+            const firstArg = args[0];
             const unwrappedArg = firstArg ? unwrap(firstArg) : null;
 
-            if (
+            const binding =
               unwrappedArg &&
               ts.isIdentifier(unwrappedArg) &&
-              namespaces.has(unwrappedArg.text)
-            ) {
-              const target = namespaces.get(unwrappedArg.text) ?? null;
+              namespaceNames.has(unwrappedArg.text)
+                ? resolveNamespace(unwrappedArg)
+                : undefined;
 
+            if (binding) {
               const { line, character } = source.getLineAndCharacterOfPosition(
                 node.getStart(source),
               );
@@ -248,8 +464,8 @@ export function collectModuleMocks(
                 workspace: workspaceOf(file),
                 kind: "namespace-spy",
                 method: `${receiver.text}.spyOn`,
-                specifier: target ?? "<dynamic>",
-                category: classifySpecifier(target),
+                specifier: binding.specifier ?? "<dynamic>",
+                category: classifySpecifier(binding.specifier),
               });
             }
           }
@@ -338,35 +554,89 @@ export function checkModuleMockInventory(
   }
 }
 
+export function moduleMockPolicyOffenders(inventory: MockInventory) {
+  return inventory.entries.filter(
+    (entry) =>
+      entry.kind === "namespace-spy" || entry.category !== "external-boundary",
+  );
+}
+
+const UNPRINTABLE = /[\u007F-\u009F\u2028\u2029]/gu;
+
+function printable(text: string) {
+  return JSON.stringify(text)
+    .slice(1, -1)
+    .replaceAll(
+      UNPRINTABLE,
+      (character) =>
+        `\\u${(character.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`,
+    );
+}
+
+export function moduleMockPolicyFailure(offenders: MockEntry[]) {
+  return [
+    ...offenders.map(
+      (entry) =>
+        `${printable(entry.file)}:${entry.line}:${entry.column} ${entry.method} ${printable(entry.specifier)} ${entry.category}`,
+    ),
+    "Design L6 of openspec/changes/adopt-ultracite-quality-toolchain/design.md lets a test mock only a real external boundary, so repair each mock of a Core-owned module, each mock whose target cannot be read and each namespace spy listed above (section 4.5).",
+  ];
+}
+
+const NO_FILE_FAILURE =
+  "The module mock gate read no file: git lists no tracked JavaScript or TypeScript file on disk under tests/, under each app's and package's tests/ folder or under any __mocks__/ folder, and none in packages/auth/**/*.test.ts, so the policy cannot show that no test mocks a Core module.";
+
+export function moduleMockLinkFailure(links: readonly TrackedLink[]) {
+  if (links.length === 0) {
+    return [];
+  }
+
+  return [
+    ...links.map(({ file, kind }) => `${printable(file)} tracked ${kind}`),
+    "Vitest could run a test file reached through a tracked link or submodule listed above without the module mock gate reading it, so replace each with the files themselves (design L6, section 4.5).",
+  ];
+}
+
 if (import.meta.main) {
   const mode = process.argv[2] ?? "--check";
 
-  if (!["--check", "--write"].includes(mode) || process.argv.length > 3) {
-    throw new Error("Expected --check or --write");
+  if (
+    !["--check", "--write", "--policy"].includes(mode) ||
+    process.argv.length > 3
+  ) {
+    throw new Error("Expected --check, --write or --policy");
   }
 
-  const files = execFileSync(
-    "git",
-    ["ls-files", "-c", "-z", "--", "tests", "packages", "apps"],
-    { cwd: repo, encoding: "utf-8" },
-  )
-    .split("\0")
-    .filter((file) => TEST_FILE_PATTERN.test(file))
-    .sort();
-
+  const files = trackedTestFiles(repo);
   const current = collectModuleMocks(repo, files);
   const target = path.join(repo, record);
+
+  const offenders =
+    mode === "--policy" ? moduleMockPolicyOffenders(current) : [];
+
+  const links = mode === "--policy" ? trackedLinks(repo) : [];
 
   if (mode === "--write") {
     writeFileSync(
       target,
       await formatSource(target, JSON.stringify(current), "trusted"),
     );
-  } else {
+  } else if (mode === "--check") {
     checkModuleMockInventory(current, readFileSync(target, "utf-8"));
   }
 
-  console.log(
-    `Module mock inventory: ${current.summary.total} entries (${current.summary.moduleMocks} module mocks, ${current.summary.namespaceSpies} namespace spies; core-internal=${current.summary.byCategory["core-internal"]}, external-boundary=${current.summary.byCategory["external-boundary"]}, dynamic=${current.summary.byCategory.dynamic})`,
-  );
+  const failure = [
+    ...(mode === "--policy" && files.length === 0 ? [NO_FILE_FAILURE] : []),
+    ...(offenders.length > 0 ? moduleMockPolicyFailure(offenders) : []),
+    ...moduleMockLinkFailure(links),
+  ];
+
+  if (failure.length > 0) {
+    console.error(failure.join("\n"));
+    process.exitCode = 1;
+  } else {
+    console.log(
+      `Module mock inventory: ${current.summary.total} entries (${current.summary.moduleMocks} module mocks, ${current.summary.namespaceSpies} namespace spies; core-internal=${current.summary.byCategory["core-internal"]}, external-boundary=${current.summary.byCategory["external-boundary"]}, dynamic=${current.summary.byCategory.dynamic})`,
+    );
+  }
 }

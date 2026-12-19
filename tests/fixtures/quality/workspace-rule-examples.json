@@ -12,6 +12,30 @@
     "clean": "export function keys(value: Record<string, string>) { return Object.keys(value); }\n"
   },
   {
+    "rule": "anti-slop/no-reduce-accumulator-copy",
+    "file": "packages/api/anti-slop-no-reduce-accumulator-copy.ts",
+    "fail": "export function collect(values: string[]) { return values.reduce<string[]>((copy, value) => copy.concat([value]), []); }\n",
+    "clean": "export function collect(values: string[]) { return [...values]; }\n"
+  },
+  {
+    "rule": "anti-slop/no-reduce-accumulator-copy",
+    "file": "scripts/quality/anti-slop-no-reduce-accumulator-copy.mjs",
+    "fail": "export function collect(values) { return values.reduce((copy, value) => copy.concat([value]), []); }\n",
+    "clean": "export function collect(values) { return [...values]; }\n"
+  },
+  {
+    "rule": "anti-slop/no-unknown-type-aliases",
+    "file": "packages/api/anti-slop-no-unknown-type-aliases.ts",
+    "fail": "export type Payload = unknown;\n",
+    "clean": "export type Payload = string;\n"
+  },
+  {
+    "rule": "anti-slop/no-widen-then-assert",
+    "file": "packages/api/anti-slop-no-widen-then-assert.ts",
+    "fail": "const widened: unknown = { size: 2 };\n\nexport const narrowed = widened as { size: number };\n",
+    "clean": "const kept = { size: 2 };\n\nexport const narrowed = kept;\n"
+  },
+  {
     "rule": "eslint/default-case",
     "file": "packages/api/eslint-default-case.ts",
     "fail": "export function status(code: number) {\n  switch (code) {\n    case 200: { return \"ok\"; }\n\n    case 404: { return \"missing\"; }\n  }\n\n  return \"unknown\";\n}\n",

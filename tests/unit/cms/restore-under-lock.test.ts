@@ -106,24 +106,33 @@ async function makeReq({
 const secondsAgo = (seconds: number) =>
   new Date(Date.now() - seconds * 1000).toISOString();
 
+type OperationInput = Parameters<typeof refuseRestoreUnderLock>[0];
+
 function operationInput(
   req: PayloadRequest,
   operation: "restoreVersion" | "update",
   args: { id: string; draft: boolean; unpublishAllLocales?: boolean },
-): Parameters<typeof refuseRestoreUnderLock>[0] {
+): OperationInput {
   const collection = pagesOf(req);
   const common = { req, context: req.context, collection: collection.config };
   const input = { ...args, collection, req };
 
   if (operation === "restoreVersion") {
-    return { ...common, operation, args: input };
+    const restoreInput: Extract<
+      OperationInput,
+      { operation: "restoreVersion" }
+    > = { ...common, operation, args: input };
+
+    return restoreInput;
   }
 
-  return {
+  const updateInput: Extract<OperationInput, { operation: "update" }> = {
     ...common,
     operation,
     args: { ...input, where: { id: { equals: args.id } }, data: {} },
   };
+
+  return updateInput;
 }
 
 async function restore(

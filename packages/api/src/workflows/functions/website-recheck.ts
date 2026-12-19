@@ -96,7 +96,7 @@ export async function recheckPage(
     "from" in client
       ? await client.rpc(
           "website_recheck_page",
-          rpcArgs<"website_recheck_page", "p_after">("website_recheck_page", {
+          rpcArgs("website_recheck_page", {
             p_after: after,
           }),
         )
@@ -117,14 +117,11 @@ export async function recheckPage(
           "from" in client
             ? await client.rpc(
                 "record_website_recheck",
-                rpcArgs<"record_website_recheck", "p_generation">(
-                  "record_website_recheck",
-                  {
-                    p_generation: binding.generation,
-                    p_observed_at: binding.observed_at,
-                    ...result,
-                  },
-                ),
+                rpcArgs("record_website_recheck", {
+                  p_generation: binding.generation,
+                  p_observed_at: binding.observed_at,
+                  ...result,
+                }),
               )
             : await client.rpc("record_website_recheck", {
                 p_generation: binding.generation,

@@ -1,6 +1,8 @@
+import path from "node:path";
+
 const FRAMEWORK_PACKAGES = new Set(["vitest", "@jest/globals"]);
 
-const FRAMEWORK_EXPORTS = new Set(["vi", "jest"]);
+const FRAMEWORK_EXPORTS = new Set(["vi", "vitest", "jest"]);
 
 const MOCK_METHODS = new Set([
   "mock",
@@ -533,6 +535,120 @@ const noMockEvasion = {
       }
     }
 
+    function checkInvocation(node) {
+      const callee = unwrap(node.callee);
+
+      if (!callee) {
+        return;
+      }
+
+      if (callee.type === "Identifier") {
+        const calleeKind = lookup(callee.name);
+
+        if (calleeKind === "extracted-mock") {
+          context.report({ node, messageId: "aliasedMock" });
+        } else if (
+          calleeKind === "extracted-spyon" &&
+          classifyExpression(node.arguments[0]) === "module-namespace"
+        ) {
+          context.report({ node, messageId: "namespaceSpyOn" });
+        }
+
+        return;
+      }
+
+      if (callee.type !== "MemberExpression") {
+        return;
+      }
+
+      const prop = staticPropertyName(callee.property, callee.computed);
+
+      if (!prop) {
+        return;
+      }
+
+      if (prop === "then" && node.arguments[0]) {
+        const importKind = promiseImportKind(callee.object);
+        const callback = unwrap(node.arguments[0]);
+
+        if (
+          importKind &&
+          callback &&
+          (callback.type === "ArrowFunctionExpression" ||
+            callback.type === "FunctionExpression")
+        ) {
+          promiseCallbackKinds.set(callback, importKind);
+        }
+      }
+
+      const receiverKind = classifyExpression(callee.object);
+
+      if (
+        receiverKind === "extracted-mock" &&
+        (prop === "call" || prop === "apply" || prop === "bind")
+      ) {
+        context.report({ node, messageId: "aliasedMock" });
+
+        return;
+      }
+
+      if (
+        receiverKind === "extracted-spyon" &&
+        (prop === "call" || prop === "bind") &&
+        classifyExpression(node.arguments[1]) === "module-namespace"
+      ) {
+        context.report({ node, messageId: "namespaceSpyOn" });
+
+        return;
+      }
+
+      if (receiverKind === "extracted-spyon" && prop === "apply") {
+        const argList = unwrap(node.arguments[1]);
+
+        if (
+          argList &&
+          argList.type === "ArrayExpression" &&
+          classifyExpression(argList.elements[0]) === "module-namespace"
+        ) {
+          context.report({ node, messageId: "namespaceSpyOn" });
+
+          return;
+        }
+      }
+
+      if (
+        (receiverKind === "framework-alias" ||
+          (receiverKind === "framework-direct" &&
+            (callee.computed ||
+              hasSequenceWrapper(node.callee) ||
+              hasSequenceWrapper(callee.object)))) &&
+        MOCK_METHODS.has(prop)
+      ) {
+        context.report({ node, messageId: "aliasedMock" });
+
+        return;
+      }
+
+      if (
+        receiverKind === "framework-namespace-member" &&
+        MOCK_METHODS.has(prop)
+      ) {
+        context.report({ node, messageId: "namespaceFrameworkMock" });
+
+        return;
+      }
+
+      if (
+        (receiverKind === "framework-direct" ||
+          receiverKind === "framework-alias" ||
+          receiverKind === "framework-namespace-member") &&
+        prop === "spyOn" &&
+        classifyExpression(node.arguments[0]) === "module-namespace"
+      ) {
+        context.report({ node, messageId: "namespaceSpyOn" });
+      }
+    }
+
     return {
       Program(node) {
         pushScope();
@@ -613,117 +729,120 @@ const noMockEvasion = {
           bindPatternFromExpression(node.left, node.right, updateBinding);
         }
       },
-      CallExpression(node) {
-        const callee = unwrap(node.callee);
+      CallExpression: checkInvocation,
+      NewExpression: checkInvocation,
+    };
+  },
+};
 
-        if (!callee) {
-          return;
-        }
+export const testSeams = [
+  {
+    name: "createAuthContextReader",
+    file: "packages/auth/context.ts",
+    does: "builds an auth reader over stand-in cookies, headers and sessions",
+    instead:
+      "getAuthContext from @asym/auth/context, which reads the request itself",
+  },
+  {
+    name: "createTenantServerReader",
+    file: "packages/auth/tenant-server.ts",
+    does: "builds a tenant and document-scope reader over stand-in headers and session signals",
+    instead:
+      "the readers @asym/auth/tenant-server exports, such as readDocumentScope and tenantHref, which read the request itself",
+  },
+  {
+    name: "runWithSupportRouteServices",
+    file: "packages/api/src/admin/support-hub/route-services.ts",
+    does: "swaps the auth reader and the data adapter of every Support Hub route for a whole async context",
+    instead:
+      "requireSupportHubAccess and withSupportHubAccess, which use getAuthContext and the Supabase adapter",
+  },
+  {
+    name: "runWithSupportHubTenant",
+    file: "packages/api/src/admin/support-hub/request-context.ts",
+    does: "binds any tenant for every Support Hub read and write in a whole async context",
+    instead:
+      "withSupportHubAccess, which binds the tenant that requireSupportHubAccess authenticated",
+  },
+  {
+    name: "runWithOperationResources",
+    file: "packages/api/src/shared/with-operation.ts",
+    does: "swaps the service-role client and the audit logger of every withOperation and withPlatformOperation route for a whole async context",
+    instead:
+      "withOperation and withPlatformOperation as they are, with getAdminClient and createAuditLogger",
+  },
+  {
+    name: "runWithMediaReads",
+    file: "packages/api/src/media/route.ts",
+    does: "swaps the storage reads of the media route for a whole async context",
+    instead:
+      "the media route as it is, which reads storage through readMediaVariant and readPublicMediaVariant",
+  },
+  {
+    name: "runWithOwnMediaUploads",
+    file: "packages/api/src/media/own-upload.ts",
+    does: "swaps the storage upload functions of the own-media upload routes for a whole async context",
+    instead:
+      "the own-media upload routes as they are, which call issueSignedUpload and finalizeMediaUpload",
+  },
+];
 
-        if (callee.type === "Identifier") {
-          const calleeKind = lookup(callee.name);
+const repository = path.resolve(import.meta.dirname, "../..");
 
-          if (calleeKind === "extracted-mock") {
-            context.report({ node, messageId: "aliasedMock" });
-          } else if (
-            calleeKind === "extracted-spyon" &&
-            classifyExpression(node.arguments[0]) === "module-namespace"
-          ) {
-            context.report({ node, messageId: "namespaceSpyOn" });
+const seamsByName = new Map(testSeams.map((seam) => [seam.name, seam]));
+
+function moduleExportName(node) {
+  return node.type === "Identifier" ? node.name : node.value;
+}
+
+const noTestSeam = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Allow the test seams that build a stand-in reader or swap a resource for a whole async context only in tests and in the file that defines each.",
+    },
+    schema: [],
+    messages: {
+      testSeam:
+        "Only tests may use {{name}}: it {{does}}. Production uses {{instead}}.",
+    },
+  },
+  create(context) {
+    const file = path
+      .relative(repository, context.filename)
+      .split(path.sep)
+      .join("/");
+
+    function check(node, name) {
+      const seam = seamsByName.get(name);
+
+      if (seam && seam.file !== file) {
+        context.report({ node, messageId: "testSeam", data: seam });
+      }
+    }
+
+    return {
+      ImportSpecifier(node) {
+        check(node, moduleExportName(node.imported));
+      },
+      ExportSpecifier(node) {
+        check(node, moduleExportName(node.local));
+      },
+      MemberExpression(node) {
+        check(node, staticPropertyName(node.property, node.computed));
+      },
+      JSXMemberExpression(node) {
+        check(node, node.property.name);
+      },
+      ObjectPattern(node) {
+        for (const property of node.properties) {
+          if (property.type === "Property") {
+            check(
+              property,
+              staticPropertyName(property.key, property.computed),
+            );
           }
-
-          return;
-        }
-
-        if (callee.type !== "MemberExpression") {
-          return;
-        }
-
-        const prop = staticPropertyName(callee.property, callee.computed);
-
-        if (!prop) {
-          return;
-        }
-
-        if (prop === "then" && node.arguments[0]) {
-          const importKind = promiseImportKind(callee.object);
-          const callback = unwrap(node.arguments[0]);
-
-          if (
-            importKind &&
-            callback &&
-            (callback.type === "ArrowFunctionExpression" ||
-              callback.type === "FunctionExpression")
-          ) {
-            promiseCallbackKinds.set(callback, importKind);
-          }
-        }
-
-        const receiverKind = classifyExpression(callee.object);
-
-        if (
-          receiverKind === "extracted-mock" &&
-          (prop === "call" || prop === "apply" || prop === "bind")
-        ) {
-          context.report({ node, messageId: "aliasedMock" });
-
-          return;
-        }
-
-        if (
-          receiverKind === "extracted-spyon" &&
-          (prop === "call" || prop === "bind") &&
-          classifyExpression(node.arguments[1]) === "module-namespace"
-        ) {
-          context.report({ node, messageId: "namespaceSpyOn" });
-
-          return;
-        }
-
-        if (receiverKind === "extracted-spyon" && prop === "apply") {
-          const argList = unwrap(node.arguments[1]);
-
-          if (
-            argList &&
-            argList.type === "ArrayExpression" &&
-            classifyExpression(argList.elements[0]) === "module-namespace"
-          ) {
-            context.report({ node, messageId: "namespaceSpyOn" });
-
-            return;
-          }
-        }
-
-        if (
-          (receiverKind === "framework-alias" ||
-            (receiverKind === "framework-direct" &&
-              (callee.computed ||
-                hasSequenceWrapper(node.callee) ||
-                hasSequenceWrapper(callee.object)))) &&
-          MOCK_METHODS.has(prop)
-        ) {
-          context.report({ node, messageId: "aliasedMock" });
-
-          return;
-        }
-
-        if (
-          receiverKind === "framework-namespace-member" &&
-          MOCK_METHODS.has(prop)
-        ) {
-          context.report({ node, messageId: "namespaceFrameworkMock" });
-
-          return;
-        }
-
-        if (
-          (receiverKind === "framework-direct" ||
-            receiverKind === "framework-alias" ||
-            receiverKind === "framework-namespace-member") &&
-          prop === "spyOn" &&
-          classifyExpression(node.arguments[0]) === "module-namespace"
-        ) {
-          context.report({ node, messageId: "namespaceSpyOn" });
         }
       },
     };
@@ -732,5 +851,5 @@ const noMockEvasion = {
 
 export default {
   meta: { name: "core-testing" },
-  rules: { "no-mock-evasion": noMockEvasion },
+  rules: { "no-mock-evasion": noMockEvasion, "no-test-seam": noTestSeam },
 };

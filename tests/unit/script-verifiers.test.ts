@@ -6,6 +6,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -110,6 +111,15 @@ function runNodeScript(
     cwd: tempRoot,
     encoding: "utf-8",
     env: { ...isolatedGitEnv, ...environment },
+    stdio: "pipe",
+  });
+}
+
+function runGit(tempRoot: string, ...arguments_: string[]) {
+  return execFileSync("git", arguments_, {
+    cwd: tempRoot,
+    encoding: "utf-8",
+    env: isolatedGitEnv,
     stdio: "pipe",
   });
 }
@@ -278,6 +288,24 @@ async function createEslintVerifyRepo() {
       "};",
     ].join("\n"),
   );
+
+  return tempRoot;
+}
+
+async function createEslintVerifySubdirectoryRepo(exclude: string) {
+  const top = await createTempRepo("eslint-verify-top");
+  const tempRoot = path.join(top, "workspace");
+
+  await rename(await createEslintVerifyRepo(), tempRoot);
+  await mkdir(path.join(tempRoot, "packages/lib"), { recursive: true });
+  await writeFile(
+    path.join(tempRoot, "packages/lib/value.ts"),
+    "export const value = 1;\n",
+  );
+  runGit(top, "init", "-q");
+  runGit(top, "add", ".");
+  await mkdir(path.join(top, ".git/info"), { recursive: true });
+  await writeFile(path.join(top, ".git/info/exclude"), exclude);
 
   return tempRoot;
 }
@@ -2415,6 +2443,20 @@ describe("verify-eslint-config", () => {
     expect(run).not.toThrow();
   });
 
+  it("refuses a reasoned directive that switches off a mock-evasion rule and names design section 4.5", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await writeFile(
+      path.join(tempRoot, "apps/admin/seed.test.ts"),
+      "// oxlint-disable-next-line core-testing/no-mock-evasion -- The alias is a fixture AL-2728\nexport const now = 1;",
+    );
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      /Invalid oxlint-disable at apps\/admin\/seed\.test\.ts:1\. No directive may switch off core-testing\/no-mock-evasion or vitest\/no-restricted-vi-methods, whatever its reason\. Design section 4\.5: a way around mock detection is never a repair\./u,
+    );
+  });
+
   it("checks nested authored files even when the directory name matches a root scratch folder", async () => {
     const tempRoot = await createEslintVerifyRepo();
     const file = path.join(tempRoot, "apps/admin/src/tmp-bun/probe.ts");
@@ -2660,6 +2702,242 @@ describe("verify-eslint-config", () => {
     expect(() =>
       runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
     ).not.toThrow();
+  });
+
+  it.each([
+    [
+      "beside an allowed shadcn suppression",
+      "packages/ui/components/panel.tsx",
+      '/* eslint shadcn/no-restyle: "off" */\nexport const chart = 1;\n// eslint-disable-next-line shadcn/no-inline-styles -- AL-123\nexport const style = 2;\n',
+      "1",
+    ],
+    [
+      "in a file with no eslint-disable text",
+      "apps/admin/features/reports/scope-select.tsx",
+      '/* eslint shadcn/no-restyle: "off" */\nexport const value = 1;\n',
+      "1",
+    ],
+    [
+      "that lowers a severity, written without spaces",
+      "apps/donor/lib/value.ts",
+      "export const value = 1;\n/*eslint shadcn/no-restyle:1*/\n",
+      "2",
+    ],
+    [
+      "over several lines with a note",
+      "scripts/tool.mjs",
+      '/*\n  eslint shadcn/no-restyle: "off" -- AL-123\n*/\nexport const value = 1;\n',
+      "1",
+    ],
+    [
+      "inside JSX",
+      "packages/ui/components/card.tsx",
+      'export const Card = () => (\n  <div>\n    {/* eslint shadcn/no-restyle: "off" */}\n  </div>\n);\n',
+      "3",
+    ],
+    [
+      "in prose, which ESLint still parses as rule settings",
+      "packages/lib/value.ts",
+      "/* eslint is the old linter */\nexport const value = 1;\n",
+      "1",
+    ],
+  ])(
+    "refuses an inline ESLint configuration comment %s",
+    async (_name, file, source, line) => {
+      const tempRoot = await createEslintVerifyRepo();
+      await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+      await writeFile(path.join(tempRoot, file), source);
+
+      expect(() =>
+        runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+      ).toThrow(
+        new RegExp(
+          `ESLint configuration comment at ${file.replaceAll(".", "\\.")}:${line}\\. In a UI workspace the UI bridge would apply it as rule settings, which can turn a rule off or lower its severity, and no ledger records it; fix the finding instead\\.`,
+          "u",
+        ),
+      );
+    },
+  );
+
+  it("leaves a comment ESLint does not read as rule settings, and a shadcn suppression with an issue", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const file = path.join(tempRoot, "apps/admin/components/notes.tsx");
+
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(
+      file,
+      [
+        '// eslint shadcn/no-restyle: "off"',
+        "/** eslint reads the UI bridge config */",
+        "/* ESLint reads the UI bridge config */",
+        "/* eslintrc files are retired */",
+        'export const example = "/* eslint shadcn/no-restyle: off */";',
+        "// eslint-disable-next-line shadcn/no-restyle -- AL-123",
+        "export const value = 1;",
+      ].join("\n"),
+    );
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
+  it.each([".eslintignore", "packages/lib/.eslintignore"])(
+    "rejects the ESLint ignore file %s, which Oxlint reads",
+    async (file) => {
+      const tempRoot = await createEslintVerifyRepo();
+      await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+      await writeFile(path.join(tempRoot, file), "packages/**\n");
+
+      expect(() =>
+        runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+      ).toThrow(
+        new RegExp(
+          `ESLint ignore file must not exist: ${file.replaceAll(".", "\\.")}\\. Oxlint reads every \\.eslintignore, so its patterns would take files out of lint without a recorded reason\\.`,
+          "u",
+        ),
+      );
+    },
+  );
+
+  it("rejects a tracked source file that a nested .gitignore ignores, and names it", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await mkdir(path.join(tempRoot, "packages/lib/src"), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, "packages/lib/src/value.ts"),
+      "export const value = 1;\n",
+    );
+    await writeFile(
+      path.join(tempRoot, "packages/lib/src/notes.md"),
+      "# Notes\n",
+    );
+    runGit(tempRoot, "init", "-q");
+    runGit(tempRoot, "add", ".");
+    await writeFile(path.join(tempRoot, "packages/lib/.gitignore"), "src/\n");
+
+    let failure = "";
+
+    try {
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs");
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
+
+    expect(failure).toContain(
+      "Tracked source file is ignored by git: packages/lib/src/value.ts. Oxlint skips what git ignores, so an ignore file would take this file out of lint without a recorded reason.",
+    );
+    expect(failure).not.toContain("notes.md");
+  });
+
+  it("rejects a tracked source file that the repository's info/exclude ignores", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await mkdir(path.join(tempRoot, "packages/lib"), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, "packages/lib/value.ts"),
+      "export const value = 1;\n",
+    );
+    runGit(tempRoot, "init", "-q");
+    runGit(tempRoot, "add", ".");
+    await writeFile(
+      path.join(tempRoot, ".git/info/exclude"),
+      "packages/lib/value.ts\n",
+    );
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      /Tracked source file is ignored by git: packages\/lib\/value\.ts\./u,
+    );
+  });
+
+  it("passes a .gitignore that matches only untracked files", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    await mkdir(path.join(tempRoot, "packages/lib"), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, "packages/lib/value.ts"),
+      "export const value = 1;\n",
+    );
+    runGit(tempRoot, "init", "-q");
+    runGit(tempRoot, "add", ".");
+    await writeFile(
+      path.join(tempRoot, "packages/lib/.gitignore"),
+      "*.generated.ts\n",
+    );
+    await writeFile(
+      path.join(tempRoot, "packages/lib/value.generated.ts"),
+      "export const generated = 1;\n",
+    );
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
+  it("does not read git's global excludes file, which Oxlint does not read", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const globalConfig = path.join(tempRoot, "global.gitconfig");
+    const globalIgnore = path.join(tempRoot, "global.ignore");
+
+    await mkdir(path.join(tempRoot, "packages/lib"), { recursive: true });
+    await writeFile(
+      path.join(tempRoot, "packages/lib/value.ts"),
+      "export const value = 1;\n",
+    );
+    runGit(tempRoot, "init", "-q");
+    runGit(tempRoot, "add", ".");
+    await writeFile(globalIgnore, "packages/lib/value.ts\n");
+    await writeFile(
+      globalConfig,
+      `[core]\n\texcludesFile = ${globalIgnore.replaceAll("\\", "/")}\n`,
+    );
+
+    expect(
+      runGit(
+        tempRoot,
+        "-c",
+        `include.path=${globalConfig.replaceAll("\\", "/")}`,
+        "ls-files",
+        "-c",
+        "-i",
+        "--exclude-standard",
+      ),
+    ).toBe("packages/lib/value.ts\n");
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs", [], {
+        GIT_CONFIG_GLOBAL: globalConfig,
+      }),
+    ).not.toThrow();
+  });
+
+  it("passes from a subdirectory of a repository whose info/exclude matches no tracked source file", async () => {
+    const tempRoot =
+      await createEslintVerifySubdirectoryRepo("*.generated.ts\n");
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
+  it("reads the repository's info/exclude from a subdirectory of the repository and names the tracked source file it ignores", async () => {
+    const tempRoot = await createEslintVerifySubdirectoryRepo(
+      "workspace/packages/lib/value.ts\n",
+    );
+
+    let failure = "";
+
+    try {
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs");
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
+
+    expect(failure).toContain(
+      "Tracked source file is ignored by git: packages/lib/value.ts.",
+    );
+    expect(failure).not.toContain("Cannot list");
   });
 
   it("rejects symlinked retired lint or format configs without following directory symlinks", async () => {

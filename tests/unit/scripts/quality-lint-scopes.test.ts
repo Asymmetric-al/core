@@ -264,13 +264,6 @@ const cases: Case[] = [
     clean: "packages/config/truncate.ts",
   },
   {
-    scope: "a catch binding read inside a state updater in an app",
-    rule: "react/invariant",
-    fail: "apps/admin/features/preview-state.tsx",
-    count: 1,
-    clean: "apps/admin/features/preview-state.tsx",
-  },
-  {
     scope: "a negated condition in a package",
     rule: "unicorn/no-negated-condition",
     fail: "packages/config/negated.ts",
@@ -2181,6 +2174,24 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "lets a focusable window splitter keep its tab stop while other non-interactive tab stops fail (Decision 6.21)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "jsx-a11y/no-noninteractive-tabindex",
+          file: "packages/ui/resize-handle.tsx",
+          fail: "export function ResizeHandle() { return <span tabIndex={0}>Resize</span>; }\n",
+          clean:
+            'export function ResizeHandle({ width }: { width: number }) { return <div role="separator" aria-label="Resize column" aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={width} tabIndex={0} />; }\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
+  );
+
+  it(
     "checks sign-out, capability inputs and the backfill yield (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
@@ -2282,18 +2293,18 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 158 rules restored in root tests (VR-4)",
+    "enforces the 161 rules restored in root tests (VR-4)",
     () => {
-      expect(new Set(testRules.map(({ rule }) => rule)).size).toBe(158);
+      expect(new Set(testRules.map(({ rule }) => rule)).size).toBe(161);
       expect(seedMisses(testRules)).toEqual([]);
     },
     2 * timeout,
   );
 
   it(
-    "enforces all 81 rules restored outside the root test tree (VR-4)",
+    "enforces all 84 rules restored outside the root test tree (VR-4)",
     () => {
-      expect(new Set(workspaceRules.map(({ rule }) => rule)).size).toBe(81);
+      expect(new Set(workspaceRules.map(({ rule }) => rule)).size).toBe(84);
       expect(seedMisses(workspaceRules)).toEqual([]);
     },
     2 * timeout,

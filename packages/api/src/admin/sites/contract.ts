@@ -89,7 +89,7 @@ export const siteIdentityBodySchema = z
   })
   .refine(
     (body) => body.name !== undefined || body.footerCredit !== undefined,
-    { message: "At least one field must be provided." },
+    { error: "At least one field must be provided." },
   );
 
 export const brandBodySchema = z.strictObject({ displayName: z.string() });

@@ -241,9 +241,11 @@ function manifestScripts(file: string): Record<string, string> {
 
 /** The configs a `typecheck:programs` script compiles, in order. */
 export function programsScriptConfigs(script: string) {
-  const configs = [...script.matchAll(/(?:^|&&\s*)tsc -p (\S+)/g)].map(
-    (match) => match[1] ?? "",
-  );
+  const configs = [
+    ...script.matchAll(
+      /(?:^|&&\s*)node tooling\/quality\/typecheck\.mts -p (\S+)/g,
+    ),
+  ].map((match) => match[1] ?? "");
 
   if (!configs.length || script.split("&&").length !== configs.length) {
     throw new Error(`Unexpected typecheck:programs script: ${script}`);
@@ -274,7 +276,11 @@ export function discoverPrograms(): Program[] {
         return [];
       }
 
-      if (!/(?:^|&& )tsc --noEmit$/.test(typecheck)) {
+      if (
+        !/(?:^|&& )node \.\.\/\.\.\/tooling\/quality\/typecheck\.mts --noEmit$/.test(
+          typecheck,
+        )
+      ) {
         throw new Error(`${file}: unexpected typecheck script ${typecheck}`);
       }
 

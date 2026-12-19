@@ -94,7 +94,7 @@ This table mirrors `.env.example`. Internal-only vars (for example `NODE_ENV`, `
 | `bun run react-doctor:audit`          | Run the configured React Doctor audit                          |
 
 Build troubleshooting and CI-parity commands are documented in `docs/guides/development/build-runbook.md`.
-Internal package `build` tasks are source-first TypeScript validation (`tsc --noEmit`; `packages/eve-runtime` runs its own `scripts/build.mjs`), while app builds compile through Next.js.
+Internal package `build` tasks are source-first TypeScript validation (the TSRS type check `node ../../tooling/quality/typecheck.mts --noEmit`; `packages/eve-runtime` runs its own `scripts/build.mjs`), while app builds compile through Next.js.
 If you see Next.js lockfile/workspace-root warnings, follow `Multiple lockfile warnings during Next.js build` in the runbook.
 
 Twenty CRM was retired on 2026-07-06
