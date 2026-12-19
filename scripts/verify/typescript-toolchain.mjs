@@ -9,7 +9,7 @@ const nativeVersion = "7.1.2";
 const launcher = "tooling/quality/typecheck.mts";
 
 const directCompiler =
-  /(?:^|&&|\|\||;)\s*(?:(?:npx|bunx|pnpm exec|bun x)\s+)?(?:tsc|tsgo)\b|typescript(?:\/native)?\/(?:lib\/tsc\.js|bin\/tsc)\b/;
+  /(?:^|&&|\|\||;)\s*(?:(?:npx|bunx|pnpm exec|bun x)\s+(?:--?[\w-]+(?:=\S+)?\s+)*)?(?:\S*node_modules\/\.bin\/)?(?:tsc|tsgo)\b|typescript(?:\/native)?\/(?:lib\/tsc\.js|bin\/tsc)\b/;
 
 export function validateCompilerToolchain(snapshot) {
   const { api, native, parser, tsrsTypescript, workspaces } = snapshot;

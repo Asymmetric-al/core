@@ -128,6 +128,12 @@ describe("type-check scripts", () => {
       "node node_modules/typescript/lib/tsc.js --noEmit",
     ],
     ["a compiler through bunx", "bunx tsc --noEmit"],
+    ["a compiler after a runner flag", "npx --no-install tsc --noEmit"],
+    ["a compiler by its bin path", "./node_modules/.bin/tsc --noEmit"],
+    [
+      "the native compiler by a workspace bin path",
+      "../../node_modules/.bin/tsgo -p tsconfig.json",
+    ],
   ])("checks %s", (variant, typecheck) => {
     const parent = os.tmpdir();
     const root = mkdtempSync(path.join(parent, "quality-typecheck-scripts-"));
