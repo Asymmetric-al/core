@@ -9,6 +9,17 @@
  * conditions only for the events in {@link EVENT_SCENARIOS}. The exact step pins in
  * `workflow-yaml.ts` (`PINNED_STEP_BODIES`, `PINNED_JOB_IFS`) remain the
  * backstop for the `migrate` job.
+ *
+ * A step of a required job, or of a job it needs, must run on every develop
+ * event (a pull request into develop, a push to develop, the merge queue)
+ * when every job it needs and every step before it succeeded: its `steps`
+ * context holds each earlier step id with outcome and conclusion `success`
+ * and no outputs, and a condition the model cannot evaluate is reported.
+ * Three kinds of step are by design and pass: one whose condition is exactly
+ * `failure()`; the fork reject (the pinned fork-only condition and a body that
+ * ends in `exit 1`); and the steps {@link EVENT_ALTERNATIVES} names, each
+ * scoped to some events, of which at least one must run on every develop
+ * event. Step ids inside an expanded composite action are read as job steps.
  */
 import { isObject, isString } from "./workflow-values";
 import { SMOKE_GATE_NEEDS } from "./migrate-jobs";
@@ -18,6 +29,7 @@ import {
   gateEnforcementProblems,
   ifExpression,
   isAlwaysExpression,
+  isPinnedForkRejectIf,
   jobCallsReusableWorkflow,
   needsList,
   scenarioContext,
@@ -33,6 +45,7 @@ import type {
 export const CI = ".github/workflows/ci.yml";
 export const CII = ".github/workflows/ci-integration.yml";
 export const API_CONTRACT = ".github/workflows/api-contract.yml";
+export const LOCAL_SUPABASE = ".github/workflows/local-supabase.yml";
 
 /** Workflow documents keyed by repository path. */
 export type Workflows = Record<string, WorkflowDocument>;
@@ -46,7 +59,27 @@ export const REQUIRED_CHECKS = {
   [CI]: ["ci-gate"],
   [CII]: ["e2e-smoke-gate", "migrate", "smoke"],
   [API_CONTRACT]: ["api-contract"],
+  [LOCAL_SUPABASE]: [
+    "local-supabase",
+    "local-supabase-auth-mail-a",
+    "local-supabase-auth-mail-b",
+  ],
 } as const;
+
+type EventAlternatives = Readonly<
+  Record<string, Readonly<Record<string, readonly (readonly string[])[]>>>
+>;
+
+export const EVENT_ALTERNATIVES = {
+  [CI]: {
+    typecheck: [
+      [
+        "Run affected typecheck on pull requests",
+        "Run full typecheck on protected branch pushes",
+      ],
+    ],
+  },
+} as const satisfies EventAlternatives;
 
 type Gate = {
   workflow: string;
@@ -218,6 +251,129 @@ function neverRuns(step: WorkflowStep, job: WorkflowJob): boolean {
   }
 
   return true;
+}
+
+function stepsBefore(job: WorkflowJob, index: number) {
+  return Object.fromEntries(
+    (job.steps ?? [])
+      .slice(0, index)
+      .flatMap((step) =>
+        isString(step.id)
+          ? [
+              [
+                step.id,
+                { outcome: "success", conclusion: "success", outputs: {} },
+              ],
+            ]
+          : [],
+      ),
+  );
+}
+
+function runsOn(
+  scenario: EventScenario,
+  job: WorkflowJob,
+  index: number,
+): boolean {
+  const ctx = scenarioContext(scenario, healthyNeeds(job));
+
+  return evaluateIfCondition(job.steps?.[index]?.if, {
+    ...ctx,
+    contexts: { ...ctx.contexts, steps: stepsBefore(job, index) },
+  });
+}
+
+function developSkip(job: WorkflowJob, index: number): string | undefined {
+  if (job.steps?.[index]?.if === undefined) {
+    return undefined;
+  }
+
+  for (const scenario of DEVELOP_EVENTS) {
+    try {
+      if (!runsOn(scenario, job, index)) {
+        return `is skipped on ${scenario.label} while the job succeeds`;
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+
+      return `cannot be shown to run on every develop event (${reason})`;
+    }
+  }
+
+  return undefined;
+}
+
+function rejectsForks(step: WorkflowStep): boolean {
+  const lines = (step.run ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  return (
+    step.uses === undefined &&
+    isPinnedForkRejectIf(step.if) &&
+    lines.at(-1) === "exit 1"
+  );
+}
+
+function eventAlternatives(
+  file: string,
+  id: string,
+): readonly (readonly string[])[] {
+  const byJob = Object.entries(EVENT_ALTERNATIVES).find(
+    ([workflow]) => workflow === file,
+  )?.[1];
+
+  return Object.entries(byJob ?? {}).find(([job]) => job === id)?.[1] ?? [];
+}
+
+function alternativeProblems(
+  at: string,
+  job: WorkflowJob,
+  groups: readonly (readonly string[])[],
+): string[] {
+  const problems: string[] = [];
+  const steps = job.steps ?? [];
+
+  for (const group of groups) {
+    const indexes = group.map((name) =>
+      steps.findIndex((step) => step.name === name),
+    );
+
+    const missing = group.filter((_name, i) => indexes[i] === -1);
+
+    if (missing.length > 0) {
+      problems.push(
+        ...missing.map(
+          (name) => `${at}: event alternative step "${name}" is missing`,
+        ),
+      );
+      continue;
+    }
+
+    const names = group.map((name) => JSON.stringify(name)).join(", ");
+
+    for (const scenario of DEVELOP_EVENTS) {
+      let covered: boolean;
+
+      try {
+        covered = indexes.some((index) => runsOn(scenario, job, index));
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        problems.push(
+          `${at}: no step of ${names} can be shown to run on every develop event (${reason})`,
+        );
+        break;
+      }
+
+      if (!covered) {
+        problems.push(`${at}: no step of ${names} runs on ${scenario.label}`);
+        break;
+      }
+    }
+  }
+
+  return problems;
 }
 
 /** Commands that exit 0 whatever came before them. */
@@ -585,6 +741,8 @@ function blockingProblems(
 ): string[] {
   const problems: string[] = [];
   const at = `${file} ${id}`;
+  const groups = eventAlternatives(file, id);
+  const grouped = new Set(groups.flat());
 
   if (!isFalseOrUnset(job["continue-on-error"])) {
     problems.push(
@@ -613,6 +771,14 @@ function blockingProblems(
       problems.push(
         `${at}: step "${name}" never runs (if: ${JSON.stringify(step.if)})`,
       );
+    } else if (!grouped.has(step.name ?? "") && !rejectsForks(step)) {
+      const skip = developSkip(job, index);
+
+      if (skip !== undefined) {
+        problems.push(
+          `${at}: step "${name}" ${skip} (if: ${JSON.stringify(step.if)})`,
+        );
+      }
     }
 
     for (const swallow of swallowedFailures(step.run ?? "")) {
@@ -621,6 +787,8 @@ function blockingProblems(
       );
     }
   }
+
+  problems.push(...alternativeProblems(at, job, groups));
 
   return problems;
 }

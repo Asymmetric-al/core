@@ -439,20 +439,30 @@ npx playwright show-report
 ## Unit and gate regression guards (required)
 
 - `tests/unit/workflows/required-ci-checks.test.ts` fails when a required
-  check on `develop` (`ci-gate`, `e2e-smoke-gate`, `migrate`, `smoke`,
-  `api-contract`) or a job it needs becomes non-blocking (`continue-on-error`,
-  a run line that swallows failure such as `|| true`, `|| echo`, `; true` or
-  `set +e`, a step that never runs, or a call to a reusable workflow), when
-  `migrate`, `smoke` or `api-contract` has a job `if` that can skip it on a
-  `develop` pull request, push or merge-queue run,
-  when a gate stops needing or reading a job it gates or is not `if: always()`,
-  when `e2e-smoke-gate`'s script, run once per outcome, passes although a job
-  it gates did not succeed, or when a required job id disappears. It is a
-  heuristic with known limits. It reads other run scripts as text. It reports
-  a step condition only when no modelled event meets it, so a step that runs
-  on pull requests but is skipped on pushes passes. It checks job conditions
-  only on `migrate`, `smoke` and `api-contract`; the gates have the `always()`
-  rule instead.
+  check on `develop` (the eight of `docs/ci.md` § Live required checks:
+  `ci-gate`, `e2e-smoke-gate`, `migrate`, `smoke`, `local-supabase`,
+  `local-supabase-auth-mail-a`, `local-supabase-auth-mail-b`, `api-contract`)
+  or a job it needs becomes non-blocking (`continue-on-error`, a run line that
+  swallows failure such as `|| true`, `|| echo`, `; true` or `set +e`, a step
+  that never runs, or a call to a reusable workflow), when a required job
+  other than a gate has a job `if` that can skip it on a `develop` pull
+  request, push or merge-queue run, when a step of a required job or of a job
+  it needs is skipped on one of those events although every job it needs and
+  every step before it succeeded, when a gate stops needing or reading a job
+  it gates or is not `if: always()`, when `e2e-smoke-gate`'s script, run once
+  per outcome, passes although a job it gates did not succeed, when a required
+  job id disappears, or when the helper's `REQUIRED_CHECKS` and that dated
+  list in `docs/ci.md` differ. Three kinds of step may be skipped by design:
+  a step whose condition is exactly `failure()`, the fork reject (the pinned
+  fork-only condition and a body that ends in `exit 1`), and the steps the
+  helper's `EVENT_ALTERNATIVES` names (today the affected typecheck on pull
+  requests and the full typecheck on pushes and in the merge queue), of which
+  one must run on every `develop` event; a new pair is added there by name. A
+  step condition the model cannot evaluate (a step output, `env`, a variable
+  other than `CI_RUNNER_FALLBACK`, a step id that does not come before it)
+  fails. It is a heuristic with known limits. It reads other run scripts as
+  text, and it reads a step id inside an expanded composite action as a step
+  of the job.
   A workflow that needs more than this gets its own assertion that reads the
   workflow (`tests/docs/adr/0005-pins-read-their-source.md`). The step
   positions, commands and job conditions that

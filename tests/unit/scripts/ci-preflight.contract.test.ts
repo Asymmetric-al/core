@@ -563,6 +563,33 @@ describe("fast pre-push profile", () => {
     expect(fastStages(null).map((s) => s.id)).toEqual(FAST_STAGE_IDS);
   });
 
+  it("is listed in docs/ci.md, stage by stage in its order, by each stage's script", () => {
+    const text = readFileSync("docs/ci.md", "utf-8");
+    const start = text.indexOf("### Fast profile (what a push runs)");
+
+    expect(start, "docs/ci.md has no fast profile section").toBeGreaterThan(-1);
+
+    const lines = text.slice(start).split("\n");
+    const first = lines.findIndex((line) => line.startsWith("1. "));
+
+    const list = lines.slice(first, lines.indexOf("", first)).join(" ");
+
+    const scriptOf = new Map(
+      getPreflightStages(FULL_DOCS_CHANGE).map(({ id, script }: Stage) => [
+        id,
+        script,
+      ]),
+    );
+
+    const scripts = new Set(scriptOf.values());
+
+    const documented = [...list.matchAll(/`([^`]+)`/g)].flatMap((m) =>
+      m[1] !== undefined && scripts.has(m[1]) ? [m[1]] : [],
+    );
+
+    expect(documented).toEqual(fastStages(null).map((s) => scriptOf.get(s.id)));
+  });
+
   it("never runs a unit, acceptance, build or slow stage", () => {
     for (const stages of [fastStages(null), fastStages(["bun.lock"])]) {
       const commands = stages.flatMap((s) => [
