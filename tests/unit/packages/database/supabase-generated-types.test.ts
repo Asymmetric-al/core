@@ -306,6 +306,16 @@ describe("generated Supabase Database types", () => {
         p_locale: null,
       });
     });
+
+    it("gives back the caller's own arguments object from rpcArgs, not a copy", () => {
+      const args = {
+        p_tenant_id: "tenant-1",
+        p_site_id: "site-1",
+        p_locale: null,
+      };
+
+      expect(rpcArgs("web_studio_live_site_pages", args)).toBe(args);
+    });
   });
 
   describe("supabase-client-inventory.json contract", () => {
