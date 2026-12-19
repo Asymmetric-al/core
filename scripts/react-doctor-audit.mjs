@@ -27,6 +27,7 @@ import {
   parseReactDoctorReport,
   reactDoctorConfigHash,
 } from "./react-doctor-report.mjs";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const rootFiles = new Set([
   "package.json",
@@ -885,9 +886,7 @@ export function runReactDoctorAuditCommand(
   }
 }
 
-const scriptPath = import.meta.filename;
-
-if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = runReactDoctorAuditCommand(process.argv.slice(2), {
     root: path.resolve(import.meta.dirname, ".."),
   });

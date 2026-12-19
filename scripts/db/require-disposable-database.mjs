@@ -14,6 +14,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
@@ -78,10 +79,7 @@ export function resolveTarget(
   );
 }
 
-const invokedDirectly =
-  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
-
-if (invokedDirectly) {
+if (invokedDirectly(import.meta.url)) {
   try {
     const databaseUrl = resolveTarget(process.argv.slice(2));
     requireDisposableDatabase({ databaseUrl });

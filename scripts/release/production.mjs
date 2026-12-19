@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 
 import { APPS, resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
 import { assertNoReleaseBlockers } from "./release-blockers.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const TARGET_BRANCH = "production";
 const DEVELOPMENT_BRANCH = "develop";
@@ -279,7 +280,7 @@ async function main() {
   console.log(`- bun run verify:vercel-production -- --commit ${commit}`);
 }
 
-if (process.argv[1] && import.meta.filename === process.argv[1]) {
+if (invokedDirectly(import.meta.url)) {
   try {
     await main();
   } catch (error) {

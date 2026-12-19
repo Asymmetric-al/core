@@ -10,20 +10,75 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { invokedDirectly } from "../../../scripts/lib/invoked-directly.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const HELPER = "scripts/lib/invoked-directly.mjs";
-const GATE_FOLDERS = ["scripts/verify", "scripts/git", "tooling"];
+const SCANNED = ["scripts", "tooling"];
+const OWN_DECISION = /process\.argv\[1\]|import\.meta\.main\b|require\.main\b/u;
 
-const OWN_COMPARISON = [
-  /import\.meta\.main\b/u,
-  /import\.meta\.(?:url|filename)\s*===/u,
-  /(?:===)\s*import\.meta\.(?:url|filename)\b/u,
-  /(?:===)\s*__filename\b/u,
-];
+const LEFT_TREES = new Map([
+  [
+    "scripts/archon-factory/",
+    "the factory pack: a changed pack is a new release that reaches the VM only through its installer (scripts/AGENTS.md)",
+  ],
+]);
+
+const NOT_ENTRY_CHECKS = new Map([
+  [HELPER, "the one place that reads process.argv[1] for this decision"],
+  [
+    "scripts/shadscan-glob.mjs",
+    "a loader hook that reads process.argv[1] to find the scanner it patches, not to decide whether to run",
+  ],
+  [
+    "scripts/document-cutover/assess-document-cutover.ts",
+    "started only by bun, whose import.meta.main it reads, because its acceptance harness (tests/unit/acceptance/issue-2066 and issue-2067, owned by Acceptance) sets process.argv[1] to this file while it imports it",
+  ],
+  [
+    "scripts/verify-e2e.mjs",
+    "compares the real paths of both sides itself, and must import only node: built-ins (acceptance constraint C7 of issue 2239, owned by Acceptance)",
+  ],
+  [
+    "scripts/refresh-upstream-skills.mjs",
+    "process.argv[1] is inside shell text it writes, where node -e reads its own argument",
+  ],
+]);
+
+function trackedScripts() {
+  const listed = spawnSync("git", ["ls-files", "-z", "--", ...SCANNED], {
+    cwd: ROOT,
+    encoding: "utf-8",
+  });
+
+  expect(listed.status, listed.stderr).toBe(0);
+
+  return listed.stdout
+    .split("\0")
+    .filter((file) => /\.(?:mjs|mts|cjs|cts|js|ts)$/u.test(file))
+    .filter(
+      (file) => ![...LEFT_TREES.keys()].some((tree) => file.startsWith(tree)),
+    );
+}
+
+function importsHelper(file: string, source: string) {
+  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+
+  return parsed.statements.some(
+    (statement) =>
+      ts.isImportDeclaration(statement) &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      path.resolve(path.dirname(file), statement.moduleSpecifier.text) ===
+        path.resolve(HELPER) &&
+      statement.importClause?.namedBindings !== undefined &&
+      ts.isNamedImports(statement.importClause.namedBindings) &&
+      statement.importClause.namedBindings.elements.some(
+        (element) => element.name.text === "invokedDirectly",
+      ),
+  );
+}
 
 let folder: string;
 let script: string;
@@ -126,38 +181,51 @@ describe("a script knows it was started directly", () => {
     },
   );
 
-  it("is the only way a gate script decides it", () => {
-    const listed = spawnSync("git", ["ls-files", "-z", "--", ...GATE_FOLDERS], {
-      cwd: ROOT,
-      encoding: "utf-8",
-    });
+  it("is the only way a script decides it", () => {
+    const scripts = trackedScripts();
 
-    expect(listed.status, listed.stderr).toBe(0);
-
-    const scripts = listed.stdout
-      .split("\0")
-      .filter((file) => /\.(?:mjs|mts|cjs|cts|js|ts)$/u.test(file));
-
-    expect(scripts.length).toBeGreaterThan(60);
+    expect(scripts.length).toBeGreaterThan(200);
 
     expect(
-      scripts.filter((file) => {
-        const source = readFileSync(path.join(ROOT, file), "utf-8");
-
-        return OWN_COMPARISON.some((form) => form.test(source));
-      }),
+      scripts.filter(
+        (file) =>
+          !NOT_ENTRY_CHECKS.has(file) &&
+          OWN_DECISION.test(readFileSync(path.join(ROOT, file), "utf-8")),
+      ),
     ).toEqual([]);
 
-    expect(
-      scripts.filter((file) =>
-        readFileSync(path.join(ROOT, file), "utf-8").includes(
-          "invokedDirectly(import.meta.url)",
-        ),
-      ).length,
-    ).toBeGreaterThan(40);
+    for (const file of NOT_ENTRY_CHECKS.keys()) {
+      expect(
+        OWN_DECISION.test(readFileSync(path.join(ROOT, file), "utf-8")),
+        file,
+      ).toBe(true);
+    }
 
     expect(readFileSync(path.join(ROOT, HELPER), "utf-8")).toContain(
       "realpathSync",
     );
+  });
+
+  it("is imported, and called with the script's own URL, by every script that uses it", () => {
+    const callers = trackedScripts().flatMap((file) => {
+      const source = readFileSync(path.join(ROOT, file), "utf-8");
+
+      return file !== HELPER && source.includes("invokedDirectly(")
+        ? [{ file, source }]
+        : [];
+    });
+
+    expect(callers.length).toBeGreaterThan(100);
+
+    expect(
+      callers
+        .filter(
+          ({ file, source }) =>
+            !importsHelper(file, source) ||
+            source.split("invokedDirectly(").length - 1 !==
+              source.split("invokedDirectly(import.meta.url)").length - 1,
+        )
+        .map(({ file }) => file),
+    ).toEqual([]);
   });
 });

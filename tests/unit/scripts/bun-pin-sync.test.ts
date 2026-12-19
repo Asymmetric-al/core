@@ -94,6 +94,11 @@ function writeIsolatedVerifier(options: {
   mkdirSync(scriptDir, { recursive: true });
   const scriptPath = path.join(scriptDir, "bun-version.mjs");
   copyFileSync(verifierSourcePath, scriptPath);
+  mkdirSync(path.join(isolatedRoot, "scripts", "lib"), { recursive: true });
+  copyFileSync(
+    path.join(repositoryRoot, "scripts/lib/invoked-directly.mjs"),
+    path.join(isolatedRoot, "scripts/lib/invoked-directly.mjs"),
+  );
 
   return { repoRoot: isolatedRoot, scriptPath };
 }

@@ -77,6 +77,7 @@ import {
   formatFingerprintDiff,
   readFingerprint,
 } from "./schema-fingerprint.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
@@ -2375,7 +2376,7 @@ export async function runStep(step, env = process.env) {
   }
 }
 
-if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
+if (invokedDirectly(import.meta.url)) {
   try {
     await runStep(process.argv[2]);
   } catch (error) {

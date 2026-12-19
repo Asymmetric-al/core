@@ -4,7 +4,6 @@
 // dependency installation.
 import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 import {
   COMMENT_MARKER,
@@ -12,6 +11,7 @@ import {
   renderSummary,
   renderUnavailable,
 } from "./shadscan-summary.mjs";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const ISSUE_MARKER = "<!-- shadscan-tracking -->";
 const DEFAULT_UNAVAILABLE_REASON = "The audit did not produce a valid report";
@@ -337,10 +337,7 @@ async function main() {
   );
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     await main();
   } catch (error) {

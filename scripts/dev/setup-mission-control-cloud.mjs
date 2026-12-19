@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
-const scriptPath = import.meta.filename;
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const missionControlCloudEnvDefaults = {
@@ -220,6 +220,6 @@ export async function main(args = process.argv.slice(2)) {
   console.log("Open: http://localhost:3030");
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
+if (invokedDirectly(import.meta.url)) {
   await main();
 }
