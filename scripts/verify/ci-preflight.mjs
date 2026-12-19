@@ -3,6 +3,7 @@ import { statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { uiWorkspaces } from "../../tooling/eslint-config/ui-workspaces.mjs";
 import {
   BUILD_APPS,
   readCompilationChanges,
@@ -179,12 +180,13 @@ const stages = [
 ];
 
 // Fast profile (the pre-push default): the full profile's order without the
-// slow stages that required CI already runs on every pull request.
-// skills:verify (183 s), verify:eslint (54 s) and the Supabase client
-// inventory (65 s) were timed alone on the loaded Windows host.
+// slow stages that required CI runs on every pull request. Timed alone on the
+// loaded Windows host: skills:verify 183 s, verify:eslint 54 s, the Supabase
+// client inventory 65 s; the comment ratchet took 15 s on every push.
 const FAST_EXCLUDED = new Set([
   "skills-verify",
   "verify-supabase-client-inventory",
+  "verify-comments",
   "verify-eslint",
   "build",
   "test-unit",
@@ -279,14 +281,6 @@ const STAGE_INPUTS = {
     "scripts/lib/migration-lock-state.mjs",
     "scripts/lib/migration-locks.mjs",
   ],
-  "verify-comments": [
-    "apps/",
-    "packages/",
-    "scripts/",
-    "tests/",
-    "tooling/",
-    /^[^/]+\.(?:[cm]?[jt]s|[jt]sx)$/,
-  ],
   "verify-service-role-clients": [
     "apps/",
     "packages/",
@@ -320,6 +314,38 @@ const STAGE_INPUTS = {
     "scripts/verify/pdf-package-provenance.mjs",
   ],
 };
+
+const LINTED_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+
+const WHOLE_LINT_INPUTS = [
+  "oxlint.config.mts",
+  "oxfmt.config.mts",
+  "tooling/quality/",
+  "tooling/eslint-config/",
+  "package.json",
+  "bun.lock",
+  /(?:^|\/)(?:\.eslintrc(?:\.[^/]+)?|[^/]*eslint[^/]*\.config\.[cm]?[jt]s)$/,
+  "tooling/typescript-config/",
+  /(?:^|\/)tsconfig[^/]*\.json$/,
+];
+
+const WHOLE_UI_LINT_INPUTS = [
+  /\.css$/,
+  /(?:^|\/)components\.json$/,
+  /(?:^|\/)package\.json$/,
+];
+
+const RESIDUAL_ESLINT = [
+  "node_modules/eslint/bin/eslint.js",
+  "--no-config-lookup",
+  "--config",
+  "tooling/quality/eslint-residual.config.mjs",
+  "--no-inline-config",
+  "--exit-on-fatal-error",
+  "--max-warnings",
+  "0",
+  "--no-warn-ignored",
+];
 
 function matchesInput(file, input) {
   if (input instanceof RegExp) {
@@ -380,18 +406,88 @@ export function formatChunks(files, limit = FORMAT_CHUNK_CHARS) {
   return chunks;
 }
 
+const skippedStage = (stage, skip) => ({ ...stage, runs: [], skip });
+
+const inUiWorkspace = (file) =>
+  uiWorkspaces.some((workspace) => file.startsWith(`${workspace}/`));
+
+const relativeChunks = (files) =>
+  formatChunks(files.map((file) => `./${file}`));
+
+function fastLintStage(stage, changedFiles, exists) {
+  if (touchesInputs(changedFiles, WHOLE_LINT_INPUTS)) {
+    return {
+      ...stage,
+      note: "a lint configuration or shared lint input changed: linting the whole repository",
+    };
+  }
+
+  const present = changedFiles.filter((file) => exists(file));
+  const files = present.filter((file) => LINTED_FILE.test(file));
+  const ui = present.filter(inUiWorkspace);
+  const wholeUi = touchesInputs(ui, WHOLE_UI_LINT_INPUTS);
+
+  if (files.length === 0 && !wholeUi) {
+    return skippedStage(
+      stage,
+      "no changed JS or TS file to lint; required CI lints the whole repository on every pull request",
+    );
+  }
+
+  const chunks = relativeChunks(files);
+  const node = (args) => ({ command: "node", args });
+
+  const uiRuns = wholeUi
+    ? [{ args: ["run", "lint:ui"] }]
+    : relativeChunks(ui.filter((file) => LINTED_FILE.test(file))).map((chunk) =>
+        node(["tooling/eslint-config/lint.mjs", ...chunk]),
+      );
+
+  return {
+    id: stage.id,
+    runs: [
+      ...chunks.map((chunk) =>
+        node(["tooling/quality/lint.mts", "--typed", ...chunk]),
+      ),
+      ...chunks.map((chunk) => node([...RESIDUAL_ESLINT, ...chunk])),
+      ...(files.length > 0
+        ? [
+            {
+              args: [
+                "run",
+                "turbo",
+                "run",
+                "lint:query",
+                "--concurrency=1",
+                ...AFFECTED_FILTERS,
+              ],
+              env: { TURBO_SCM_BASE: "origin/develop" },
+            },
+          ]
+        : []),
+      ...uiRuns,
+    ],
+  };
+}
+
 /**
  * Fast-profile stages. `changedFiles` is the branch diff against
  * origin/develop with working-tree changes (readCompilationChanges), or null
  * when that diff is unknown: then every stage runs and checks the whole
  * repository. An empty list is uncertain too (the pushed ref may not be the
- * checked-out tree), so every scoped stage runs.
+ * checked-out tree), so every scoped stage runs and lint reads the whole
+ * repository. For a known change set, a change to a lint configuration or
+ * shared lint input lints the whole repository. Otherwise typed Oxlint and
+ * the residual ESLint pass read the changed JS and TS files, the TanStack
+ * Query pass runs in the affected workspaces, and the UI pass reads the
+ * changed files of a UI workspace, or every UI workspace when one's styles,
+ * shadcn configuration or manifest changed. Required CI lints the whole
+ * repository on every pull request.
  */
 export function getFastStages({ changedFiles, exists = isExistingFile }) {
   const known = Array.isArray(changedFiles);
   const scopeKnown = known && changedFiles.length > 0;
   const scoped = scopedStageInputs();
-  const skipped = (stage, skip) => ({ ...stage, runs: [], skip });
 
   return stages
     .values()
@@ -408,17 +504,21 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
           return stage;
         }
 
-        return skipped(
+        return skippedStage(
           stage,
           "no change to its inputs; required CI runs it on every pull request",
         );
+      }
+
+      if (stage.id === "lint") {
+        return scopeKnown ? fastLintStage(stage, changedFiles, exists) : stage;
       }
 
       if (stage.id === "format") {
         const files = changedFiles.filter((file) => exists(file));
 
         return files.length === 0
-          ? skipped(stage, "no changed file to format")
+          ? skippedStage(stage, "no changed file to format")
           : {
               id: stage.id,
               runs: formatChunks(files).map((chunk) => ({
@@ -616,7 +716,7 @@ export function completionLines({
   }
 
   return [
-    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs what this profile leaves out: the whole unit and acceptance suites, the oracle laws, skills:verify, verify:eslint and verify:supabase-client-inventory on every pull request, and the build when the change calls for one; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
+    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs what this profile leaves out: the whole unit and acceptance suites, the oracle laws, the whole-repository lint, skills:verify, verify:eslint, verify:comments and verify:supabase-client-inventory on every pull request, and the build when the change calls for one; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
   ];
 }
 
@@ -629,6 +729,7 @@ export function runTeed(
   env,
   {
     spawnProcess = spawn,
+    command = "bun",
     stdout = process.stdout,
     stderr = process.stderr,
     exitDrainIdleMs = 150,
@@ -693,7 +794,7 @@ export function runTeed(
     };
 
     try {
-      child = spawnProcess("bun", args, {
+      child = spawnProcess(command, args, {
         cwd: REPO_ROOT,
         env,
         stdio: ["inherit", "pipe", "pipe"],
@@ -750,12 +851,16 @@ async function runStage(stage, { profile, full }) {
     return "skipped";
   }
 
+  if (stage.note) {
+    console.log(`==> ${stage.id}: ${stage.note}`);
+  }
+
   const started = Date.now();
   const runs = stage.runs ?? [{ args: ["run", stage.script] }];
 
   for (const run of runs) {
     const env = { ...process.env, ...stage.env, ...run.env };
-    const result = await runTeed(run.args, env);
+    const result = await runTeed(run.args, env, { command: run.command });
 
     if (result.error || result.status !== 0) {
       for (const line of failureLines({
