@@ -19,9 +19,9 @@ import type {
   Status,
 } from "../types/imports";
 
-export const IMPORTS_API_PATH = "/api/admin/crm/imports";
+const IMPORTS_API_PATH = "/api/admin/crm/imports";
 
-export const IMPORT_BATCH_QUERY_KEY = ["admin", "crm", "imports"] as const;
+const IMPORT_BATCH_QUERY_KEY = ["admin", "crm", "imports"] as const;
 
 const IMPORT_UPLOAD_PATH = "/storage/v1/object/upload/sign/core-imports/";
 

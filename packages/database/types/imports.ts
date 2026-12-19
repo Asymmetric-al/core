@@ -223,19 +223,3 @@ export type ImportPostRequest =
   | { method: "commit_import"; args: CommitImportArgs }
   | { method: "reverse_import"; args: ReverseImportArgs }
   | { method: "resume_import"; args: ResumeImportArgs };
-
-export type ImportFileRow = FileRow;
-
-export type ImportSummary = Summary;
-
-export type ImportBatchStatus = Status;
-
-export type ImportUpload = Upload;
-
-export type ImportSignedUpload = SignedUpload;
-
-export type ImportClaim = Claim;
-
-export type ImportParsedRow = Parsed;
-
-export type ImportTick = Tick;

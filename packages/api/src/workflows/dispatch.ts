@@ -19,7 +19,7 @@ interface WorkflowSendClient<Payload = WorkflowSendPayload> {
   send: (payload: Payload) => Promise<{ ids: string[] }>;
 }
 
-export const WORKFLOW_EVENTS_PER_SEND = 100;
+const WORKFLOW_EVENTS_PER_SEND = 100;
 
 export interface WorkflowDispatchInput {
   name: string;

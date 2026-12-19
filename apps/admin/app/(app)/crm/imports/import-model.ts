@@ -24,7 +24,7 @@ export const IMPORT_STATE_LABELS: Record<ImportBatchState, string> = {
   paused: "Paused",
 };
 
-export type ImportBadgeVariant =
+type ImportBadgeVariant =
   | "secondary"
   | "info"
   | "success"
@@ -61,7 +61,7 @@ const ACTIVE_PHASES: readonly ImportActivePhase[] = [
   "reverse",
 ];
 
-export function summaryRowCount(summary: Summary | null): number {
+function summaryRowCount(summary: Summary | null): number {
   if (!summary) {
     return 0;
   }
