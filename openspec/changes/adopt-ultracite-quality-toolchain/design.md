@@ -30,6 +30,12 @@ otherwise. Evidence E85 to E88 records what the resumption found.
 - Decision 6.19: the two upstream regressions behind decision 6.15 are reported, as oxc-project/tsrs#1359 and a
   comment on oxc-project/oxc#30960.
 
+**Owner decisions of 19 December 2026.** Decision 6.21 (`pause-handoff.md` section 6; E139) moves the cohort of
+decision 6.16 to TSRS 7.1.0, TypeScript 7.1.2 and Oxlint 1.98.0, runs every type check on TSRS and moves Bun to 1.5.0;
+the qualification of L1 ran in full. The same day the owner waived the three VR-10 cells of section 1 item 7 that are
+not met; they stay recorded as not met. The amendments of 19 December 2026 below (section 1, L1, L3, L8 and section 9)
+record both.
+
 **Evidence.** `evidence.md` records the checks and their revisions. Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
 taken at Core `develop` `e6a5ce81a` unless an entry says otherwise; implementation started from `d2402280c`.
 
@@ -45,7 +51,8 @@ identified by its date and digest (2026-11-18, SHA-256 `1ba77b0e3d5c129e8697fffb
 ## 1. Outcome and definition of done
 
 Core lints with Oxlint under the Ultracite policy, formats with Oxfmt, runs type-aware lint on TSRS, and compiles
-with the TypeScript 7.1-beta native compiler, while the classic TypeScript 6.0.3 API keeps serving the tools that need
+with the TypeScript 7.1-beta native compiler (since decision 6.21 the pin is 7.1.2 and the gates type-check on TSRS
+7.1.0, which ports it), while the classic TypeScript 6.0.3 API keeps serving the tools that need
 it. The repository passes that policy with no baseline of this change's own; the two it inherited are named in item 5
 below. The old general ESLint rules, the direct Prettier dependency
 and every Core caller of Prettier are gone; Prettier may remain as a dependency of other packages.
@@ -74,12 +81,54 @@ command, revision, environment and result, and marked as run locally, run in CI 
    fixed.
 10. Anything not finished is named in the final handoff as not finished.
 
+**Amendment of 18 December 2026 to item 9 (the owner).** The owner lifted the condition that the reviewers be on
+different providers ("Don't worry about using the exact model seats anymore. just get it done. Just use whatever models
+are available with Claude code.") (L13, amendment of 18 December 2026). It was lifted, not met. In its place three fresh
+Claude Opus 5.5 readers, not shown the earlier reports, read develop `04cf97d191` on 18 December, and the diffs merged
+after it had their own fresh reads before they merged (E136). The rest of item 9 stands: the item is met when that
+review has run and its findings are fixed. Ruling D3 of 17 December 2026 says what that asks of each finding: "Blocking
+and important findings are fixed in follow-up pull requests; the rest are fixed or declined with recorded reasons."
+
+**D12 (18 December 2026):** item 9's review is the Claude half of 17 December (E134) together with the review held in
+place of the lifted half on 18 December (E136), and ruling D3's measure applies to the findings of both. The item is not
+met while R3 C1 of 17 December, eight type tests that compile only on the classic compiler (#3309 item 11), is not
+fixed. Their reads through the classic checker or program API are classic API consumers under item 4 and stay
+classic-only. The item is met when their diagnostics assertions also run on the native compiler with the same
+assertions, or when the owner decides that they are classic-only. The twelve minor findings of 17 December named in
+#3309 are declined for this change with decision D8's reasons. D12 was ruled by a Claude model as a delegated owner
+decision; it is not a different-family review.
+
+Added on 18 December 2026 (decision D12): in the amendment of 18 December 2026 to item 9, the owner's text is the quoted
+instruction only. The rest of that paragraph, including "the item is met when that review has run and its findings are
+fixed", is the coordinator's, apart from the sentence it quotes from ruling D3.
+
+**Amendment of 19 December 2026 (decision 6.21) to items 1, 3, 4, 7 and 9.**
+
+- **Item 1.** The pins are those of L1 as amended on 19 December 2026. The item's second sentence, that a newer release
+  does not reopen the list, held until the owner decided this move.
+- **Item 3.** TSRS is also the type checker of every type-check gate, through `tooling/quality/typecheck.mts` (L3), and
+  VR-2 covers it: `quality-typecheck.test.ts` shows that the launcher drops every inherited `TSRS_` variable, checks
+  in reference mode and exits 2 on a type error.
+- **Item 4.** Read "the pinned 7.1.0-beta" as the pinned 7.1.2. The workspaces and the root programs type-check on
+  TSRS 7.1.0, which ports TypeScript 7.1.2; the strict builds, the generators and the type tests use Microsoft's
+  compiler 7.1.2 (L8). The delta spec is amended to match: "Compiler Roles Stay Separate" names what the native release
+  is for, and the new requirement "Type Checks Run On A Matching Port" says that the gates run TSRS through one launcher
+  and that the toolchain verification fails when TSRS does not port exactly the pinned native release.
+- **Item 7.** Three VR-10 cells are not met: Codex under T3, Cursor native and Cursor under T3. Asked whether they can
+  be named as not met so that tasks 5.6, 8.2 and 8.4 close, the owner answered on 19 December 2026: "I don't care about
+  any of this. Just get the work done. I don't care for all those dumb rules." They are recorded as not met and waived
+  by the owner (E139), and decision D5's rule that such a finding ticks no box does not hold them open. The rest of item
+  7 is met.
+- **Item 9.** Met by the measure of decision D12 since #3318 fixed R3 C1 (E138); its condition of different providers
+  was lifted on 18 December 2026, not met.
+
 ---
 
 ## 2. Ground truth
 
 - **Repository.** Core uses Bun 1.4.3 and Turborepo. At `a3fd593cf2`, the four Next.js apps and ten shared
-  packages have a TypeScript pin (E102). E1 describes the original repository.
+  packages have a TypeScript pin (E102). E1 describes the original repository. Since #3319, merged on 19 December 2026
+  as `87e57b6606`, Core uses Bun 1.5.0 (E139).
 - **Original tools (E1).** ESLint 10.13.0 with general plugins and one shared config workspace, Prettier 3.9.10,
   `lint-staged` 17.6.0 in the pre-commit hook; the native compiler alias at `npm:typescript@7.0.2` with classic
   `typescript@6.0.3` at the root (E1, E11).
@@ -154,6 +203,20 @@ separate decision and the same qualification as UP-1: the four tools together, E
 and VR-8 on Windows and Ubuntu, and a pending list that gains no entry. A release that fixes an upstream report is
 not by itself a reason to move. The backend fallback of L4 is a recorded remedy for a defect, not an upgrade.
 
+**Amendment of 19 December 2026 (decision 6.21).** The owner moved the cohort: `oxlint` 1.98.0, `tsrs` 7.1.0,
+`@typescript/native` `npm:typescript@7.1.2`, and `typescript` 7.1.2 in the 14 product workspaces. Ultracite 8.3.2
+with its patch, Oxfmt 0.81.0 and the rest of the table stay. TSRS 7.1.0 ports TypeScript 7.1.2, so the compiler pin
+follows it, and `scripts/verify/typescript-toolchain.mjs` refuses a TSRS that ports another TypeScript than the
+workspaces pin. The move ran the qualification above: E91's two reproducers, VR-1 to VR-5 and VR-8 on Ubuntu, a pending list
+that gains no entry (it is deleted), and L8's rollback rehearsal (E139). Its run on native Windows gave no result: the owner's PC did not answer from 07:08Z to at least 07:37Z on 19 December 2026,
+and the change closed without it (E139). #3320 merged before that run reported, so the move did not wait for it. Both upstream
+reports were closed on 11 December 2026: oxc-project/tsrs#1359 by oxc-project/tsrs#1370, which TSRS 7.1.0 holds, and
+oxc-project/oxc#30960 by oxc-project/oxc#31178, which Oxlint 1.98.0 holds; oxc-project/oxc#30961 was closed without
+being merged. The new cohort's 16 findings on develop were repaired in code, and Core's adaptations gained one rule
+option, with its reason: `jsx-a11y/no-noninteractive-tabindex` counts `separator` as interactive beside its default
+`tabpanel`, because a focusable separator is a window splitter (E139). After this change an upgrade is again its own
+change.
+
 ### L2. One lint config
 
 `oxlint.config.mts` at the repository root is the only lint policy, and the only path passed to `-c`.
@@ -205,6 +268,15 @@ not by itself a reason to move. The backend fallback of L4 is a recorded remedy 
   stays an error, and the config smoke test fails on a directive with no reason. Unused directives become errors
   through the command-line flag on the typed run (a config-level setting would fail untyped runs on typed
   disables), and only once the pending list (L5) is empty: a directive for a pending rule reads as unused.
+
+**Amendment of 19 December 2026 (decision 6.21): how type checks run.** Every type-check script runs TSRS through
+`tooling/quality/typecheck.mts`: the 14 workspace `typecheck` scripts (in the apps after `next typegen`), the nine
+package `build` scripts that only type-check, `typecheck:programs` and the Base UI fixture's check in
+`test:e2e:base-ui`. Like the lint launcher, it deletes inherited `TSRS_*` variables, sets `TSRS_FAST=0`, passes its
+arguments to the pinned `tsrs` and exits with its status. Microsoft's compiler stays for the Next builds, the editors
+and the type tests, and the toolchain verifier refuses a manifest script that runs a compiler directly. An edit to the
+launcher re-keys every workspace `typecheck` task, through `//#typecheck:programs`, whose inputs hold every root file;
+it does not re-key the nine package `build` tasks, whose command is the same as their `typecheck` command (E139).
 
 ### L4. TSRS is proved, not assumed
 
@@ -410,6 +482,14 @@ here, and a later compiler move is its own change with its own qualification and
 pins, the alias, the lockfile and the verifier's expected versions to 7.0.2 and keeps the fixtures, `ES2023.Intl` and
 the two Admin repairs; it is rehearsed once, in a scratch copy, when TS-1 lands.
 
+**Amendment of 19 December 2026 (decision 6.21).** The compiler is TypeScript 7.1.2: Microsoft's `typescript@7.1.2`
+for the builds, the editors and the type tests, and TSRS 7.1.0, its port, for every type-check gate (L3). Rollback is
+one forward commit that returns `tsrs` to 7.1.0-beta.tsrs7, `oxlint` to 1.96.0, the root alias and the 14 workspace
+pins to 7.1.0-beta, the lockfile and `nativeVersion` in the toolchain verifier, and keeps the launcher, the scripts, the
+repairs and the tests. It replaces the rollback to 7.0.2 above, which would leave TSRS porting another release:
+since #3320 `verify:typescript-toolchain` refuses that, so the cohort moves back as one set. It was rehearsed on 19
+December 2026 in a scratch worktree (E139); `docs/guides/typescript-6-readiness.md` gives the steps.
+
 ### L9. Compiled programs
 
 Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript scope by actual program membership.
@@ -529,11 +609,12 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   marked verified.
 - Before deleting or renaming a path, script or command, search every tracked file for references to it.
 
-**Amendment of 17 December 2026 (delegated owner decision D3; it lapses on 23 December 2026).** From 17 December only Claude models are reachable; the Gemini, Cursor and Codex seats return between 20 and 23 December. For this change's close-out pull requests that contain product code, namely seam hardening and the task 7.2 closure, the sentence "when no other family is reachable, product code waits for one or for the owner's review" is replaced by this: such a pull request may merge when (1) the review that `docs/ai/rules/general.md` requires for its class has finished on its final head with no open blocking or important finding, and a model other than its builder's has read the whole product diff; (2) CodeRabbit has reviewed it, a skipped review not counting, and each finding has been evaluated independently and fixed or declined with a recorded reason; (3) the required checks are green on the exact head. The different-family review is not waived. The first non-Claude seat that returns reviews the merged product diffs, and its findings are fixed in follow-up pull requests before section 1 item 9, or any task that rests on that review, is marked done. Reason: the owner's order for this program names CodeRabbit as the reviewer and says to merge when the required checks are green; develop is not production; the hardening fixes confirmed review findings; and a wait of three to six days would hold the final verification. This amendment does not say that CodeRabbit is a different model family: the record does not show which models it runs.
+**Amendment of 17 December 2026 (delegated owner decision D3; it lapses on 23 December 2026).** From 17 December only Claude models are reachable; the Gemini, Cursor and Codex seats return between 20 and 23 December. For this change's close-out pull requests that contain product code, namely seam hardening and the task 7.2 closure, the sentence "when no other family is reachable, product code waits for one or for the owner's review" is replaced by this: such a pull request may merge when (1) the review that `docs/ai/rules/general.md` requires for its class has finished on its final head with no open blocking or important finding, and a model other than its builder's has read the whole product diff; (2) CodeRabbit has reviewed it, a skipped review not counting, and each finding has been evaluated independently and fixed or declined with a recorded reason; (3) the required checks are green on the exact head. The different-family review is not waived. The first non-Claude seat that returns reviews the merged product diffs, and its findings are fixed in follow-up pull requests before section 1 item 9, or any task that rests on that review, is marked done. Reason: the owner's order for this program names CodeRabbit as the reviewer and says to merge when the required checks are green; develop is not production; the hardening fixes confirmed review findings; and a wait of three to six days would hold the final verification. This amendment does not say that CodeRabbit is a different model family: the record does not show which models it runs. On 18 December 2026 the owner lifted the different-family review this amendment keeps open (amendment of 18 December 2026 to L13, after the D10 note).
 
-**D8 (17 December 2026):** the wait in L13 binds product code as L6 defines it. A tooling or test pull request takes
-the review class `docs/ai/rules/general.md` gives it and joins the different-family review package; L13's family
-condition stays unmet until that review.
+**D8 (17 December 2026):** the wait in L13 binds product code as L6 defines it. A tooling or test pull request takes the
+review class `docs/ai/rules/general.md` gives it and joins the different-family review package; L13's family condition
+stays unmet until that review. On 18 December 2026 the owner lifted that condition (amendment of 18 December 2026 to
+L13, after the D10 note).
 
 **Decision D9 (17 December 2026): RPC arguments.** PostgreSQL lets any function argument be NULL and leaves its meaning
 to the function; the Supabase generator cannot see this and types every argument as non-null. D9 placed the correction
@@ -544,18 +625,29 @@ its type argument is the alias in the generated file. So PR #3310 follows condit
 generator, `scripts/db/sql-null-arguments.mts`, called from `scripts/db/generate-types.mjs`, with its rules as data in
 `scripts/db/sql-argument-rules.mts`, and the generated file regenerated through it. Every argument also accepts `null`,
 and two bigint arguments also accept a decimal string. A tenant id (a name ending in `_tenant_id`, and also `p_tenant`
-and `target_tenant`) keeps its non-null type except in 15 listed `function.argument` pairs, each with what a
-null tenant means there: ten where null has a meaning and five where it looks unintended (#3307). No helper
-converts one argument type into another: `rpcArgs` stays as an identity whose parameter and result are the function's
-`Args` type itself, overloads included; `partialRpcArgs` and `BigintKeys` are removed; and the tenant guard refuses a
-short claim payload with `TenantGuardError` before any client call. `rpcArgs` and `partialRpcArgs` as they stand on
-develop (added in `75c35fb8a9`; their cast removed in `66da10d36c` while the conversion stayed) breached section 4.5; PR
-#3310 waits under L13 for the different-family review.
+and `target_tenant`) keeps its non-null type except in 15 listed `function.argument` pairs, each with what a null tenant
+means there: ten where null has a meaning and five where it looks unintended (#3307). No helper converts one argument
+type into another: `rpcArgs` stays as an identity whose parameter and result are the function's `Args` type itself,
+overloads included; `partialRpcArgs` and `BigintKeys` are removed; and the tenant guard refuses a short claim payload
+with `TenantGuardError` before any client call. `rpcArgs` and `partialRpcArgs` as they stand on develop (added in
+`75c35fb8a9`; their cast removed in `66da10d36c` while the conversion stayed) breached section 4.5; PR #3310 waits under
+L13 for the different-family review. On 18 December 2026 the owner lifted that wait (amendment of 18 December 2026 to
+L13, after the D10 note), and PR #3310 merged as `04cf97d191` (E136).
 
 **D10 (18 December 2026):** MK-1's mechanical closure covers the three ways of E20 in their direct forms, in the trees
 `docs/ci.md` names. A mock or a spy reached through another value is covered by the never-list of section 4.5 and by
 review; a rule or a run-time refusal is added when a review sees one done. `docs/ci.md` names those trees in PR #3311,
-which is not on develop.
+which is not on develop. On 18 December 2026 PR #3311 merged as `03ac4af2cc`, and `docs/ci.md` on develop names those
+trees (E136).
+
+**Amendment of 18 December 2026 to L13 (the owner).** The owner wrote: "Don't worry about using the exact model seats
+anymore. just get it done. Just use whatever models are available with Claude code." The coordinator reads it so: the
+list of delegate models above no longer binds, and for the rest of this change the owner has lifted the sentence
+"Builder and reviewer come from different model families; when no other family is reachable, product code waits for one
+or for the owner's review", with the different-family review that the amendment of 17 December 2026 and D8 keep open. It
+was lifted, not met: no reviewer known to be of another model family read a pull request of this change after 17
+December. Fresh Claude sessions read in its place, Claude Fable 5.2, Claude Opus 5.5 and Claude Sonnet 5.5 (E136). The
+coordinator still reruns the checks on the integrated tree before a task is marked verified.
 
 ---
 
@@ -727,7 +819,8 @@ touched, and states which pending lines it removes.
 **Temporary measures and when each ends:** the pending list (close-out); the lint and format ignores for the factory
 pack (until the factory reviews and releases a new pack). **Permanent after completion:** one lint
 config, one formatter config, the launcher, the format adapter, the patch until upstream fixes the defect, the Query
-bridge, the shadcn bridge until its owning change retires it.
+bridge, the shadcn bridge until its owning change retires it. (Added 18 December 2026: also the residual bridge of L10,
+until its controls pass with a replacement; E111.)
 
 ---
 
@@ -816,7 +909,7 @@ PRUNE-1. Section 11 says what replaced each.
 | VR-4 | The config smoke test, through the real root config: one known-bad fixture per rule group reports and its clean twin does not; one seeded violation per rule removed from the pending list; each adaptation is effective on a sample file; a warning-level finding fails the run; a typed rule is silent without `--type-aware`; every tracked JS or TS file is linted or matched by an ignore with a reason; every disable directive gives a reason. The launcher exits 2 on a plugin crash or an unloadable config and refuses to start with `oxlint-suppressions.json` in its working directory. Shadcn, through `lint:ui` after LC-1 reduces the config: each of the six rules reports a seeded case and its clean twin passes in each of the six UI workspaces, including Factory Console. A missing theme import, an unresolved primitive and a weakening config entry each make the health check fail. A new component is discovered, the raw count does not exceed the ledger's count, and no allowance rose. |
 | VR-5 | Query: the five Oxlint rules and the two bridge rules each fail on a seeded case, including the imported-void and typed-wrapper cases, through the public command. A valid twin of each case passes through the same command. |
 | VR-6 | Caches: `typecheck` reruns after a change to an imported type, a shared tsconfig preset, the compiler pin, an app route, and a type in a workspace that a `scripts/` or `tooling/` program imports; the lint gate, `lint:query` included, is uncached |
-| VR-7 | Compiler: all workspaces on 7.1-beta; strict builds on Ubuntu; generators; negative fixtures exact per compiler family; an incompatible route export fails the public `typecheck`; the classic API consumers resolve 6.0.3; the rollback rehearsal. The TS-3 inventory classifies every tracked `.ts`, `.tsx`, `.mts` and `.cts` file by actual program membership, including generated output and intentional negative fixtures. Seed a type error separately in a root config file, in `scripts/` and in `tooling/`. Each error fails both the public `typecheck` and the CI job. For every central-test lint-context program, the failing typed control reports and its passing twin does not. |
+| VR-7 | Compiler: all workspaces on 7.1-beta (7.1.2 since decision 6.21, E139); strict builds on Ubuntu; generators; negative fixtures exact per compiler family; an incompatible route export fails the public `typecheck`; the classic API consumers resolve 6.0.3; the rollback rehearsal. The TS-3 inventory classifies every tracked `.ts`, `.tsx`, `.mts` and `.cts` file by actual program membership, including generated output and intentional negative fixtures. Seed a type error separately in a root config file, in `scripts/` and in `tooling/`. Each error fails both the public `typecheck` and the CI job. For every central-test lint-context program, the failing typed control reports and its passing twin does not. |
 | VR-8 | Formatter: `format:check` passes and a second pass changes nothing; each ignore class is neither reported nor changed; protected bytes are kept; each consumer's test; a missing formatter fails closed. A managed-profile run over a directory that carries its own formatter config and plugin loads neither. |
 | VR-9 | Staging: a partial stage, a rename, a deletion, an empty stage and a failing tool, on Windows and Linux; no unselected change is staged |
 | VR-10 | Edit hook, with the network off: one run per edit; layout only; never blocks; its report reaches the model in each native or T3 context in normal use, with the settings file, profile and worktree recorded. In VS Code with the committed settings, the Oxc extension reports a seeded finding and formats a file on command, and the TypeScript SDK in use is the root 6.0.3. |
@@ -830,7 +923,9 @@ PRUNE-1. Section 11 says what replaced each.
   commit; after it, fix forward. **Linter:** revert the cutover pull request; the repairs made since stay valid under
   ESLint. **Hook:** remove its registration; the commands remain.
 - **Upgrades:** the four tools together, in their own change (L1). Within this change the cohort is frozen after UP-1
-  and the compiler stays at 7.1.0-beta (decision 6.16).
+  and the compiler stays at 7.1.0-beta (decision 6.16). Amended on 19 December 2026: by decision 6.21 the cohort moved
+  once more, to TSRS 7.1.0, TypeScript 7.1.2 and Oxlint 1.98.0, with L1's qualification; its rollback is L8's amended
+  commit.
 - Never turn the anti-slop rules off wholesale, and never add a baseline.
 
 ---
@@ -838,7 +933,7 @@ PRUNE-1. Section 11 says what replaced each.
 ## 10. What became of the handoff's recommendations
 
 **Kept:** Ultracite with Oxlint and Oxfmt; the anti-slop rules; TSRS; the 7.1-beta compiler with the classic API
-kept; the two-rule Query bridge; Playwright through the JS plugin; two formatter profiles; partial staging
+kept (7.1.2 since decision 6.21); the two-rule Query bridge; Playwright through the JS plugin; two formatter profiles; partial staging
 preserved.
 
 **Changed:** one root config with typed flags per run, in place of a package of configs; TSRS in reference mode;
@@ -849,7 +944,9 @@ no baseline file; `lint-staged` kept; the edit hook that develop already has, ad
 **Rejected:** a suppression baseline in any tool; a fixer in the staged hook; subfolder configs; co-installed
 tsgolint; Ultracite's `fix --hook`; inline type imports; the stock `proseWrap` and `trailingComma`; loosening or
 deleting acceptance checks; a Stripe endpoint switch in production code; rebinding React Doctor records; copying the
-owner's documents into the repository; optional presets that Core has no source for.
+owner's documents into the repository; optional presets that Core has no source for. Added on 18 December 2026: "copying
+the owner's documents into the repository" means as part of this change; whether the owner adds them later is open
+(section 13).
 
 **Deferred, each with a follow-up issue:** compiling the central tests (Central test compiler coverage); the legacy
 shadcn repair and any port of those rules to Oxlint (with `integrate-design-system-lint`); import and class sorting;
@@ -942,7 +1039,11 @@ required. Decision 6.1 removed that requirement (E87). The owner closed decision
   each develop merge, and a short merge window for each formatting commit are how this change follows it.
 - **Open for the owner**, none blocking: the unratified `enforce-jsx-a11y-lint` proposal targets the ESLint config
   this change retires, while the Oxlint policy already carries the native `jsx-a11y` rules; and whether the research
-  handoff and the assignment are added to this public repository.
+  handoff and the assignment are added to this public repository. Added on 18 December 2026: one item open for the owner
+  does block the definition of done, the Cursor native observation of VR-10, which needs the owner's own Cursor profile
+  and window (tasks 5.6 and 8.2; final handoff section 6). Also open, and not blocking: whether the Admin CRM detail
+  drawer shows a `$0` gift amount, the product follow-up the council left open (`council-record.md` sections 9 and 10),
+  filed as #3317 on 18 December 2026 for the product owner.
 
 ---
 

@@ -3049,13 +3049,16 @@ Applied on `chore/AL-2728-m1-spacing` from post-#3228 `develop` (`69202a4f23`):
   (fixing a pre-existing unordered `rows[0]` trigger read exposed when `20270174010000_al2676_revoke_admin_invitations.sql`
   added a second non-internal trigger on `authz.memberships`).
 
-### E116. MK-1 module-mock inventory, evasion enforcement, and unit-env hardening (`chore/AL-2728-mk1`, PR #3231, rebased/merged with `develop` `1769417e14`)
+## E116. MK-1 module-mock inventory, evasion enforcement, and unit-env hardening (`chore/AL-2728-mk1`, PR #3231, rebased/merged with `develop` `1769417e14`)
 
-- **Inventory & classification:** Added `scripts/verify/module-mock-inventory.mts` (tracked-only `git ls-files -c -z`, covering all test suites and test helpers matching Oxlint's test scope, and resolving Vitest's typed `vi.mock(import("..."))` specifier form) and committed `openspec/changes/adopt-ultracite-quality-toolchain/records/module-mock-inventory.json` (`--check` passes: **2,634** entries, 2,634 module mocks, 0 namespace spies in its own reading (D10); `core-internal=1,991`, `external-boundary=642`, `dynamic=1` (also classifying relative `node_modules/` paths as `external-boundary`); matching `anti-slop/no-module-mocking`'s 2,634 findings across tests/helpers 1:1).
+- **Inventory & classification:** Added `scripts/verify/module-mock-inventory.mts` (tracked-only `git ls-files -c -z`, covering all test suites and test helpers matching Oxlint's test scope, and resolving Vitest's typed `vi.mock(import("..."))` specifier form) and committed `openspec/changes/adopt-ultracite-quality-toolchain/records/module-mock-inventory.json` (`--check` passes: **2,634** entries, 2,634 module mocks, 0 namespace spies; `core-internal=1,991`, `external-boundary=642`, `dynamic=1` (also classifying relative `node_modules/` paths as `external-boundary`); matching `anti-slop/no-module-mocking`'s 2,634 findings across tests/helpers 1:1).
 - **Evasion enforcement:** Added `tooling/quality/no-mock-evasion.mjs` (`core-testing/no-mock-evasion`) and enabled `vitest/no-restricted-vi-methods` (`mockObject`, `importMock`, `unmock`, `unstable_mockModule`) in `oxlint.config.mts` across both test suites and imported test helper modules. Covers aliased/destructured `vi`/`jest` bindings, `import { vi as ... }`, computed `vi["mock"]`, comma-wrapped `(0, vi.doMock)(...)` / `(0, vi).doMock(...)`, `.call`/`.apply`/`.bind` on extracted mock/spyOn methods, `import * as ... from "vitest"`, `await import("vitest")`, and `vi.spyOn` on static/dynamic module namespaces, `await vi.importActual(...)`, and `import(...).then((m) => ...)`, destructuring assignments (`({ doMock: m } = vi)`), and forward-referenced lexical aliases in hoisted functions, while clearing reassigned non-namespace bindings. Verified positive and negative fixtures (including helper-module evasion) in `tests/unit/scripts/quality-mock-evasion.test.ts`, and added `tooling/quality/no-mock-evasion.mjs` to `tests/unit/scripts/agent-hooks.test.ts`'s fixture copy list.
-- **Namespace-spy elimination (30 sites -> 0 across 13 files; 0 in the inventory's own reading, D10):** Replaced all 30 pre-existing `vi.spyOn(moduleNamespace, ...)` calls with constructor/function DI or real boundary doubles across `scripts/ops/check-domain-cutover.mjs`, `packages/lib/hooks/use-locale-format.ts`, `packages/api/src/missionary-portal/{service,tasks}.ts`, `packages/api/src/admin/crm/reports/export.ts`, `packages/api/src/identity/auth-mail-store.ts`, `packages/api/src/workflows/functions/inbound-email-processing.ts`, `packages/api/src/email/inbound-recovery.ts`, `packages/api/src/workflows/recovery.ts`, `packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts` (preserving wording-independent envelope rejection recognition via `expectedEnvelopeDiagnostic` + companion `.md`), and the corresponding unit/acceptance tests (including seeding a real connected `public.tenant_email_settings` row in `wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts` so the `globalThis.fetch` boundary spy remains reachable). Also replaced the dynamic `const { vi } = await import("vitest")` destructuring caught by the hardened rule in `tests/unit/acceptance/issue-2676/sites.postgrest.acceptance.test.ts` with a direct `vi` import from `vitest` (raising `anti-slop/no-module-mocking` in `tests` from 2,554 to 2,555 as the previously hidden `vi.doMock` became visible).
+- **Namespace-spy elimination (30 sites -> 0 across 13 files):** Replaced all 30 pre-existing `vi.spyOn(moduleNamespace, ...)` calls with constructor/function DI or real boundary doubles across `scripts/ops/check-domain-cutover.mjs`, `packages/lib/hooks/use-locale-format.ts`, `packages/api/src/missionary-portal/{service,tasks}.ts`, `packages/api/src/admin/crm/reports/export.ts`, `packages/api/src/identity/auth-mail-store.ts`, `packages/api/src/workflows/functions/inbound-email-processing.ts`, `packages/api/src/email/inbound-recovery.ts`, `packages/api/src/workflows/recovery.ts`, `packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts` (preserving wording-independent envelope rejection recognition via `expectedEnvelopeDiagnostic` + companion `.md`), and the corresponding unit/acceptance tests (including seeding a real connected `public.tenant_email_settings` row in `wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts` so the `globalThis.fetch` boundary spy remains reachable). Also replaced the dynamic `const { vi } = await import("vitest")` destructuring caught by the hardened rule in `tests/unit/acceptance/issue-2676/sites.postgrest.acceptance.test.ts` with a direct `vi` import from `vitest` (raising `anti-slop/no-module-mocking` in `tests` from 2,554 to 2,555 as the previously hidden `vi.doMock` became visible).
 - **Unit setup secret scrubbing:** Added unconditional `delete process.env.STRIPE_SECRET_KEY` in `tests/setup/unit-env.ts` (verified in `tests/unit/unit-test-harness.test.ts` and `tests/unit/scripts/quality-mock-evasion.test.ts` asserting `Tests 1 passed`) and moved the opt-in live Stripe test (`packages/api/tests/unit/stripe-connect.stripe-live.test.ts` + `.env.example`) to explicit `STRIPE_LIVE_TEST_SECRET_KEY` so routine unit runs can never inherit `.env.local`'s `STRIPE_SECRET_KEY` while keeping the opt-in live lane runnable.
-- **Bookkeeping & verification (Ubuntu):** `tasks.md` 7.0 stays unchecked (`- [ ]`) until merge and integrated verification per `tasks.md:3-5`; the two `-1` drops in `apps/admin` product rows in `lint-counts.json` reflect catching up `lint-counts.json` from `d56867cfde` (M1 commit 2) across M1's follow-up commits rather than edits to `apps/admin`. Verified `node scripts/verify/module-mock-inventory.mts --check` (2,634 mocks, 0 namespace spies in its own reading, D10), `CORE_LINT_PARALLEL=1 node tooling/quality/lint.mts --typed` (0 warnings, 0 errors across 5,951 files), `bun run typecheck` (15/15), `bun run format:check`, `bun run verify:comments -- --base origin/develop`, `CORE_LINT_PARALLEL=1 bun run verify:lint-pending -- --base origin/develop` (743 scopes), `bun run verify:oracles` / `test:oracles` / `oracles:gaps -- packages/api` (0 unlisted gaps), `agent-hooks.test.ts` (78/78), all policy/evasion/inventory tests, and all 3 `issue-2681` realstack acceptance tests against disposable Docker Postgres.
+- **Bookkeeping & verification (Ubuntu):** `tasks.md` 7.0 stays unchecked (`- [ ]`) until merge and integrated verification per `tasks.md:3-5`; the two `-1` drops in `apps/admin` product rows in `lint-counts.json` reflect catching up `lint-counts.json` from `d56867cfde` (M1 commit 2) across M1's follow-up commits rather than edits to `apps/admin`. Verified `node scripts/verify/module-mock-inventory.mts --check` (2,634 mocks, 0 namespace spies), `CORE_LINT_PARALLEL=1 node tooling/quality/lint.mts --typed` (0 warnings, 0 errors across 5,951 files), `bun run typecheck` (15/15), `bun run format:check`, `bun run verify:comments -- --base origin/develop`, `CORE_LINT_PARALLEL=1 bun run verify:lint-pending -- --base origin/develop` (743 scopes), `bun run verify:oracles` / `test:oracles` / `oracles:gaps -- packages/api` (0 unlisted gaps), `agent-hooks.test.ts` (78/78), all policy/evasion/inventory tests, and all 3 `issue-2681` realstack acceptance tests against disposable Docker Postgres.
+
+Added on 18 December 2026 (decision D10): the count of 0 namespace spies above is the inventory's own reading; a spy on
+a module namespace reached through another value is read by no tool (#3309 item 1a).
 
 ## E117. Audit-gap hardening after M1 [X]
 
@@ -3368,8 +3371,8 @@ and a malformed result. The three allowed alternatives for a silent successful
 result already existed in the ledger. Its contents did not change. The strict
 trace decoder still rejects a non-string error and extra result fields. The
 merged tree passed the 78 focused tests and all 1,329 API oracle cases on
-Ubuntu 24.04. The module inventory on that tree records 2,585 mocks and,
-in its own reading, zero namespace spies (D10). The removal of eleven mocks leaves the remaining
+Ubuntu 24.04. The module inventory on that tree records 2,585 mocks and
+zero namespace spies. The removal of eleven mocks leaves the remaining
 internal mock repairs and external boundary reviews open.
 
 The [CI gate for #3249](https://github.com/Asymmetric-al/core/actions/runs/49497480623/job/152386383715)
@@ -3384,6 +3387,9 @@ and the isolated local API contract passed all 11 tenant isolation cases.
 After the merge `bunx vitest run tests/unit/scripts/quality-tk1-scopes.test.ts tests/unit/scripts/quality-lint-launcher.test.ts tests/unit/packages/api/donate/provider-operations-refund.test.ts tests/unit/scripts/release/database-target.test.ts`
 passed 155 tests. The public launcher rejects malformed diagnostic text and
 accepts the exact Oxlint skipped-line marker inside a source frame.
+
+Added on 18 December 2026 (decision D10): the count of 0 namespace spies above is the inventory's own reading; a spy on
+a module namespace reached through another value is read by no tool (#3309 item 1a).
 
 ## E124. Contributor tooling and editor observations [X]
 
@@ -3672,7 +3678,9 @@ test, so it has a failing and a passing run (`fu3-red`, exit 1; `fu3-green`, exi
   from a quoted argument, and the thread is resolved.
 
 #3294 merged under the L13 exception of 17 December 2026; different-family review pending. Every review so far was done
-by a Claude model or by CodeRabbit.
+by a Claude model or by CodeRabbit. Added on 18 December 2026: the owner lifted the different-family review for the rest
+of this change; it was lifted, not met. Reader C of the fresh final review read #3297, which brought #3294 to develop
+(E136).
 
 **Checks on `e25eb6a5f8` after merging develop** (Ubuntu): the module-mock, Supabase client and TypeScript program
 inventory checks, the comment ratchet, `oxfmt --check` and typed lint on the 27 changed code files (0 findings) all
@@ -3740,8 +3748,9 @@ fixture server.
 Task 7.2 reached develop in three steps: the generated production client types in #3240 (`032fe8f4d8`); the typed API
 reads, scripts and tests in #3290, head `619ce05d40`, merged on 17 December 2026 as develop
 `bfb1acc1732f1f9204485e71dd097516380229c2`; and the closure, #3302, head `dc511668405fab13172bfbe8c1a94fb2ce568787`,
-merged the same day as develop `4a373bbfc4ea446093fda50c1b046bce2fd91547`. The closure merged under the L13 exception
-of 17 December 2026; different-family review pending.
+merged the same day as develop `4a373bbfc4ea446093fda50c1b046bce2fd91547`. The closure merged under the L13 exception of
+17 December 2026; different-family review pending. Added on 18 December 2026: the owner lifted that review; it was
+lifted, not met. Reader C of the fresh final review read #3290 and #3302 (E136).
 
 **Why a closure was needed.** A read-only audit of `bfb1acc173` found the task not complete. There was no cast list
 with a link per entry. No run of the completion test failing on the base was recorded. The `expectTypeOf` block of
@@ -3959,22 +3968,22 @@ scope, and the check above passes against source. The audit searched the non-tes
 found no cast of a query result; the assertions left there widen constants for `.includes` or cast `globalThis`,
 timers and error objects. The audit did not search `scripts/` or `tests/`.
 
-**#3290's product diff.** Its four product commits were made on 17 December with no co-author trailer, from
-uncommitted files an earlier coordinator session left; which model wrote each file is not recorded. Two Claude
-models therefore each read the whole product diff (392 lines in 16 files) after the merge. The Claude Opus 5.5 read
-found nothing blocking or important and two minor points about the pull request's account, not its code. First, the
-account says only casts were removed, but the missionary portal context now turns a `worker_public_profile` that is
-not an object, a `story`, `tagline` or `photo_url` that is not a string, and a `social_links` that is not an object
-into null; the change is correct for every value the migrations can produce and `context-profile.test.ts` covers
-it. Second, the count of casts is 27, not 28. That read also found that no table, RPC, client, filter, select list,
-order, limit or money conversion changed. The Claude Fable 5.2 read also found nothing blocking or important. It
-found the same runtime change from the other side: a malformed stored value is now dropped without a log. It gave
-the same count of 27 casts. And it found that two tests in
-`tests/unit/apps/admin/features/support-hub/components/board-lane-jump.test.tsx` each lost one mid-test focus
-assertion in `65139b83b4`, the repair of a focus flake; each still asserts its named claim. All of these points are
-accepted and nothing was changed for them. That read did not check how the client inventory classifies clients once
-Vitest's own sources are loaded, nor Node's env-file parser against `dotenv` beyond the three pinned cases. No
-reviewer outside the Claude family has read #3290's product diff; that review is pending with the closure's.
+**#3290's product diff.** Its four product commits were made on 17 December with no co-author trailer, from uncommitted
+files an earlier coordinator session left; which model wrote each file is not recorded. Two Claude models therefore each
+read the whole product diff (392 lines in 16 files) after the merge. The Claude Opus 5.5 read found nothing blocking or
+important and two minor points about the pull request's account, not its code. First, the account says only casts were
+removed, but the missionary portal context now turns a `worker_public_profile` that is not an object, a `story`,
+`tagline` or `photo_url` that is not a string, and a `social_links` that is not an object into null; the change is
+correct for every value the migrations can produce and `context-profile.test.ts` covers it. Second, the count of casts
+is 27, not 28. That read also found that no table, RPC, client, filter, select list, order, limit or money conversion
+changed. The Claude Fable 5.2 read also found nothing blocking or important. It found the same runtime change from the
+other side: a malformed stored value is now dropped without a log. It gave the same count of 27 casts. And it found that
+two tests in `tests/unit/apps/admin/features/support-hub/components/board-lane-jump.test.tsx` each lost one mid-test
+focus assertion in `65139b83b4`, the repair of a focus flake; each still asserts its named claim. All of these points
+are accepted and nothing was changed for them. That read did not check how the client inventory classifies clients once
+Vitest's own sources are loaded, nor Node's env-file parser against `dotenv` beyond the three pinned cases. No reviewer
+outside the Claude family has read #3290's product diff; that review is pending with the closure's. Added on 18 December
+2026: the owner lifted that review, and reader C of the fresh final review read #3290 (E136).
 
 Between `96fbb474dd` and `bfb1acc173`, 58 test files changed. Their test titles went from 525 to 543: 19 entered and
 none was lost. One title left `supabase-generated-types.test.ts` and entered
@@ -4037,15 +4046,17 @@ found the same lines in the tree before the merge, and #3290's diff does not tou
   file, which is over 1,000 lines. It was declined in the closure, because each fixture compile builds a new
   TypeScript program and a split belongs with a shared-compile refactor; CodeRabbit agreed, the thread is resolved,
   and #3303 tracks it. On the fix-round head `dc51166840` it reviewed the two changed test files and raised nothing.
-- Every reviewer so far was a Claude model or CodeRabbit. The different-family review is pending.
+- Every reviewer so far was a Claude model or CodeRabbit. The different-family review is pending. Added on 18 December
+  2026: the owner lifted it (E136).
 
-**Not verified.** The different-family review of #3290's product diff and of the closure. The fixture compiles its own
-copies of reads, not the production functions; those are held by the `packages/api` typecheck. At `863c745c65`, four
-clients (service, script, qualification and workflow ledger) were detected as untyped only by one or two wrong-field
-negative cases, not by an exact check. The sixteen entries of the third table rest on a reading of the code with
-nothing run, and row T14 has no test that feeds it a row of the wrong shape. Rows R2 and R4 are weaker than the other
-record cases, as their table says. The inventory script follows a cast back to its read only along some paths, and it
-counts assertions only; `final-handoff.md` section 6 lists the paths it does not follow.
+**Not verified.** The different-family review of #3290's product diff and of the closure. Added on 18 December 2026: the
+owner lifted it, and it was not held (E136). The fixture compiles its own copies of reads, not the production functions;
+those are held by the `packages/api` typecheck. At `863c745c65`, four clients (service, script, qualification and
+workflow ledger) were detected as untyped only by one or two wrong-field negative cases, not by an exact check. The
+sixteen entries of the third table rest on a reading of the code with nothing run, and row T14 has no test that feeds it
+a row of the wrong shape. Rows R2 and R4 are weaker than the other record cases, as their table says. The inventory
+script follows a cast back to its read only along some paths, and it counts assertions only; `final-handoff.md` section
+6 lists the paths it does not follow.
 
 ## E132. Edit hook observations of 17 December 2026 (WF-7, VR-10) [X]
 
@@ -4069,6 +4080,10 @@ write with `debugger`, a loose `== null` and no semicolons, then a clean edit.
 | Cursor | native | Not observed. The seat returns on 22 December | |
 | Cursor | under T3 | Not observed: the provider stopped at its usage limit before an edit. The seat returns on 22 December | E124, E127 |
 | The hook script alone | Linux, network off | Run once at 15:10:42Z | below |
+
+Added on 18 December 2026: Cursor under T3 was observed; the hook ran once per edit and formatted the file, and its
+report did not reach the model (E136). Cursor native is not observed and needs the owner's own Cursor profile and window
+on this machine. One more run of Codex under T3 is scheduled for 23 December 2026 (E136).
 
 **Claude Code under T3.** Claude Code 2.1.351, model `claude-fable-5-2`, the coordinator's Claude profile, in a
 linked Windows worktree of the main checkout, detached at `2c531ab39d`. The session that made the edits is the
@@ -4127,7 +4142,10 @@ machine is E128's: Intel Core i9-13900H, 20 logical CPUs, 31.3 GiB, Ubuntu 24.04
 6.18.58.1-microsoft-standard-WSL2. Tools: Node 24.22.3, Bun 1.4.3, Turbo 2.11.10, Oxlint 1.96.0, Oxfmt 0.81.0, ESLint
 10.13.0 (the three bridges only), TypeScript 7.1.0-beta (TSRS 7.1.0-beta.tsrs7), Vitest 5.0.5 and Ultracite 8.3.2.
 `TURBO_FORCE=true` and `TURBO_TELEMETRY_DISABLED=1` were set, so Turbo read no cache. The temporary directory and the
-Bun cache were the harness's own, and that Bun cache already held the packages. The harness unset the variables of
+Bun cache were the harness's own, and that Bun cache already held the packages. Added on 18 December 2026: the install
+log of this run says "Resolved, downloaded and extracted [4]" and "1976 packages installed [2.43s]", so the cache held
+all or nearly all of the 1,976 packages; the log does not say what the 4 are.
+The harness unset the variables of
 sixteen provider and database name prefixes. Each command started with the one-minute load below 4 and under the
 coordinator's lock; the fast profile also held the two shared push locks. `git status --porcelain` was empty before
 the install, after it, after the three root scripts, after the fast profile and at the end.
@@ -4249,8 +4267,9 @@ reports and the experiment outputs.
 | B | Claude Opus 5.5, high | The eleven local branches that never merged and the two worktrees with staged files |
 
 This review is one provider and does not meet item 9 (decision D3). The different-family review is pending, in the
-package for 20 to 23 December. Decisions D8, D9 and D10 below were ruled by Claude models and are not a different-family
-review either.
+package for 20 to 23 December. Added on 18 December 2026: the owner lifted that review, and fresh Claude sessions read
+in its place (E136). Decisions D8, D9 and D10 below were ruled by Claude models and are not a different-family review
+either.
 
 **What the reviewers found sound.** R1b compared the start of the change (`140e2f98cd`, the first parent of the merge of
 #2730), the cutover (`c3c0126123`, the merge of #3225) and the final revision. Between the first and the last lie 345
@@ -4314,11 +4333,12 @@ decide `chore/AL-2728-support-smoke`, whose sign-in hardening in `tests/e2e/glob
 **The fix round.** Decision D8 placed the findings that need code in one pull request, #3308. Tooling and tests only.
 Built by Claude Opus 5.5 and reviewed by Claude Fable 5.2, a second Claude session and CodeRabbit. L13 makes product
 code wait for another model family; this pull request has none (D8). The different-family review is pending, in the
-package for 20 to 23 December. #3308 was built in three lanes from `4a373bbfc4`: P, the lint policy and the launcher; H,
-the hooks and the compile fixture; M, a gate for mocks of Core's own modules. The coordinator merged them into one
-branch with a `docs/ci.md` edit. The first head, `2790ba65c8`, changed 22 files, none under `apps/**` or `packages/**`.
-On that head Claude Fable 5.2 read the whole diff (0 blocking, 1 important, 5 minor) and a fresh Claude Opus 5.5 session
-read it adversarially (0 blocking, 2 important, 2 minor). Every important finding is in lane M's gate: it does not read
+package for 20 to 23 December. Added on 18 December 2026: the owner lifted that review, and fresh Claude sessions read
+in its place (E136). #3308 was built in three lanes from `4a373bbfc4`: P, the lint policy and the launcher; H, the hooks
+and the compile fixture; M, a gate for mocks of Core's own modules. The coordinator merged them into one branch with a
+`docs/ci.md` edit. The first head, `2790ba65c8`, changed 22 files, none under `apps/**` or `packages/**`. On that head
+Claude Fable 5.2 read the whole diff (0 blocking, 1 important, 5 minor) and a fresh Claude Opus 5.5 session read it
+adversarially (0 blocking, 2 important, 2 minor). Every important finding is in lane M's gate: it does not read
 `tests/setup/**`, which Vitest loads before every unit test, and it calls a root-relative path to a Core file an
 external boundary. CodeRabbit (review 6401301831) raised two minor points on the gate, the first of these and a false
 failure when a local value shares a namespace import's name, and two trivial notes. The coordinator confirmed the
@@ -4354,8 +4374,8 @@ against the reverted tool: both went back to develop's text together, and the wh
 | A4 | `verify:eslint` does not reject a nested Oxlint or Oxfmt config | minor | as W3 | fixed in the fix-round pull request |
 | A5 | Nothing mechanical keeps the shadcn ledger or shadcn directives from growing; inherited | minor, inherited | not run (R1a X4); no reason recorded | named in the tracking issue, pointing to #1864 |
 | A6 | The MK-1 evasion rule skips `tests/setup/**`, which Vitest loads before every unit test | minor | none proposed | fixed in the fix-round pull request; typed lint reported nothing in `tests/setup` first (lane P, P3) |
-| H1 | `rpcArgs` and `partialRpcArgs` turn arguments that may be null or missing into the generated argument types, unchecked, on 125 lines in 68 product files: the cast helper section 4.5 forbids | blocking | `h1-a`, exit 0: `null` passes and reads as `string`; `h1-b`: a body of `return {}` raises only TS6133; `h1-c`: five other errors still caught; `h1-scope`, exit 2: 220 arguments in 68 files and 105 functions | open: confirmed, blocking, repair in PR #3310 (D9), built by D9 Q2 condition 7: a transform in the type generator writes SQL NULL into the generated arguments, `rpcArgs` stays as an identity and `partialRpcArgs` goes |
-| H2 | A mock of a Core-owned module passes lint and `verify:eslint`; only the inventory's `--check` refuses it, and no gate runs it | important | `h2-lint` 0 and `h2-verify-eslint` 0 with `vi.mock("@asym/api/shared/http-errors")` and a reasoned directive; `h2-inventory`, exit 1 | named in the tracking issue (item 1): the gate lane M built left #3308 by one revert commit, because the reviews of its first head found holes in it, and its repair continues in PR #3311; nothing gates a Core-owned mock yet (D9 Q4) |
+| H1 | `rpcArgs` and `partialRpcArgs` turn arguments that may be null or missing into the generated argument types, unchecked, on 125 lines in 68 product files: the cast helper section 4.5 forbids | blocking | `h1-a`, exit 0: `null` passes and reads as `string`; `h1-b`: a body of `return {}` raises only TS6133; `h1-c`: five other errors still caught; `h1-scope`, exit 2: 220 arguments in 68 files and 105 functions | open: confirmed, blocking, repair in PR #3310 (D9), built by D9 Q2 condition 7: a transform in the type generator writes SQL NULL into the generated arguments, `rpcArgs` stays as an identity and `partialRpcArgs` goes; added on 18 December 2026: 127 call lines in 69 files, two of them written `rpcArgs<...>(`, and PR #3310 merged as `04cf97d191` (E136) |
+| H2 | A mock of a Core-owned module passes lint and `verify:eslint`; only the inventory's `--check` refuses it, and no gate runs it | important | `h2-lint` 0 and `h2-verify-eslint` 0 with `vi.mock("@asym/api/shared/http-errors")` and a reasoned directive; `h2-inventory`, exit 1 | named in the tracking issue (item 1): the gate lane M built left #3308 by one revert commit, because the reviews of its first head found holes in it, and its repair continues in PR #3311; nothing gates a Core-owned mock yet (D9 Q4); added on 18 December 2026: PR #3311 repaired it and merged as `03ac4af2cc` (E136); `verify:module-mocks` refuses a direct mock of a Core-owned module, also one reached through `node_modules/@asym/`, in the required `integrity` job and both pre-push profiles; a mock or a spy reached through another value is read by neither the gate nor lint (D10); the record's `--check` stays ungated (D9 Q4) |
 | H3 | The handoff says one rule override was added during the repairs; a second turns typed rules off for the 17 root TypeScript files | important | `h3-base`: 0 findings; `h3-nooverride`, exit 1: 11 findings in six rules in six files | corrected in the documentation; follow-up in the tracking issue (D9 Q5) |
 | W1 | The edit hook says "Pre-commit and CI still check" when tools are missing, but a checkout without an install has no Git hooks | important | `x1.out` X2: in a linked worktree with no install, an unformatted file was committed with no hook output, and the hook then printed that sentence | fixed in the fix-round pull request |
 | W2 | Protected bytes are proved only for a whole-tree run, not for a file named explicitly | minor; important if a write shows | `x1.out` X1: five protected probes named by absolute path kept their bytes; the control file was reformatted | fixed in the fix-round pull request (one test) |
@@ -4381,6 +4401,14 @@ against the reverted tool: both went back to develop's text together, and the wh
 C2, C3 and C4 also get a true sentence in the handoff's section 4, and the two records of G5 and C5 are called dated,
 not gated, there (D8 Q4 condition 2; D9 Q4 condition 4). "From reading" means the coordinator ran nothing for that
 claim.
+
+Added on 18 December 2026 (decision D12): the twelve minor findings named in the tracking issue, A5, W4, C2, C3, C4, C5,
+C7, G2, G3, G4, G5 and G6, are declined for this change, each with decision D8's reason (Q4), and stay in #3309 as later
+work. The second C1, rated important, is not fixed and holds design section 1 item 9 open (#3309 item 11). D8's reason
+holds for the reads through the classic checker or program API in `admin-read-projections.test.ts`,
+`fixture-drift.acceptance.test.ts` and `patch-avatar-url.test.ts`, which stay classic-only. It does not hold for the
+diagnostics assertions of seven of the eight files, which the native compiler can check, as
+`supabase-projection.test.ts` does. D12 read the files at `0f19749c3b` and ran nothing.
 
 **R1a's experiments** (`x2.out`). Without `categories: { correctness: "off" }` the root typed run loads 732 rules
 instead of 729 and reports 91 warnings, exit 1 (`a2-nocat-root`): `vitest/valid-expect` 33,
@@ -4454,20 +4482,22 @@ compiler does not check the returned object against the function's arguments (`h
 `{ nonsense: 1 }` adds a TS2322 against an object type that lists the functions with their `Args` and `Returns`
 (`h1-b2`). The helper's parameter still rejects a wrong value type, a missing key, an extra key, an unknown function
 name and `undefined` (`h1-c`, five errors). `rpcArgs` is called on 125 lines in 68 files and `partialRpcArgs` on 2; the
-helper came in with `75c35fb8a9` on 14 December. With `null` no longer accepted, typechecking every workspace gives 220
-errors (TS2322 197, TS2345 23) in 68 files and 105 SQL functions: `packages/api` 206, `apps/admin` 9, `packages/lib` 3
-and `packages/auth` 2, of which 9 are not at a helper call (`h1-scope`, exit 2; `h1-scope.tsv`). D9 read the same rows:
-154 are arguments the generator marks required, 43 optional and 23 whole objects; in its words, "Nullable tenant ids
-reach about 13 functions". The list built under its Q2 condition 7 has 15 ("What was decided" below). A
-`vi.mock("@asym/api/shared/http-errors")` with a reasoned directive passes typed lint (`h2-lint`, 0 findings with 729
-rules) and `verify:eslint` (`h2-verify-eslint`); only the inventory's `--check` fails (`h2-inventory`, exit 1). On the
-clean tree the inventory reports 333 entries: 333 module mocks, all external boundary, 0 namespace spies in its own
-reading (D10), `core-internal` 0, led by `@supabase/ssr` 78, `next/headers` 59, `@supabase/supabase-js` 44,
-`next/server` 20 and `pg` 17 (`h2-inventory-clean`). With the override for the 17 root TypeScript files removed, typed
-lint reports 11 findings where it reported 0 (`h3-base`, `h3-nooverride`): `no-unsafe-type-assertion` 4,
-`strict-boolean-expressions` 2, `no-unsafe-member-access` 2, `no-unsafe-assignment` 1, `no-unsafe-return` 1 and
-`no-unsafe-call` 1, in `vitest.pin-workspace-packages.mts` 4, `oxlint.config.mts` 2, `playwright.guest-giving.config.ts`
-2, `playwright.auth-mail.config.ts` 1, `playwright.public-release.config.ts` 1 and `vitest.per-importer-alias.mts` 1.
+helper came in with `75c35fb8a9` on 14 December. Added on 18 December 2026: the calls are on 127 lines in 69 files; 125
+in 68 counts only those written `rpcArgs(`, and two in `website-recheck.ts` are written `rpcArgs<...>(` (E136). With
+`null` no longer accepted, typechecking every workspace gives 220 errors (TS2322 197, TS2345 23) in 68 files and 105 SQL
+functions: `packages/api` 206, `apps/admin` 9, `packages/lib` 3 and `packages/auth` 2, of which 9 are not at a helper
+call (`h1-scope`, exit 2; `h1-scope.tsv`). D9 read the same rows: 154 are arguments the generator marks required, 43
+optional and 23 whole objects; in its words, "Nullable tenant ids reach about 13 functions". The list built under its Q2
+condition 7 has 15 ("What was decided" below). A `vi.mock("@asym/api/shared/http-errors")` with a reasoned directive
+passes typed lint (`h2-lint`, 0 findings with 729 rules) and `verify:eslint` (`h2-verify-eslint`); only the inventory's
+`--check` fails (`h2-inventory`, exit 1). On the clean tree the inventory reports 333 entries: 333 module mocks, all
+external boundary, 0 namespace spies in its own reading (D10), `core-internal` 0, led by `@supabase/ssr` 78,
+`next/headers` 59, `@supabase/supabase-js` 44, `next/server` 20 and `pg` 17 (`h2-inventory-clean`). With the override
+for the 17 root TypeScript files removed, typed lint reports 11 findings where it reported 0 (`h3-base`,
+`h3-nooverride`): `no-unsafe-type-assertion` 4, `strict-boolean-expressions` 2, `no-unsafe-member-access` 2,
+`no-unsafe-assignment` 1, `no-unsafe-return` 1 and `no-unsafe-call` 1, in `vitest.pin-workspace-packages.mts` 4,
+`oxlint.config.mts` 2, `playwright.guest-giving.config.ts` 2, `playwright.auth-mail.config.ts` 1,
+`playwright.public-release.config.ts` 1 and `vitest.per-importer-alias.mts` 1.
 
 **R2's experiments** (`x1.out`, `x4.out`). In a linked worktree with no install, `.husky/_` and `node_modules` are
 absent; a commit of an unformatted `scripts/probe.mjs` succeeded with no hook output, and the edit hook then said "Oxfmt
@@ -4542,13 +4572,14 @@ gate classes a client as generated only when its type argument is the alias in t
 `scripts/db/generate-types.mjs`, with its rules as data in `scripts/db/sql-argument-rules.mts`, writes SQL NULL into the
 generated function arguments, and the generated file is regenerated through it. Every argument also accepts `null`, and
 two bigint arguments also accept a decimal string. A tenant id (a name ending in `_tenant_id`, and also `p_tenant` and
-`target_tenant`) keeps its non-null type except in 15 listed `function.argument` pairs, each with what a null
-tenant means there: ten where null has a meaning and five where it looks unintended (#3307). `rpcArgs`
-stays as an identity whose parameter and result are the function's `Args` type itself, overloads included;
-`partialRpcArgs` and `BigintKeys` are removed; and the tenant guard refuses a short claim payload with
-`TenantGuardError` before any client call. On the head `c45de06a48` the coordinator's `bun run db:types --check`
-regenerated the types from the migrations and found them equal to the committed file (`fxr3c-db-types-check` 0). That
-pull request is product code and waits under L13 for a non-Claude reviewer or the owner, with no date-based exception.
+`target_tenant`) keeps its non-null type except in 15 listed `function.argument` pairs, each with what a null tenant
+means there: ten where null has a meaning and five where it looks unintended (#3307). `rpcArgs` stays as an identity
+whose parameter and result are the function's `Args` type itself, overloads included; `partialRpcArgs` and `BigintKeys`
+are removed; and the tenant guard refuses a short claim payload with `TenantGuardError` before any client call. On the
+head `c45de06a48` the coordinator's `bun run db:types --check` regenerated the types from the migrations and found them
+equal to the committed file (`fxr3c-db-types-check` 0). That pull request is product code and waits under L13 for a
+non-Claude reviewer or the owner, with no date-based exception. Added on 18 December 2026: the owner lifted that wait,
+and PR #3310 merged as `04cf97d191` (E136).
 
 D9 confirmed H2 and ruled a policy gate from the live tree, to run in required CI and the fast pre-push profile, that
 also counts a specifier under `node_modules/@asym/` as Core-owned: the classifier calls any `node_modules/` path
@@ -4556,13 +4587,20 @@ external (`module-mock-inventory.mts:64`), while Bun's isolated linker links `no
 workspaces. The gate joins the fix-round pull request only if green with no fix round, and otherwise is the first item
 of the tracking issue. Lane M built the gate, red first; on the tree of `4a373bbfc4` it reported 333 module mocks, all
 external boundary, with 0 namespace spies by its own reading and 0 Core-owned. The reviews of #3308's first head found
-holes in it, so one revert commit took it out of #3308 (D9 Q4 condition 3): it is item 1 of #3309, is not on develop and
-waits in PR #3311. D10 ruled what it must close before that merge and named a limit that stands after it: a mock or a
-spy reached through another value is read by neither the gate nor lint (probes P4 and P5 pass, `x14`); section 4.5
-forbids it, review is the control, and #3309 tracks a run-time refusal. A text search at `9fefef5d2e`, made for D10,
-found no such form in the tree. D9 confirmed H3, held the documentation correction enough and put its follow-up in the
-tracking issue. Task 7.1 stays unticked until PR #3310 merges and VR-12 is run again on its merge commit. D9 and D10
-were ruled by Claude models; neither is a different-family review.
+holes in it, so one revert commit took it out of #3308 (D9 Q4 condition 3) and made it item 1 of #3309. PR #3311
+repaired it and merged. In the trees the gate reads, direct mocks of Core's own modules and direct namespace spies are
+refused by `verify:module-mocks` in CI and the fast pre-push profile. A mock or a spy reached through another value is
+read by neither the gate nor lint (probes P4 and P5 pass, `x14`); section 4.5 forbids it, review is the control, and
+#3309 tracks a run-time refusal. A search at `b2482d7b54` found none in the tree. The search tool listed one file to be
+read, `tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts`, which returns a module
+namespace inside an object and holds one spy. That spy is on a database client the test harness builds, not on the
+namespace, so the file holds no mock or spy of that kind (D11). The search parses tracked script files for the forms it
+lists; it does not follow a value through a later assignment, a parameter or a closure, nor see which module a computed
+import loads. Ruled in D10 and D11 by a Claude model; not a different-family review. D9 confirmed H3, held the
+documentation correction enough and put its follow-up in the tracking issue. Task 7.1 stays unticked until PR #3310
+merges and VR-12 is run again on its merge commit. D9 was ruled by a Claude model; this is not a different-family
+review. Added on 18 December 2026: PR #3310 merged as `04cf97d191` (E136). VR-12 ran on `0f19749c3b`, which holds it,
+and not on `04cf97d191` itself (E137).
 
 **What the reviewers did not cover.** Nothing was run by a reviewer; every claim in the reports is from reading, and the
 experiments above are the coordinator's. Each report names what it left out:
@@ -4590,13 +4628,21 @@ experiments above are the coordinator's. Each report names what it left out:
 
 ## E135. VR-12 on the final revision after #3308 [X]
 
+**Superseded by E137.** PR #3310 and the mock gate's PR #3311 merged after this commit, as `04cf97d191` and
+`03ac4af2cc`, and the lint coverage pull request #3313 (E136) after them as develop
+`0f19749c3bb9b6bc4e44abb252c7fdd4ddd2e4bf`, so the final revision moved there (decision D8, Q5 conditions 1, 2 and 6),
+and both halves of VR-12 and VR-2 on Ubuntu and Windows were run again on that commit (E137). This entry stays the
+record of `9fefef5d2e`.
+
 **The revision.** Decision D6 fixes the final revision as the develop merge commit of the last pull request that touches
 anything that is not Markdown and not under this change's directory, and decision D8 (Q5, conditions 1, 2 and 6) runs
 both halves of VR-12, and VR-2 on Ubuntu and Windows, again when a later code pull request merges. The tooling fix pull
 request #3308 (E134), head `a350f980ae`, merged on 17 December 2026 as develop
 `9fefef5d2ef02422c95b3fc86e7011a460c1d2ea`. E133 holds VR-12 on `4a373bbfc4`; this entry holds it on
 `9fefef5d2ef02422c95b3fc86e7011a460c1d2ea`. When the mock gate's PR #3311 or PR #3310 merges, the final revision moves
-again and this entry is superseded in turn (D8 Q5 condition 6, D9 Q3 condition 6).
+again and this entry is superseded in turn (D8 Q5 condition 6, D9 Q3 condition 6). Added on 18 December 2026: both
+merged, PR #3310 as `04cf97d191` and the mock gate's PR #3311 as `03ac4af2cc`, and VR-12 and VR-2 were not run on
+either; they ran on `0f19749c3b`, the merge commit of PR #3313 (E137).
 
 **The run.** 17 December 2026, 23:23Z to 23:46Z, by the coordinator, in a fresh linked worktree detached at that commit
 (tree `62a4d51dd8`, which is also the tree of the merged head `a350f980ae`; 26,343 tracked files). The machine: Intel
@@ -4604,7 +4650,10 @@ Core i9-13900H, 20 logical CPUs, 31.3 GiB, Ubuntu 24.04.5 LTS under WSL 3.0.5.0,
 6.18.58.1-microsoft-standard-WSL2. Tools: Node 24.22.3, Bun 1.4.3, Turbo 2.11.10, Oxlint 1.96.0, Oxfmt 0.81.0, ESLint
 10.13.0 (the three bridges only), TypeScript 7.1.0-beta (TSRS 7.1.0-beta.tsrs7), Vitest 5.0.5 and Ultracite 8.3.2.
 `TURBO_FORCE=true` and `TURBO_TELEMETRY_DISABLED=1` were set, so Turbo read no cache. The temporary directory and the
-Bun cache were the harness's own, and that Bun cache already held the packages. The harness unset the variables of
+Bun cache were the harness's own, and that Bun cache already held the packages. Added on 18 December 2026: the install
+log of this run says "Resolved, downloaded and extracted [4]" and "1976 packages installed [2.39s]", so the cache held
+all or nearly all of the 1,976 packages; the log does not say what the 4 are.
+The harness unset the variables of
 sixteen provider and database name prefixes. Before each command the harness waited for a one-minute load below 4 and a
 five-minute load below 6 and then took the coordinator's lock; `format:check` and `lint` started with a one-minute load
 of 4.67 and 4.95. The fast profile also held the two shared push locks. `git status --porcelain` was empty before the
@@ -4724,3 +4773,803 @@ the run's empty diff; the profile itself was not run. Windows and the Shadscan r
   failed ("8 failed | 8 passed (16)", the eight wrong-reply rows, each because the promise resolved as routed instead of
   rejecting), and with the file restored all 16 passed. The base run is a simulation on this commit, not a run on a real
   base tree (E131).
+
+## E136. 18 December 2026: the owner's instruction, the fresh final review, #3310, #3311 and #3313 [X]
+
+**The owner's instruction.** On 18 December 2026 the owner wrote to the coordinator: "Don't worry about using the exact
+model seats anymore. just get it done. Just use whatever models are available with Claude code." The coordinator
+recorded it at 05:41Z, with its reading, which it records as its own: the roster of models in design L13 no longer
+binds, and L13's family condition and the half of design section 1 item 9 that asks for reviewers on different providers
+are lifted by the owner for the rest of this change (design, amendments of 18 December 2026). They were lifted, not met.
+No reviewer known to be of another model family read a pull request of this change after 17 December. CodeRabbit
+reviewed #3311 and #3313 and commented on #3310, and the record does not show which models it runs. The readers named
+below are Claude Fable 5.2, Claude Opus 5.5 and Claude Sonnet 5.5. Their reports and briefs and the ledger keys below
+are the coordinator's, kept outside the repository.
+
+**PR #3310, the repair of R1b H1** (E134, decision D9). Claude Opus 5.5 built it. Before the merge, Claude sessions that
+were not shown the earlier reviews read its head `c45de06a48` against develop `9fefef5d2e`. Part G, Claude Sonnet 5.5,
+read the generated file, the transform, the tests and the records: 0 blocking, 0 important, 2 minor (G1, a test title
+claims a member-level check; G2, the tests program is compiled by no gate until #2732). Part T, Claude Fable 5.2, on
+tenant correctness and the hand-written code, was cut off by a usage limit after its first part, and Claude Opus 5.5
+read the same scope as part T2: 0 blocking, 0 important, 0 minor, four observations that need no change, and D9 Q2
+conditions 2 to 9 met, with condition 1 replaced by the condition 7 fallback the ruling allows. The coordinator ran the
+experiments part G asked for (keys `x17-*`): the seven changed test files compiled once in the tests program, exit 0
+with 0 diagnostics, which settles G2 for that head; the tenant guard test on develop before the branch, exit 1, four
+rows red and two green; `rpc-args-compiler.test.ts`, 13 tests in 16.24 s. Not covered: 165 of the 220 call-site rows
+were classified by script only, and the `Returns` side of three generic wrappers. The SQL probe part T2 offered, a null
+tenant id against a local stack, was not run: #3310 changes no SQL and no migration.
+
+At 10:33:54Z the coordinator read the head: all eight required checks succeeded (`api-contract`, `migrate`,
+`local-supabase`, `local-supabase-auth-mail-a`, `local-supabase-auth-mail-b`, `smoke`, `e2e-smoke-gate` and `ci-gate`),
+with 0 unresolved review threads. The Codex review bot wrote on the pull request that its usage limit was reached; no
+usage was bought. #3310 merged at 10:36:28Z as develop `04cf97d1913c2510531f9f6f043f305f3d244211`, parents `9fefef5d2e`
+and `c45de06a48`, and the coordinator sent that commit to the thread that coordinates merges with AL-2671. At
+`04cf97d191`, under `apps/` and `packages/`, outside the tests and the helper's own file, `rpcArgs(` is called on 127
+lines in 69 files and `partialRpcArgs` on none (a count by `git grep`).
+
+**The fresh final review of 18 December.** It stands in place of the other-provider half of design section 1 item 9,
+which the owner lifted. From 10:40Z three fresh Claude Opus 5.5 readers at effort xhigh read develop
+`04cf97d1913c2510531f9f6f043f305f3d244211` in a read-only worktree, blind to every earlier report, each with its own
+brief and a common one: A, the lint policy and its history (the scopes of R1a and R1b, E134); B, the workflow, the
+compiler and CI (R2, R3 and R4); C, the six pull requests merged after `96fbb474dd` (#3290, #3293, #3297, #3302, #3308
+and #3310). The readers ran no test, lint, typecheck or build; they read git history with read-only commands. The
+coordinator, Claude Fable 5.2, a model other than the readers', checked each finding above minor before anything was
+fixed or recorded. What the read covers is that revision. #3311 is not in it: #3311 merged later as `03ac4af2cc`, which
+differs from `04cf97d191` by #3311's diff alone, and that diff had its own fresh reads: at `e1e42a93bb`, which holds
+`04cf97d191`, and of its last repair set alone at its merging head `b2482d7b54` (below). #3313 is in neither revision,
+and its diff has its own fresh reads (below).
+
+Reader A: 0 blocking, 3 important, 2 minor. Reader B: 0 blocking, 1 important, 0 minor. Reader C: 0 blocking, 0
+important, 2 minor.
+
+<!-- prettier-ignore -->
+| Finding | Severity | The coordinator's run | Where it went |
+|---|---|---|---|
+| A1: `anti-slop/no-reduce-accumulator-copy`, `anti-slop/no-unknown-type-aliases` and `anti-slop/no-widen-then-assert` have no seeded failing fixture, which design section 1 item 6 asks for each anti-slop rule | important | `x19`: no tracked line under `tests/`, `tooling/` or `scripts/` names any of the three; `x19b`: on a probe file typed lint reports `no-reduce-accumulator-copy` twice, `no-unknown-type-aliases` once and `no-widen-then-assert` twice, so the rules work and the fixtures are missing | repaired in PR #3313 |
+| A2: nothing checks that every tracked source file is linted; a nested `.gitignore` or an `.eslintignore` takes tracked files out of lint with no failure | important | `x19`: typed lint on `packages/env` read 9 files; with a nested `.gitignore`, 1 file and exit 0; with a root `.eslintignore`, 1 file and exit 0; `verify:eslint` exit 0 in both | repaired in PR #3313 |
+| A3: an inline `/* eslint shadcn/no-restyle: "off" */` turns a shadcn rule off, and nothing refuses it | important | `x19`: a copy of an admin component outside the ledger, exit 1 with 2 `no-restyle` problems; with the comment, exit 0, also with `--raw`; `verify:eslint` and `verify:comments` exit 0 | repaired in PR #3313 |
+| A, H1: `938d72f35b` added `it.skipIf(windows)` to acceptance tests with no reason given | minor | `h1-check`, read-only git at `0f19749c3b`, 15:11:32Z: before `938d72f35b` both files imported the harness's `itPosix` as `it`, which skips on Windows, for all 12 and all 23 tests; the harness gives the reason | declined: no test was newly skipped, and the reason for the skip is in the tests' harness; named in #3309 item 15 |
+| A, H2: the exported name `NullableRpcArgs` no longer adds null | minor | `git grep -l` at `0f19749c3b`: five product files and one acceptance test name it | declined for this change: a rename of an exported type that product code and an acceptance test import, which would move the final revision; named in #3309 item 15 |
+| B, C1: the compile-time pins of the `rpcArgs` repair, `rpc-args-compiler.test.ts`, compile only through the classic TypeScript 6.0.3 API, while the product compiles with the native 7.1.0-beta compiler | important | read both fixture files at `04cf97d191` | repaired in PR #3313 |
+| C, D1: `rpcArgs` returns the caller's own object, not a copy; no caller changes it afterwards | minor | none | declined: D9 asks for an identity; named in #3309 item 15 |
+| C, D2: the handoff and E134 count 125 `rpcArgs` call lines in 68 product files; there are 127 in 69 | minor | `git grep` at `9fefef5d2e` and `04cf97d191`: at `9fefef5d2e`, `rpcArgs(` on 125 lines in 68 files and two calls written `rpcArgs<...>(` in `packages/api/src/workflows/functions/website-recheck.ts:99,120` | corrected: E134 by dated notes, and the handoff |
+
+What the readers left out: reader C read 33 of the 127 call lines one by one and listed the rest with `git grep`; reader
+A did not settle whether any public SQL function is `STRICT`; reader B checked items 1, 2 and 7 of handoff section 2 and
+not the CI and VR runs, which need GitHub, and listed the classic-API consumers without reading each in full.
+
+**Item 9 and the minor findings.** Ruling D3 of 17 December 2026, point (ii), set the least that meets design section 1
+item 9. Its reviewer on a non-Anthropic provider was lifted (design, amendment of 18 December 2026 to item 9). What it
+asks of the findings is: "Blocking and important findings are fixed in follow-up pull requests; the rest are fixed or
+declined with recorded reasons." The four important findings, A1, A2, A3 and C1, are repaired in PR #3313 (below). The
+coordinator recorded the reasons for the four minor ones on 18 December 2026. D2 is corrected in this record: E134 by
+dated notes, and the handoff. D1 is declined: D9 asks that `rpcArgs` be an identity. H1 is declined after a check of git
+at `0f19749c3b`, read-only, at 15:11:32Z: `938d72f35b` newly skipped no test. Before that commit,
+`verify-e2e-loop.acceptance.test.ts` and `verify-e2e-outcomes.acceptance.test.ts` in `tests/unit/acceptance/issue-2223/`
+imported the harness's `itPosix` as `it` (lines 10 and 13 at `938d72f35b^`), which skips on Windows, for all 12 and all
+23 of their tests. The commit wrote `it.skipIf(windows)` on the same 12 and 23, with `windows` set to
+`process.platform === "win32"`. The reason for the skip is in `harness.ts` in that folder (lines 4, 28 to 29 and 106 at
+`0f19749c3b`): the fake `bun` is a `#!/bin/sh` file put first on `PATH`, POSIX-only by the issue's spec (OQ-8). What is
+left of H1 is that the two test files do not repeat that reason beside their `windows` constant. H2 is declined for this
+change. `NullableRpcArgs` is an exported type. At `0f19749c3b` five product files name it,
+`packages/database/types/rpc.ts`, `packages/database/types/index.ts`, `packages/api/src/domains/contract.ts`,
+`packages/api/src/identity/domains.ts` and `packages/api/src/identity/protected-links.ts`, and so does one acceptance
+test, `tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts`
+(`git grep -l NullableRpcArgs 0f19749c3b -- apps packages tests scripts`). A rename changes no behavior, is product
+code, and would move the final revision. D1, H1 and H2 are named in #3309 item 15, H2 with its smallest fix; the issue
+took the H1 check at 15:11:59Z. That these dispositions meet item 9 as the owner amended it is the coordinator's reading
+of ruling D3; D3 was ruled by a Claude model as a delegated owner decision.
+
+Added on 18 December 2026 (decision D12): these dispositions meet ruling D3's measure for the review of 18 December, and
+D12 upholds them. Item 9 is still not met: its review includes the Claude half of 17 December, whose important finding
+R3 C1, eight type tests that compile only on the classic compiler, is not fixed (E134; #3309 item 11).
+
+**PR #3311, the mock gate** (item 1 of #3309; decisions D9, D10 and D11). Tooling and tests only under D8; Claude Opus
+5.5 built it. Repair set 4, eight repairs in nine commits on `d2723c42ac`, answered a fresh Claude Fable 5.2 session's
+read of `docs/ci.md` against the code and CodeRabbit's three items on that head; repairs 1 to 5 and 8 were red first and
+green after, and 6 and 7 change text only. The coordinator merged develop `04cf97d191` into the branch (`e1e42a93bb`).
+Two fresh Claude Opus 5.5 sessions read that head: one confirmed nine earlier repairs (0 blocking, 0 important, 4
+minor), the other set 4's eight (0 blocking, 2 important, 3 minor). The two important findings, each confirmed by a
+probe before the repair:
+
+<!-- prettier-ignore -->
+| Finding | Probe before (`x20`) | Repair | Probe at `b2482d7b54` (`x22`) |
+|---|---|---|---|
+| F1: `new vi.spyOn(ns, "f")` was read by neither the gate nor the lint rule, and Vitest ran it with the export replaced | gate exit 0, no mock-rule line | `e673e899bb` | gate exit 1 with file and line; lint exit 1 on `core-testing/no-mock-evasion` |
+| F2: a test file behind a tracked folder link under `tests/unit` was run by Vitest and not read by the gate | gate exit 0 | `e4aac95263` | gate exit 1, names the link |
+
+Repair set 5, six commits from `e1e42a93bb` to `b2482d7b54`, also makes the gate fail when it reads no file
+(`f9f9dcd362`), corrects two test titles (`5a1ddede7a`) and the `docs/ci.md` sentences on namespace spies, aliases and
+the folders `verify:eslint` skips (`c63d864ee9`), and forces the fixture's `git add` (`b2482d7b54`). Its first three
+repairs were red first (`m5-r1-red`, `m5-r2-red` and `m5-r3-red`, each exit 1). A fresh Claude Opus 5.5 session read set
+5 alone at `b2482d7b54`: all six items confirmed, 0 blocking, 0 important, 0 minor.
+
+One choice of the builder's is kept: the policy fails on every tracked link or submodule at or under `tests/`, `apps/`,
+`packages/` or a `__mocks__/` folder, not only under the folders it reads files from. The last reader and the
+coordinator rate it a stricter check that `docs/ci.md` states truthfully, and needed, because a link at `packages/api`
+or `apps/factory-console` reaches test files Vitest runs. Its cost is that a link in a product folder no test reaches
+fails too. The index holds no link or submodule today, and narrowing the scope is in #3309.
+
+On `b2482d7b54` the coordinator's 14 branch checks exited 0: format; root typed lint, 6,267 files, 729 rules, 0
+findings; typecheck, 15 of 15; `typecheck:programs`; `verify:eslint`; `verify:comments`; `verify:module-mocks`, 3,321
+files read, 333 mocks, all of external boundaries; the three records; the five changed test files, 219 tests; every test
+file that names a changed file, 69 files, 3,172 passed and 32 skipped; `verify:workspace-contract`;
+`verify:data-boundary`. Every probe of the three rounds ran again, 114 keyed runs: against the runs at `e1e42a93bb` only
+`r21-gate`, `r21i-gate` and `r22-gate` changed, each from 0 to 1, the three that set 5 was meant to change. The last
+reader's four probes gave the exits it expected; one ran with a corrected path, because `packages/ui/src/` does not
+exist. The tree search of D10 and D11 at `b2482d7b54` (key `f4-search-b2482d7b54`) listed one file in class A, the file
+D11 read, and the two files that ruling rests on are the blobs it names, so D11 holds. The fast pre-push profile passed:
+21 stages ran, none skipped, 192 s.
+
+CodeRabbit reviewed each head. On `d2723c42ac`, three items, all changed in set 4. On `e1e42a93bb`, seven items, all
+rated minor: four changed in set 5 (the fixture's `git add`, a tracked link reported and never opened, and the
+`docs/ci.md` sentences on aliases and on namespace spies); a path that became a folder, which fails closed, not changed;
+a name that is not UTF-8 and `gitTree`'s cleanup, not changed and in #3309. On `b2482d7b54`, five items, each rated
+minor, with the merge risk rated low; none changed; four are in #3309, and the fifth, `TrackedLink` as an `interface`,
+is declined because the file declares its other shapes with `type`. The Claude code review and the Codex reviews did not
+run for lack of usage; no usage was bought.
+
+At 13:21:08Z all eight required checks had passed on `b2482d7b54`, by name: `api-contract`, `ci-gate`, `e2e-smoke-gate`,
+`local-supabase`, `local-supabase-auth-mail-a`, `local-supabase-auth-mail-b`, `migrate` and `smoke`; 31 checks passed, 2
+were skipped and 0 failed. #3311 merged at 13:21:47Z on 18 December 2026 as develop
+`03ac4af2ccf2109e17f2efafef0a5ea1f2ceb800`, parents `04cf97d191` and `b2482d7b54`, under D8 Q1, D10 and D11. What stays:
+
+- The named limit, in `docs/ci.md` and #3309: a mock or a spy reached through another value. A namespace held in an
+  object or re-exported by name, `vi` through a conditional or under another name from a helper, an aliased `vi` under a
+  folder name lint ignores, and `(vi.mock ?? vi.doMock)(…)` all pass the gate, and the mock takes effect.
+- Minor points left as they are, in #3309: an offender line can start with text a tracked folder name controls; an
+  encoded `?` or an upper-case scheme in a `file:` URL is classed as external, and Vitest does not replace the Core
+  module through either form; a tracked name that is not UTF-8 is not read, and Vitest cannot load it either.
+
+**PR #3313: A1, A2, A3 and C1.** Tooling and tests only, built by Claude Opus 5.5 in two lanes: Q (A1, A2 and A3) and N
+(C1). What each repairs, with its red and green keys:
+
+<!-- prettier-ignore -->
+| Item | Repair | Red | Green |
+|---|---|---|---|
+| A1 | a failing and a clean example for each of the three rules, in the test profile and in product code, and a `.mjs` example for the reducer rule; the pinned counts rise from 158 to 161 and from 81 to 84 (`f8d2b26ee1`) | `q1-a1-red` 1 | `q1-a1-green` 0 |
+| A3 | `verify:eslint` refuses a block comment that ESLint reads as rule settings, in every source file it walks (`02f232f71f`) | `q1-a3-red` 1 | `q1-a3-green` 0 |
+| A2 | `verify:eslint` refuses any `.eslintignore` it reaches, and fails for each tracked source file that a `.gitignore` or the repository's `info/exclude` matches (`50ce8b8a6e`); with `--exclude-standard` in place of the explicit form, the test of git's global excludes file fails | `q1-a2-red` 1; `q1-a2-form-mutation` 1 | `q1-a2-green` 0 |
+| C1 | each compile-based test of `rpc-args-compiler.test.ts` runs on the classic and the native compiler with the same assertions: 13 tests become 24 (`b70d891ede`, `6ef69c3454`) | `n1-red` 1; `n1-red-tsc` 1; `n1-red-standin2` 1 | `n1-green` 0, 24 tests in 19.84 s; `n1-green2` 0 |
+
+The first stand-in for C1's red run, `n1-red-standin`, exited 0 because it matched no test; `n1-red-standin2` replaced
+it. On native Windows the coordinator ran `rpc-args-compiler.test.ts` and its sibling with lane N applied to
+`04cf97d191`: 2 files, 26 tests, exit 0.
+
+A fresh Claude Opus 5.5 session read both lanes: A1, A3 and C1 confirmed; 1 blocking, 1 minor. F1, blocking: the A2
+check passed git's relative path of `info/exclude` to `git ls-files --exclude-from`, which git reads from the top of the
+tree, so from a subfolder of a normal clone git exits 128. The builder had worked only in a linked worktree, where git
+prints an absolute path. The coordinator confirmed the mechanism (`e0`, git 2.43.0: exit 128 with
+`fatal: cannot use ../../.git/info/exclude as an exclude file`, exit 0 with the absolute path) and the effect in a fresh
+normal clone at `3b4514e14b` (E1): `script-verifiers.test.ts` 9 failed and 105 passed of 114, and root `verify:eslint`
+exit 0. The repair, `bfa8f98ca4`, makes the path absolute once: `q2-f1-red` 1, `q2-f1-green` 0 (116 of 116), and with
+`--exclude-from` dropped `q2-f1-mutation` 1. F2, minor: one documentation sentence and one message gave a wider reason
+than the code; corrected in `a84c7176be`. In the same normal clone, moved to `a84c7176be` and installed again (E2):
+`script-verifiers.test.ts` 116 of 116, and root `verify:eslint` exit 0. The coordinator's probes at `a84c7176be`
+(`x23`), each on a scratch change removed again: clean tree, exit 0; a nested `.gitignore` matching the source files of
+`packages/env/src`, exit 1; a root `.eslintignore`, exit 1; a nested `.eslintignore`, exit 1; the inline comment on a
+copy of an admin component, exit 1; clean tree again, exit 0.
+
+The two lanes were merged (`c9a6df069e`), and develop `03ac4af2cc` was merged in: head
+`a3dbf56a1db8ee1accd2514df9be944e5c146b5e`. On it the coordinator's 14 branch checks exited 0, among them root typed
+lint (6,267 files, 729 rules, 0 findings), typecheck (15 of 15, none cached), `verify:module-mocks` (333 mocks, all of
+external boundaries), the three changed test files (224 tests) and every test file that names a changed file (7 files,
+287 tests). The files E2 and `x23` rest on are the same at `a84c7176be` and at that head, and lane N's three files are
+the same at `6ef69c3454` and at that head. In the changed test and fixture files every removed assertion line has an
+identical added line, except the two pinned counts, which rise, and one call that now takes its compiler as a parameter.
+The diff from develop: 9 files, 709 insertions, 220 deletions, none under `apps/**` or `packages/**`. The fast pre-push
+profile passed (10 stages ran and 11 were skipped, 172 s). #3313 opened at 13:37Z on 18 December 2026. In the three unit
+jobs of #3313's pull request run, on `384a215b19`, GitHub's merge of `a3dbf56a1d` into `03ac4af2cc`,
+`script-verifiers.test.ts` passed 116 tests and `quality-lint-scopes.test.ts` 84 in the second job, and
+`rpc-args-compiler.test.ts` 24 in the first. A second fresh Claude Opus 5.5 session read the repair and the two merges,
+which the first did not see: F1 repaired and complete, F2's texts true of the code, both merges adding nothing of their
+own; 0 blocking, 1 important, 3 minor. I1, important, was a false sentence in the pull request's body, that
+`verify:eslint` runs in both pre-push profiles: the fast profile leaves it out (`scripts/verify/ci-preflight.mjs`), and
+CI runs it in the `lint` job. The coordinator corrected the body at 13:49Z, with the two minor points on its text. M1,
+minor, is in #3309. No code changed. CodeRabbit reviewed `a3dbf56a1d`: merge risk rated minimal, three style items rated
+minor, none changed. At 14:20:53Z all eight required checks had passed on `a3dbf56a1d`; of its 33 checks, 30 passed, 3
+were skipped (`explore`, `build` and `e2e-gate`) and 0 failed; no review thread was unresolved, and develop was still at
+`03ac4af2cc`. The coordinator posted the outcome on the pull request at 14:21:22Z. #3313 merged at 14:21:33Z on 18
+December 2026 as develop `0f19749c3bb9b6bc4e44abb252c7fdd4ddd2e4bf`, parents `03ac4af2cc` and `a3dbf56a1d`, and the tree
+of that commit is the tree of `a3dbf56a1d`. VR-12 and VR-2 on that commit are E137.
+
+What #3313 does not cover, in #3309: an `.eslintignore` inside a folder `verify:eslint` does not walk but Oxlint lints
+(no tracked source file is in such a folder today); `global`, `globals`, `exported` and `eslint-env` comments, which
+change no rule's severity; the paths the UI bridge itself ignores inside a UI workspace, such as
+`**/public/maplibre/**`, so the comment refusal covers more files there than the bridge reads; and a tracked source file
+force-added under a git-ignored folder that Oxlint skips anyway, which fails the check (none exists today).
+
+**VR-10 on 18 December** (design section 1 item 7; tasks 5.6 and 8.2). Two harness cells were observed in a linked
+Windows worktree at `9fefef5d2e`, with Oxfmt 0.81.0 and Oxlint 1.96.0. Cursor under T3 (T3's `cursor` provider, model
+`composer-2.5`): the `afterFileEdit` registration ran once per edit and the file was formatted, but the hook's report
+did not reach the model, and the Claude registration was not seen to fire. That is a recorded finding of non-delivery,
+not a pass; the fallback is the rulebook's, `bun run format:check <paths>` and `bun run lint:fast -- <paths>`. Claude
+Code under T3 (2.1.352, Claude Fable 5.2): the report of a dirty edit reached the model, one formatter note and five
+lint diagnostics, with one run of the hook; a clean edit returned nothing. Each cell is one run, and the count of runs
+comes from a process poll every 150 ms, which can miss a short run. The coordinator's entry of 05:56Z named Claude Code
+native as not observed; its correction of 10:08Z says it was observed on 17 December (E132). Codex under T3 and Cursor
+native had no run on 18 December. For Codex under T3, E124 and E127 record an empty hook list in linked worktrees, and
+one more run is scheduled for 23 December 2026. Cursor native needs the owner's own Cursor profile and window on this
+machine. Decision D5 counts a recorded finding that the hook does not reach the model as no tick, so tasks 5.6 and 8.2
+stay unticked.
+
+**Not run, and not proven.** No review by another model family: the owner lifted it, and none was held. No paid bot
+review: on #3310, #3311 and #3313 the Codex code review and the Codex security review did not review, for their usage
+limits, and the Claude code review was skipped for lack of usage; none was bought. No whole suite was run locally; CI
+ran the unit and acceptance suites on each pull request. VR-12 and VR-2 were not run on `04cf97d191` or `03ac4af2cc`:
+they ran on `0f19749c3b`, the merge commit of PR #3313 (E137).
+
+**Named in #3309.** Each of these is in #3309, one line each; the coordinator keeps the issue.
+
+- #3310, part G's G1: a test title claims a member-level check.
+- #3310, T2's observation 1 and reader A's H2: the exported name `NullableRpcArgs` no longer adds null.
+- #3310, T2's observation 3: the rule knows tenant ids by name, so a tenant id whose name holds no "tenant" is not
+  caught.
+- #3310, the SQL probe part T2 offered: a null tenant id against a local stack, not run.
+- Reader A's open question, run on 18 December 2026 on `0f19749c3b`: 7 of the 611 functions of `public` are strict, so
+  they return NULL without running when an argument is null; none takes a money amount or a tenant id, and each of the
+  four call sites passes a `string` and validates the answer at run time. Left, minor: the generated `Returns: string`
+  of `mail_suppression_key`, `normalize_email` and `normalize_currency_code` beside an argument that accepts `null`.
+- #3310, part G's G2: the one new `@ts-expect-error` and the `satisfies` in
+  `tests/unit/acceptance/issue-3013/dispatch-outcome-command.postgrest.acceptance.test.ts` are compiled by no gate, like
+  every central test until #2732.
+- #3310: the tenant guard's test and its fix share one commit, so red-first rests on the builder's record, not on commit
+  order; the coordinator ran the test on develop before the branch, and it failed.
+- Reader A's H1: the two acceptance test files of `938d72f35b` do not repeat, beside their `windows` constant, the
+  reason their harness gives for the skip on Windows.
+- Reader C's D1: `rpcArgs` returns the caller's own object, not a copy; no caller changes it afterwards.
+- #3311: narrowing the link scope to the links on the way to a Vitest include root.
+- #3311: `gitTree` leaves a temporary folder when its own setup fails; no test pins Vitest's alias table to the
+  classifier.
+- #3311: an offender line can start with text a tracked folder name controls.
+- #3311: an encoded `?` or an upper-case scheme in a `file:` URL is classed as external.
+- #3311: a tracked name that is not UTF-8 is not read.
+- #3311, from CodeRabbit on `b2482d7b54`: a linked workspace `package.json` is read before the policy refuses the link.
+- #3311, from CodeRabbit on `b2482d7b54`: a local run does not read a tracked test file missing on disk.
+- #3311, from CodeRabbit: a local run reads through a regular index entry that is a link on disk.
+- #3311, from CodeRabbit on `b2482d7b54`: the 1,496-line test file; the two passages of `docs/ci.md` to link.
+- #3311: the gate lists the index twice under `--policy`.
+- #3313: an `.eslintignore` inside a folder `verify:eslint` does not walk.
+- #3313: `global`, `globals`, `exported` and `eslint-env` comments are not refused.
+- #3313: the comment refusal covers paths the UI bridge itself ignores.
+- #3313: a tracked source file force-added under a git-ignored folder Oxlint skips fails the check.
+- #3313, the second reader's M1: the new git-backed tests stage with `git add .`, so a global git ignore can fail one
+  locally.
+- #3313, from the second reader: `docs/ci.md` does not name the three new refusals of `verify:eslint`.
+- #3313: whether Oxlint reads an `.eslintignore` under a differently cased name on a case-insensitive file system was
+  not tested.
+- #3313: in `rpc-args-compiler.test.ts` the refusal test asserts message patterns, not codes (TS2345 on the classic
+  compiler, TS2741 on the native one).
+- #3313: the native program of the helper-body test holds one file more than the classic one, the tracked
+  `supabase.generated.ts`; no test asserts it beyond the guard that the tracked `rpc.ts` is absent.
+
+**Added later on 18 December 2026.** These came in after the paragraphs above were written. The sources are the
+coordinator's records of that day, kept outside the repository.
+
+- **The review bots on #3313 and the Claude code review on #3310**, read from GitHub at 16:04Z. On #3313 the Codex code
+  review posted "Codex usage limits have been reached for code reviews" and the Codex security review posted "The
+  account paying for this security review has reached its Codex usage limits", both at 13:37Z, and neither reviewed; the
+  Claude code review posted "Code review skipped", for lack of extra usage, at 13:37Z on `a3dbf56a1d`. On #3310 the
+  Claude code review posted the same at 23:01Z on 17 December, on `6ee531a2b7`. No usage was bought. CodeRabbit reviewed
+  #3313 once, at 13:45Z, and on #3310 it commented and did not review.
+- **The strict SQL functions of `public`.** A strict function returns NULL without running when an argument is null;
+  #3309 item 15 named their list as not run. The coordinator listed them from 16:06Z to 16:07Z on `0f19749c3b`: the
+  repository's own replay of the migrations (`scripts/db/generate-types.mjs`, `replayPublicSchema`), in a worktree at
+  that commit, with the catalog asked for functions marked `proisstrict` in place of the type generation step (key
+  `strict-catalog`, exit 0 at 16:07:26Z; the tree was clean before and after). 7 of the 611 functions of `public` are
+  strict: `donor_fund_label`, `donor_worker_label`, `mail_suppression_key`, `normalize_email`,
+  `normalize_currency_code`, `resolve_home_host` and `resolve_verified_host`. None takes a money amount or a tenant id.
+  They are called by `.rpc` at four sites (`packages/api/src/email/consent.ts:167` and `:302`,
+  `packages/api/src/auth/website-hand-off.ts:510`, `packages/auth/verified-name.ts:201`), and each passes a value typed
+  `string` and validates the answer at run time. Left, minor, in #3309 item 15: for `mail_suppression_key`,
+  `normalize_email` and `normalize_currency_code` the generated type gives `Returns: string` beside an argument that
+  accepts `null`, while a strict function answers NULL for a null argument.
+- **A limit in product code that this change did not introduce.** A review of an early test-integrity lane, delivered on
+  18 December after a usage limit, named it, and the coordinator checked it at `0f19749c3b`: `assertNoError` in
+  `packages/api/src/admin/contribution-operations/operations.ts:91-98` (`cf3c54ff41`, June 2026; 18 calls in that file)
+  re-throws a database error as `new Error(error.message ?? fallback)`, which drops its `code`, `details` and `hint`,
+  and `authRefusal` in `packages/api/src/shared/http-errors.ts:171-187` declines to read a message as a refusal only
+  when one of those fields is present (`hasDatabaseErrorFields`, `:155-169`, added by `9bd62690f2` of AL-2671), so a
+  database message that starts with "Forbidden: " and passes through such a re-throw becomes a 403 that carries the
+  message. At `0f19749c3b`, 95 lines in 30 files under `packages/api/src` re-throw `new Error(error.message…)`, and 17
+  lines in 10 files under `supabase/migrations` raise a message that starts with "Forbidden" on purpose (an 18th match
+  of the search is a SQL comment). The coordinator rates it low; it is product code and the API owner's, under AL-2671,
+  no issue is filed, and it is not fixed here, because a change to product code would move the final revision.
+- **A stale branch pushed by a paused session.** A builder of an early lint lane, started on 14 December on develop
+  `91e2a4d207` and paused by a usage limit, whose lane another builder finished and merged on 15 December as #3261,
+  resumed by itself on 18 December, made four commits on that old base between 16:00Z and 16:06Z, and pushed them under
+  the merged pull request's branch name, `chore/AL-2728-rs-api-tests`, head `aacf1df4f7`, with no pull request. The
+  coordinator's read-only checks found that develop had moved 33 first-parent commits past that base, that develop had
+  changed all 64 files the commits change, and that a trial merge gives 48 conflicts, so nothing of it was needed; the
+  coordinator deleted the branch on GitHub at 16:23:43Z, kept its head as a local ref, and then cancelled 20 of its own
+  delegated tasks that had stopped on a usage limit and were not settled, so that none can resume. Of the two things the
+  session reported of its old base, at `0f19749c3b` the CMS boundary verifier already copies
+  `tooling/quality/no-mock-evasion.mjs` (`packages/api/tests/verify-cms-public-boundary.mjs:97`), and the oracle
+  `workflow.ledger.sends-recorded-envelope`, which the session saw fail about half the time under a random seed, passed
+  in 10 of 10 runs without a fixed seed (six plain runs, keys `orc-random-1` to `6`, and four in the repository's
+  explore mode with ten times the run budget, `orc-explore-1` to `4`).
+- **The `build` jobs before the final revision.** In #3310's pull-request run on its head `c45de06a48` (run 50193067936)
+  the `build` job succeeded, as did `ci-gate` in that run; `instant-nav` succeeded in another run on that head, run
+  50193068248 (read from GitHub at 16:24:45Z). `c45de06a48` has the tree of #3310's merge `04cf97d191` (`a303981469`).
+  #3311's pull-request run on its head `b2482d7b54`, which has the tree of its merge `03ac4af2cc` (`dcb122f5cd`), was
+  not read job by job. #3311 changes the root `package.json` and `.github/workflows/ci.yml`; for either, the compilation
+  plan of a pull request into develop selects every app, and `ci-gate` fails unless a selected `build` succeeded
+  (`scripts/verify/ci-build-policy.mjs`, the same from `b2482d7b54` to `0f19749c3b`). `ci-gate` passed on `b2482d7b54`
+  (above). From `03ac4af2cc` to `0f19749c3b` 9 files changed, none under `apps/` or `packages/` and not the root
+  `package.json`. No `build` job ran on the tree of `0f19749c3b` (E137).
+- **Issue #3317.** The council left showing a `$0` gift amount in the Admin CRM detail drawer to a product follow-up
+  (`council-record.md` sections 9 and 10), and a GitHub search at 16:24:45Z found no issue for it. The coordinator filed
+  #3317, "Decide whether the Admin contact timeline shows a $0 amount", at 16:33:01Z; its owner is the product owner. At
+  `0f19749c3b` the site is `apps/admin/app/(app)/crm/detail-drawer.tsx:533`, which shows an entry's amount only when
+  `hasNonZeroNumber(entry.amountCents)` holds; the council record names the line as 496, its line then.
+- **The research handoff's hash.** The owner's copy of the research handoff of 18 November 2026 was hashed again at
+  about 16:26Z: SHA-256 `1ba77b0e3d5c129e8697fffb114e5e59470f2b67494ea9f007d1ad7d39b42c20`, 154,809 bytes, the digest
+  and size recorded for 17 December.
+
+## E137. VR-12 on the final revision after #3313 [X]
+
+**Superseded by E138 and E139.** The tests pull request #3318 merged after this commit as develop
+`8f45f9dcfc07314f5dc99f276374186b09f560e8`, and both halves of VR-12 and VR-2 on Ubuntu were run on that commit (E138).
+Then the Bun pull request #3319 and the cohort pull request #3320 of decision 6.21 merged, so the final revision moved to
+the merge commit of #3320, where both halves of VR-12 and VR-2 on Ubuntu were run again (E139). This entry
+stays the record of `0f19749c3b`.
+
+**The revision.** Decision D6 fixes the final revision as the develop merge commit of the last pull request that touches
+anything that is not Markdown and not under this change's directory, and decision D8 (Q5, conditions 1, 2 and 6) runs
+both halves of VR-12, and VR-2 on Ubuntu and Windows, again when a later code pull request merges. The lint coverage
+pull request #3313 (E136), head `a3dbf56a1d`, merged on 18 December 2026 as develop
+`0f19749c3bb9b6bc4e44abb252c7fdd4ddd2e4bf`. E135 and E133 hold VR-12 on `9fefef5d2e` and `4a373bbfc4`; this entry holds
+it on `0f19749c3bb9b6bc4e44abb252c7fdd4ddd2e4bf`. PR #3310 and the mock gate's PR #3311 merged between E135's revision
+and this one, as `04cf97d191` and `03ac4af2cc` (E136); this is the first VR-12 run on a revision that holds them.
+
+**Task 7.1.** VR-12 ran on `0f19749c3b`, which holds #3310's merge commit `04cf97d191`; it did not run on `04cf97d191`
+itself. After `04cf97d191`, the mock gate's PR #3311 merged as `03ac4af2cc` and PR #3313 as `0f19749c3b`. Between
+`04cf97d191` and `0f19749c3b` no file under `apps/` or `packages/` differs
+(`git diff --stat 04cf97d191 0f19749c3b -- apps packages` prints nothing), so the product code at the two commits is the
+same. Condition 2 of D9 Q6 ties the tick of task 7.1 to VR-12 run again on #3310's merge commit. That this run meets it
+is the coordinator's reading, and task 7.1 is ticked on that reading.
+
+**The run.** 18 December 2026, 14:25Z to 14:38Z, by the coordinator, in a fresh linked worktree detached at that commit
+(tree `a56d0557de`, which is also the tree of the merged head `a3dbf56a1d`; 26,349 tracked files). The machine: Intel
+Core i9-13900H, 20 logical CPUs, 31.3 GiB, Ubuntu 24.04.5 LTS under WSL 3.0.5.0, kernel
+6.18.58.1-microsoft-standard-WSL2. Tools: Node 24.22.3, Bun 1.4.3, Turbo 2.11.10, Oxlint 1.96.0, Oxfmt 0.81.0, ESLint
+10.13.0 (the three bridges only), TypeScript 7.1.0-beta (TSRS 7.1.0-beta.tsrs7), Vitest 5.0.5 and Ultracite 8.3.2.
+`TURBO_FORCE=true` and `TURBO_TELEMETRY_DISABLED=1` were set, so Turbo read no cache. The temporary directory and the
+Bun cache were the harness's own. The install log says "Resolved, downloaded and extracted [4]" and "1976 packages
+installed [2.02s]", so that cache held all or nearly all of the 1,976 packages; the log does not say what the 4 are. The
+harness unset the variables of sixteen provider and database name prefixes. Before each command the harness waited for a
+one-minute load below 4 and a five-minute load below 6 and then took the coordinator's lock; at the start of each
+command the one-minute load was below 4 and the five-minute load below 6. The fast profile also held the two shared push
+locks. `git status --porcelain` was empty before the install, after it, after the three root scripts, after the fast
+profile, after the VR-2, `db:types`, `skills:verify`, documentation-test and `verify:eslint` runs, after each of the two
+red runs below once its files were restored, and at the end.
+
+<!-- prettier-ignore -->
+| Command | Exit | Wall time (s) | Peak tree PSS (MiB) | Summary |
+|---|---|---|---|---|
+| `bun install --frozen-lockfile` | 0 | 2.3 | 99 | "1976 packages installed" |
+| `bun run format:check` | 0 | 1.0 | 526 | "All matched files use the correct format", on 9,841 files |
+| `bun run typecheck` | 0 | 33.9 | 3,672 | 15 of 15 tasks successful, none cached |
+| `bun run lint` | 0 | 132.2 | 5,891 | Typed Oxlint: "Found 0 warnings and 0 errors" on 6,267 files with 729 rules, in 25.4 s; then `lint:residual`, `lint:query` (6 of 6 tasks successful, none cached) and `lint:ui` |
+| `bun run ci:preflight -- --fast` | 0 | 174.8 | 6,049 | "20 stages ran and 1 were skipped, in 181s" |
+| `bun run db:types --check` | 0 | 61.0 | 388 | no output but Bun's echo of the command: the types generated from the migrations equal the committed file (otherwise it fails with "Generated Supabase types are stale") |
+
+With no change against `origin/develop`, the fast profile skips its `format` stage ("no changed file to format") and its
+`typecheck` stage finds no package in scope (0 tasks). For those two gates the evidence is the two root scripts above,
+not the profile. Its `lint` stage ran in full (133.9 s). The other eighteen stages that ran are the runtime check, the
+three phase-specification checks, `openspec-validate`, `verify-openspec-deltas`, `verify-oracles`,
+`verify-down-sql-ownership`, `verify-migration-expand-only`, `verify-module-mocks`, `verify-comments`,
+`verify-service-role-clients`, `verify-data-boundary`, `verify-cms-public-sole-entry`, `verify-cms-override-inventory`,
+`verify-workspace-contract`, `verify-bun-lock-drift` and `verify-shadcn-config`. This is one run of each command, not a
+performance record; E128 is the performance record.
+
+**Read from CI.** The merge pushed `0f19749c3bb9b6bc4e44abb252c7fdd4ddd2e4bf` to develop and started these workflow runs
+(event `push`), read from GitHub on 18 December 2026 (the first attempt of each run):
+
+<!-- prettier-ignore -->
+| Workflow | Run | Conclusion | Jobs |
+|---|---|---|---|
+| CI | [50314357768](https://github.com/Asymmetric-al/core/actions/runs/50314357768) | success | `lint`, `typecheck`, `format`, `integrity`, `compilation-plan`, `acceptance-tests`, `test-unit (1)`, `(2)` and `(3)`, the two Shadscan report jobs, and `ci-gate` succeeded; `build` and `ci-gate-comment` were skipped |
+| CI Integration | [50314357399](https://github.com/Asymmetric-al/core/actions/runs/50314357399) | success | `migrate`, `migrate-release`, the three `migrate-program` jobs, `smoke`, `test-e2e-smoke`, `e2e-smoke-gate`, `integration-gate` and `test-e2e` succeeded; `instant-nav` and `e2e-gate` were skipped |
+| API Contract | [50314357387](https://github.com/Asymmetric-al/core/actions/runs/50314357387) | success | `api-contract` succeeded |
+| Local Supabase Stack | [50314357415](https://github.com/Asymmetric-al/core/actions/runs/50314357415) | success | `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b` succeeded |
+| Oracles | [50314357440](https://github.com/Asymmetric-al/core/actions/runs/50314357440) | success | `gaps` succeeded; `explore` was skipped |
+
+In that CI run the three unit shards passed 2,246 test files and skipped 2 (36,480 tests passed, 251 skipped). The
+`acceptance-tests` job ran `bun run test:acceptance`, which passed 190 files and skipped 355 (3,447 tests passed, 6,102
+skipped, 5 todo), and then `bun run test:oracles`, whose two runs passed 5 files (1,334 tests) and 1 file (315 tests).
+
+The eight required checks are checks of a pull request. On the head of #3313 that merged, `a3dbf56a1d`, whose tree is
+the tree of this commit, all eight succeeded at the first attempt (event `pull_request`):
+
+<!-- prettier-ignore -->
+| Workflow run on `a3dbf56a1d` | Required checks that succeeded | Other jobs |
+|---|---|---|
+| [CI 50306658558](https://github.com/Asymmetric-al/core/actions/runs/50306658558) | `ci-gate` | `lint`, `typecheck`, `format`, `integrity`, `compilation-plan`, `acceptance-tests`, the three unit shards, the two Shadscan report jobs and `ci-gate-comment` succeeded; `build` was skipped |
+| [CI Integration 50306658611](https://github.com/Asymmetric-al/core/actions/runs/50306658611) | `migrate`, `smoke`, `e2e-smoke-gate` | `migrate-release`, the three `migrate-program` jobs, `test-e2e-smoke`, `integration-gate`, `test-e2e` and `instant-nav` succeeded; `e2e-gate` was skipped |
+| [API Contract 50306658586](https://github.com/Asymmetric-al/core/actions/runs/50306658586) | `api-contract` | None |
+| [Local Supabase Stack 50306658698](https://github.com/Asymmetric-al/core/actions/runs/50306658698) | `local-supabase`, `local-supabase-auth-mail-a`, `local-supabase-auth-mail-b` | None |
+| [Oracles 50306658671](https://github.com/Asymmetric-al/core/actions/runs/50306658671) | None | `gaps` succeeded; `explore` was skipped |
+
+**Not run.** The full `bun run ci:preflight` as one command was not run locally: the machine is shared, and the
+repository's rule keeps whole suites off a shared machine. `test:unit` and `test:acceptance` are read from CI on that
+commit, above. Its stages ran as follows. The profile lists 28 stages (`scripts/verify/ci-preflight.mjs`); a run on this
+commit selects 27, because the `build` stage is conditional and, with no change against `origin/develop` and without
+`--full`, selects no compilation. Every one of the 27 ran in CI's push run 50314357768, in a step that concluded
+success. Nineteen of them also ran in full in the local fast-profile run above (its `lint` stage and the other eighteen
+stages named under the table). Five ran as separate local commands of the same run: `format:check`, `skills:verify`,
+`verify:supabase-client-inventory` (as `node scripts/verify/supabase-client-inventory.mts --check`, the script's own
+command), `verify:eslint` and `typecheck`. Three ran in CI only: `test:unit`, `test:acceptance` and `test:oracles`.
+
+Some stages ran in a form other than the profile's own. CI ran `test:unit` as three shards, three Vitest processes on
+three runners that divide the test files between them, where the profile runs one process over all of them. For
+`test:unit`, `test:acceptance` and `test:oracles` CI set `NEXT_PUBLIC_SUPABASE_URL` to `https://example.supabase.co`,
+where the profile sets `https://ci-placeholder.supabase.co` when the shell gives none. The `build` stage of the full
+profile ran in no run on this tree: the `build` job was skipped in the pull-request run 50306658558 on `a3dbf56a1d`,
+which has the same tree, and on the push, since a push to develop selects no build. The `instant-nav` job of CI
+Integration run 50306658611 on that head also built the donor app, and succeeded. In the profile only `--full` adds that
+stage. CI's steps for `verify:migration-expand-only`, `verify:comments` and `verify:service-role-clients` compared with
+the commit before the push; the local fast profile compared with `origin/develop`, which was this commit, so there the
+CI form checked more. In the fast profile the `format` stage was skipped and the `typecheck` stage found no package, as
+said under the table; both ran over the whole repository as the separate commands and in CI.
+
+This account reads the step conclusions of the push run, the workflow file and the local run, and no job log. So it does
+not show which apps the pull-request `build` job compiled, whether CI's `typecheck` replayed a Turbo cache, which files
+each unit shard ran, or which commit CI took as the one before the push; the test counts above come from the CI input,
+not from this account. It does not show whether any `test:unit`, `test:acceptance` or `test:oracles` verdict depends on
+the Supabase address or on sharding. That the profile selects 27 stages on this commit is read from the code and from
+the run's empty diff; the profile itself was not run. Windows and the Shadscan report jobs are outside it.
+
+**VR-2 on `0f19749c3bb9b6bc4e44abb252c7fdd4ddd2e4bf`** (design L4; D8 Q5 condition 2):
+
+- On Ubuntu, in the worktree of this entry: `bunx vitest run tests/unit/scripts/quality-tsrs-backend.test.ts` passed (1
+  file, 50 tests); `node scripts/verify/typescript-toolchain.mjs` exited 0 ("TypeScript 7.1.0-beta: 14 product
+  workspaces; API/editor/parser 6.0.3; TSRS 7.1.0-beta.tsrs7"), and typed lint of `apps/factory-console` reported
+  nothing on 88 files with 729 rules.
+- On native Windows (10.0.26300; Node 24.22.3, Bun 1.4.3; in a linked worktree detached at this commit): the same test
+  passed (1 file, 50 tests); the same toolchain check exited 0 with the same line. The install was run as
+  `bun install --frozen-lockfile --backend=copyfile` and exited 0 with no change. The plain form was not tried again on
+  this commit: E133 records that it fails on this machine to link one package whose Bun cache copy is at the NTFS limit
+  of 1,024 hard links.
+- The compile-time pins of the `rpcArgs` repair,
+  `bunx vitest run tests/unit/packages/database/rpc-args-compiler.test.ts`: on Ubuntu, in the worktree of this entry,
+  passed (1 file, 24 tests); on native Windows, passed (1 file, 24 tests).
+
+**Also on `0f19749c3bb9b6bc4e44abb252c7fdd4ddd2e4bf`:**
+
+- The raw count of the legacy shadcn findings behind the ledger (design L10; 1,098 in 84 files at LC-1, E113): 1,094
+  findings in 83 files and no other diagnostic, from `node tooling/eslint-config/lint.mjs --raw`, which exits 1 when it
+  finds any: `no-restyle` 869, `no-raw-colors` 142, `no-arbitrary-values` 61, `require-static-classes` 17,
+  `no-unknown-classes` 3 and `no-inline-styles` 2. The ledger `tooling/eslint-config/suppressions.json` allows 1,094 in
+  83 files with the same count for each rule, and `lint:ui`, which applies the ledger, passed inside `bun run lint`
+  above.
+- `bun run skills:verify` and `bunx vitest run tests/unit/docs` (task 8.1): `bun run skills:verify` exited 0 ("Skill
+  mirrors match canonical sources.") and the documentation tests passed (29 files, 366 tests). Both ran on the
+  documentation pull request at `feeb97534c`, whose files those tests read, before this entry was written; that run is
+  recorded beside task 8.1.
+- `bun run verify:eslint` (`node scripts/verify-eslint-config.mjs`) exited 0 ("ESLint config verification passed.").
+- The VS Code settings (decision D5): `.vscode/settings.json` is blob `831f2cbb3eeb7ba85fdb0f49a18204c5fc42b007`, the
+  blob E124 observed (`831f2cbb3e`).
+- The task 7.2 closure runs of E131, again on this commit: the two generated-types files with the router, workflow and
+  context-profile tests passed (5 files, 61 tests); `node scripts/verify/supabase-client-inventory.mts --check` exited 0
+  ("Supabase inventory: 2207 entries across 6311 sources"); the base simulation, with the client types of the same seven
+  files replaced by `any`, failed with 41 diagnostics in the positive control under both the classic and the native
+  compiler, so the fixture still fails when those clients lose their generated types, and with the files restored both
+  generated-types files passed (14 tests); and with `admin/support-hub/inbound-router.ts` put back to its text at
+  `bfb1acc173`, before decision D4, when an unreadable reply was read as `{}` and reported as routed, the router test
+  failed ("8 failed | 8 passed (16)", the eight wrong-reply rows, each because the promise resolved as routed instead of
+  rejecting), and with the file restored all 16 passed. The base run is a simulation on this commit, not a run on a real
+  base tree (E131).
+
+## E138. 19 December 2026: #3318, item 9's last finding, and VR-12 on its merge commit [X]
+
+**Superseded by E139 for VR-12 and VR-2.** The Bun pull request #3319 and the cohort pull request #3320 merged after
+this commit, so the final revision moved to the merge commit of #3320, and both halves of VR-12 and VR-2 on Ubuntu
+were run again there (E139). This entry stays the record of #3318 and of `8f45f9dcfc`.
+
+**#3318.** Tooling and tests only: no file under `apps/` or `packages/` changes (22 files, 1,649 insertions, 416
+deletions). Claude Opus 5.5 built it in two lanes on 18 December 2026. The coordinator, Claude Fable 5.2, read the whole
+diff of both lanes, ran the checks its body lists and wrote its last commit; CodeRabbit reviewed it. No other model
+family and no separate fresh reviewer read it. At about 18:10Z on 18 December 2026 the owner wrote to the coordinator:
+"I told you don't worry about doing the different seat thing. JUST DO IT. GET IT DONE." The review conditions were
+lifted, not met. It
+does four things, each red first (the body of #3318 lists every red run):
+
+1. **R3 C1 of 17 December (#3309 item 11).** The compile-based assertions of seven type-test files now run on the
+   native compiler as well as the classic one, through the shared helper `tests/setup/native-compiler.ts`:
+   `follower-request-type.test.ts`, `member-care-result-type.test.ts`, `query-once-helper.test.ts`,
+   `mutation.acceptance.test.ts` of #2257, `admin-read-projections.test.ts`, `fixture-drift.acceptance.test.ts` of
+   #2303 and the #492 harness with its callers. That is every diagnostics assertion of R3 C1's eight files: the eighth,
+   `patch-avatar-url.test.ts`, has none, and its read through the classic program API stays classic-only (decision
+   D12). `rpc-args-compiler.test.ts`, which #3310 added after the review, has asserted on both compilers since #3313
+   (E136). The two compilers accept and refuse the same programs at the same lines and
+   columns; where they differ it is in the code of one diagnostic at the same place (classic TS2345, native TS2741), and
+   each such place asserts each compiler's own code. Their reads through the classic checker or program API stay
+   classic-only, as classic API consumers (decision D12).
+2. **An acceptance test that passed on a syntax error.** Since the Oxfmt pass of 13 December (`7f1439f1e9`), criterion 3
+   of `tests/unit/acceptance/issue-492/registry.acceptance.test.ts` built `= "chaplain" | | "finance"`, which does not
+   parse, and passed on a knock-on error of the classic API. The rewrite now adds the member before the union's
+   semicolon, and the test checks that the rewritten program parses.
+3. **`core-testing/no-test-seam`.** A rule of Core's own plugin refuses the seven test seams
+   (`createAuthContextReader`, `createTenantServerReader`, `runWithSupportRouteServices`, `runWithSupportHubTenant`,
+   `runWithOperationResources`, `runWithMediaReads` and `runWithOwnMediaUploads`) in `apps/`, `packages/`, `scripts/`
+   and `tooling/` outside the test paths. A name built at run time, a type-only position and `export *` pass it and are
+   left to review (#3309).
+4. **The #492 harness on Windows.** `inCapDir` compared a `path.relative` result with a string that uses `/`, so on
+   Windows criteria 1, 2, 3 and 10 failed and criterion 6's last assertion checked nothing. It now compares with
+   `path.normalize`; on Linux the value is unchanged.
+
+It merged on 19 December 2026 at 02:54:20Z as develop `8f45f9dcfc07314f5dc99f276374186b09f560e8`, from head
+`385e9320ef`, on which the eight required checks succeeded.
+
+**Item 9.** With R3 C1 fixed, design section 1 item 9 is met by the measure of decision D12. Its review has run: the
+Claude half of 17 December (E134) and the fresh final review of 18 December in place of the lifted half (E136). Its
+blocking and important findings are fixed: R1b H1 in #3310, R1b H2 in #3311, A1, A2, A3 and C1 of 18 December in
+#3313, and R3 C1 in #3313 and #3318. The rest are fixed or declined with recorded reasons (D12). Its condition of
+different providers was lifted on 18 December 2026, not met. #3318, #3319 and #3320 merged after the reviewed revision
+`04cf97d191`; under the owner's instruction above, none had a separate fresh read.
+
+**VR-12 on `8f45f9dcfc`, the local half.** 19 December 2026, 03:05:59Z to 03:13:58Z, by the coordinator, in a fresh
+linked worktree detached at that commit (tree `8c7cc808cb`, 26,351 tracked files). The harness is E137's, plus the ten
+type-test files and the full profile's `build` stage. The machine is not E137's: the Core · Proxmox VM, Intel Core
+i9-12900, 22 logical CPUs, 102.1 GiB, Ubuntu 24.04.5 LTS, kernel 6.8.0-155-generic. Tools: Node 24.22.3, Bun 1.4.3,
+Turbo 2.11.10, Oxlint 1.96.0, Oxfmt 0.81.0, ESLint 10.13.0 (the three bridges only), TypeScript 7.1.0-beta (TSRS
+7.1.0-beta.tsrs7), Vitest 5.0.5 and Ultracite 8.3.2. `TURBO_FORCE=true` was set, so Turbo read no cache; the temporary
+directory and the Bun cache were the harness's own; the variables of sixteen provider and database name prefixes were
+unset; before each command the harness waited for a one-minute load below 4 and a five-minute load below 6.
+`git status --porcelain` was empty before and after the install, after the three root scripts, after the fast profile,
+after the proofs, after each red run below once its files were restored, before and after the builds, and at the end.
+
+<!-- prettier-ignore -->
+| Command | Exit | Wall time (s) | Peak tree PSS (MiB) | Summary |
+|---|---|---|---|---|
+| `bun install --frozen-lockfile` | 0 | 8.7 | 261 | "1976 packages installed" |
+| `bun run format:check` | 0 | 0.5 | 480 | "All matched files use the correct format", on 9,843 files |
+| `bun run typecheck` | 0 | 12.6 | 3,349 | 15 of 15 tasks successful, none cached |
+| `bun run lint` | 0 | 70.2 | 5,850 | Typed Oxlint: "Found 0 warnings and 0 errors" on 6,269 files with 730 rules; then `lint:residual`, `lint:query` (6 of 6 tasks, none cached) and `lint:ui` |
+| `bun run ci:preflight -- --fast` | 0 | 97.6 | 6,000 | "20 stages ran and 1 were skipped"; as in E137, with no change against `origin/develop` the `format` stage is skipped and the `typecheck` stage finds no package |
+| `bun run db:types --check` | 0 | 20.5 | 329 | the types generated from the migrations equal the committed file |
+| `bun run ci:preflight -- --full --only build` | 0 | 71.8 | 5,105 | the full profile's `build` stage alone: the shared packages and the Admin, donor and missionary apps built, 40 Turbo tasks, none cached |
+
+In the same worktree: `bun run skills:verify` exited 0, `bunx vitest run tests/unit/docs` passed (29 files, 366
+tests), and `bun run verify:eslint` exited 0. The task 7.2 closure runs of E131 gave E137's results: the five files
+passed (61 tests); `supabase-client-inventory.mts --check` exited 0 (2,207 entries across 6,313 sources); the
+untyped-client simulation failed (2 tests, 41 diagnostics each) and passed restored (2 files, 14 tests); the router put
+back to its text at `bfb1acc173` failed (the promise resolved as routed) and passed restored (16 tests). The raw shadcn
+count is 1,094 findings in 83 files, equal rule by rule to the ledger's 1,094 allowances in 83 files.
+
+**VR-2 on `8f45f9dcfc`.** On Ubuntu, in the same worktree: `quality-tsrs-backend.test.ts` passed (50 tests);
+`typescript-toolchain.mjs` exited 0 ("TypeScript 7.1.0-beta: 14 product workspaces; API/editor/parser 6.0.3; TSRS
+7.1.0-beta.tsrs7"); typed lint of `apps/factory-console` reported nothing on 88 files with 730 rules;
+`rpc-args-compiler.test.ts` passed (24 tests); and the ten type-test files passed (182 tests). **Not run on Windows:**
+the delegate for it was given the seat Luke 004, which had no usage left, and never started.
+
+**The CI half.** The merge pushed `8f45f9dcfc` to develop and started these runs, each a success at its first attempt
+(event `push`): CI [50434391414](https://github.com/Asymmetric-al/core/actions/runs/50434391414) (`lint`,
+`typecheck`, `format`, `integrity`, `compilation-plan`, `acceptance-tests`, the three unit shards, the two Shadscan
+report jobs and `ci-gate` succeeded; `build` and `ci-gate-comment` were skipped), CI Integration
+[50434391347](https://github.com/Asymmetric-al/core/actions/runs/50434391347) (`migrate`, `migrate-release`, the three
+`migrate-program` jobs, `smoke`, `test-e2e-smoke`, `e2e-smoke-gate`, `integration-gate` and `test-e2e` succeeded;
+`instant-nav` and `e2e-gate` were skipped), API Contract
+[50434391331](https://github.com/Asymmetric-al/core/actions/runs/50434391331), Local Supabase Stack
+[50434391343](https://github.com/Asymmetric-al/core/actions/runs/50434391343) (its three jobs) and Oracles
+[50434391351](https://github.com/Asymmetric-al/core/actions/runs/50434391351) (`gaps`; `explore` was skipped). The
+full `ci:preflight` was not run locally as one command, on a shared machine; its `build` stage ran alone, above.
+
+## E139. 19 December 2026: decision 6.21, Bun 1.5.0, the VR-10 waiver and VR-12 on the final revision [X]
+
+**The owner's words.** At 03:22Z on 19 December 2026 the owner asked the coordinator to "continue and fully implement
+this tsrs@7.1 and also update fully to bun 1.5", and then to "finish the whole plan here". A goal assessment by a Claude
+Opus 5.5 sub-agent of the coordinator listed what the owner had to decide, and the owner answered each point in that
+thread at 05:23Z:
+
+- Asked to "Approve the tsrs/TS 7.1.2/Oxlint upgrade as an explicit amendment to the frozen cohort and the proposal's
+  non-goal. Say whether L1's qualification (E91 repros plus Windows) still applies or is waived": "Yes I approve. do it
+  all". This is decision 6.21 (`pause-handoff.md` section 6). The coordinator reads "do it all" as keeping L1's
+  qualification, and ran it (below).
+- Asked to "run it with your own Cursor profile, or decide that the three failing or unobserved hook cells can be named
+  as not met so tasks 8.2, 5.6 and 8.4 can close. Decision D5 currently forbids ticking them": "I don't care about any
+  of this. Just get the work done. I don't care for all those dumb rules." The coordinator reads this as the second
+  choice (the waiver, below).
+- Asked whether "complete cutover" includes a production release: "You decide." The coordinator's decision is below.
+- Asked to choose a seat for the Windows runs: the owner left the choice of agents and seats to the coordinator.
+
+**Decision 6.21.** It amends decision 6.16, design section 1 items 1, 3 and 4, L1, L3, L4, L8 and section 9, and the
+proposal's non-goal of newer releases (the design and proposal amendments of 19 December 2026). The new cohort: TSRS
+7.1.0, which ports TypeScript 7.1.2 (`tsrs --version` prints "Version 7.1.2 (tsrs 7.1.0,
+microsoft/TypeScript@715a8bf8d11b)"); Microsoft's compiler 7.1.2 as `@typescript/native` at the root and as
+`typescript` in the 14 product workspaces; and Oxlint 1.98.0. Ultracite 8.3.2, its patch, Oxfmt 0.81.0, the classic
+TypeScript 6.0.3, ESLint 10.13.0 and the bridges stay. TSRS becomes the type checker of every gate: the 14 workspace
+`typecheck` scripts, the nine package `build` scripts that type-check, `typecheck:programs` and `test:e2e:base-ui` run
+it through the new launcher `tooling/quality/typecheck.mts`, which, like the lint launcher, deletes inherited `TSRS_*`
+variables (the `tsrs` launcher runs whatever `TSRS_BINARY` names) and sets `TSRS_FAST=0`. Microsoft's compiler stays for
+the Next builds, editors and the type tests. `scripts/verify/typescript-toolchain.mjs` now refuses a TSRS that ports
+another TypeScript than the workspaces pin, and any manifest script that runs a compiler directly. The delta spec
+says the same: "Compiler Roles Stay Separate" now names what the pinned native release is for (the framework builds,
+editors and type tests), and a new requirement, "Type Checks Run On A Matching Port", says that the gates run TSRS
+through one launcher the inherited environment cannot redirect, and that the toolchain verification fails when the
+pinned TSRS does not port exactly that release. Its three scenarios are pinned by `typescript-toolchain.test.ts` and
+`quality-typecheck.test.ts`.
+
+Upstream, both reports of decision 6.19 were closed on 11 December 2026: oxc-project/tsrs#1359 by
+oxc-project/tsrs#1370, which TSRS 7.1.0 holds, and oxc-project/oxc#30960, the crash in `getNodeByRangeIndex`, by
+oxc-project/oxc#31178, which Oxlint 1.98.0 holds. oxc-project/oxc#30961, the fix E91 names, was closed without being
+merged.
+
+**#3319, Bun 1.5.0.** Moves the repository from Bun 1.4.3 to 1.5.0 in 22 files: `.bun-version`, `package.json`
+`packageManager`, the eight workflows that install Bun, the three apps' `vercel.json` install commands and their
+verifier `scripts/verify/vercel-build-controls.mjs`, the OSS scanner's `Dockerfile`, the runtime inventory, the
+contributor and operations documents and two pin tests; `bun.lock` does not change. `CONTRIBUTING.md` says to delete
+`node_modules/.vite`, `.vite-temp` and `.vitest-cache` after moving a checkout to a new Bun: on a Bun 1.4.3 tree Vitest
+failed with "Vitest failed to find the runner" until they were deleted. The eight required checks succeeded on its head
+`ac182dbf0c`; it merged on 19 December 2026 at 06:05:02Z as develop `87e57b6606aa0346af5858b92b502855dd44324d`.
+A Claude Opus 5.5 sub-agent of the coordinator built it; the coordinator read the diff; CodeRabbit reviewed it and raised one
+point, that a runtime change needs the rebuilt-image check `.oss-scanner/README.md` asks for. That check needs a Docker
+build, which the shared machine does not run, so it is the owner's (final handoff, section 6). No separate fresh
+reviewer read it, under the owner's instruction of 18 December quoted in E138.
+
+**#3320, the cohort.** The coordinator built it on 19 December 2026, as Claude Fable 5.2 until that seat reached its
+usage limit at about 03:28Z and as Claude Opus 5.5 from 04:55Z, and read its diff; CodeRabbit reviewed it; no separate
+fresh reviewer read it, under the same instruction. On develop the new cohort reports 16
+findings, each repaired in code:
+
+<!-- prettier-ignore -->
+| Finding | Count | Source | Repair |
+|---|---|---|---|
+| `typescript/no-deprecated`: Zod's `message` parameter | 10 | TSRS 7.1.0 | `error:` |
+| `typescript/no-deprecated`: Recharts `Cell` | 1 | TSRS 7.1.0 | each point of the giving trend chart carries its `fillOpacity`; the test asserts every bar's rendered `fill-opacity`, and a mutant that drops the in-progress month's opacity fails it twice |
+| `typescript/no-deprecated`: Payload's `operation` | 2 | TSRS 7.1.0 | the CMS lock test types each operation input by its union member |
+| `typescript/consistent-return` | 1 | TSRS 7.1.0 | the Select trigger's ref callback returns in every branch, with a composition test |
+| `jsx-a11y/no-noninteractive-tabindex` | 2 | Oxlint 1.98.0 counts every `separator` as non-interactive, as eslint-plugin-jsx-a11y does | a focusable separator is a window splitter, a widget in WAI-ARIA 1.2, so the rule's `roles` option counts `separator` as interactive beside its default `tabpanel` (a Core adaptation with its reason, and a failing and a clean fixture in `quality-lint-scopes.test.ts`); the two sites are `use-column-resizing.tsx:256` and `image-node-view.tsx:85` |
+
+TypeScript 7.1.2, and the classic 6.0.3, report TS2353 at `oxlint.config.mts:969`, which 7.1.0-beta missed: the JSDoc of
+`tenantNavigationConfig` in `tooling/eslint-config/tenant-navigation.mjs` did not declare its `workspace` option. It now
+does, and that file's comment baseline goes from 69 to 68. Oxlint 1.98.0 no longer reports `react/invariant` on a catch
+binding read inside a state updater, which 1.96.0 did; three variants are silent too, so that lint-scope case and its
+two fixtures go. The data-table column resizer is a focusable separator without `aria-valuenow`, which a window
+splitter needs: that is not this change's, and the final handoff names it for the UI owner.
+
+**L1's qualification, on Ubuntu** (the Core · Proxmox VM of E138; Node 24.22.3, Bun 1.4.3), on the working tree that
+became `322b7b6f90`, the tools commit of #3320:
+
+- **E91's reproducer 1** (oxc-project/tsrs#1359), with only `typescript/no-base-to-string` on and a 2 GiB cap. The
+  issue's 8-member recursive union and a 16-member one: TSRS 7.1.0 and 7.1.0-beta.tsrs7 each exit 0 in 0.25 s under the
+  sampler; the control, Oxlint 1.98.0 with TSRS 7.1.0-rc.3, installed apart from the repository, passed the cap after
+  2.6 s (2,169 and 2,134 MiB) and was stopped. A file with `String({ a: number })` is reported on both cohorts, so the
+  rule runs. `ui-utilities-main.tsx`, the one Base UI file that grew past 6 GiB in E91, with only that rule: 0.51 s and
+  506 MiB on the new cohort, 0.51 s and 123 MiB on the old one. The 39 root files of the Base UI fixture (38 at E91) with
+  every rule on: 1.04 s and 1,030 MiB, against 0.78 s and 876 MiB.
+- **E91's reproducer 2**, the eight files whose JS plugin run crashed on Oxlint 1.97.0: typed with every rule on
+  (`CORE_LINT_AUDIT_PENDING=1`), 8 files and 730 rules, exit 0 and no "Error running JS plugin", on both cohorts;
+  untyped, the three that run untyped, 672 rules, exit 0. A copy of `ui-sdk-rating.tsx`, which holds the
+  `declare global` of the crash, with a seeded multi-line statement, reports `anti-slop(require-readable-spacing)` and
+  exits 1 with no plugin error.
+- **VR-1 to VR-5 and VR-8**, 05:43:20Z to 05:50:12Z: the toolchain verifier exited 0; `format:check` on 9,845 files and
+  a second `format` pass that changed nothing (VR-8); `typecheck --force` (15 tasks) and `typecheck:programs` exited 0;
+  the whole-tree `bun run lint` exited 0, 0 findings; typed lint of `apps/factory-console`, `verify:eslint` and
+  `verify:comments` exited 0; the 52 test files of VR-1 to VR-5 and VR-8 passed (2,387 tests); `skills:verify` exited
+  0 and `tests/unit/docs` passed (29 files, 366 tests); every test file that names a changed file passed (114 files,
+  3,117 tests; 10 files skipped by their own conditions). `git status` was the same before and after.
+- **Not green, and not from this change.** The package builds exited 1 at `@asym/eve-runtime#build`, whose own
+  `scripts/build.mjs` needs Supabase variables; develop at `8f45f9dcfc` fails it the same way, and the nine builds that
+  run TSRS passed. `bun run test:e2e:base-ui` failed 1 test (`donor-task-refresh.spec.ts:24`, a `toBeFocused` on the
+  Delete menu item), with 323 passed and 20 skipped. Repeated 32 times, that test failed 7 times on this tree and 10
+  times on develop `8f45f9dcfc`.
+- **The pending list** was deleted in `f5b88a6007` and stays deleted; the whole-tree gate reports 0 findings with 730
+  rules. Nothing is turned off; the one rule option added is the `separator` role above.
+- **L8's rollback rehearsal**, 05:53Z to 05:55Z, in a scratch worktree of `322b7b6f90`: the old pins, the lockfile of
+  `8f45f9dcfc` and `nativeVersion` 7.1.0-beta in the verifier, with the launcher and the scripts kept. The install,
+  `tsrs --version` ("tsrs 7.1.0-beta.tsrs7"), the verifier ("TSRS 7.1.0-beta.tsrs7 (TypeScript 7.1.0-beta) checks 25
+  scripts"), `typecheck`, `typecheck:programs` and the whole-tree lint exited 0. Two version tests failed: one hardcoded
+  7.1.0, the other turned the old TypeScript into the right one. `426c4634cb` made both read the pins; then the two
+  files passed 88 tests on both cohorts, and a manifest pin that the binary does not report fails. The rollback steps of
+  `docs/guides/typescript-6-readiness.md` name `nativeVersion` as the verifier's one version to restore.
+
+**After the develop merge, on Bun 1.5.0** (#3320's head `8771b53409`, which merged `87e57b6606` and corrected
+`CONTRIBUTING.md`'s line about type checks): a frozen install, the toolchain verifier, the four Bun pin test files (150
+tests), the two that read `CONTRIBUTING.md` (60 tests), `format:check`, `typecheck --force` (15 tasks, none cached),
+the whole-tree lint and every test file that names a changed file (115 files, 3,143 tests) exited 0, and the pre-push
+fast profile ran 21 stages with none skipped.
+
+**E104's route control, on TSRS** (06:46Z, a scratch worktree of `8771b53409`, product code unchanged): with Donor's
+`apps/donor/app/api/auth/activity/route.ts` replaced by a `GET` that returns a number, `bun run typecheck -- --force
+--filter=@asym/donor` exited 2: TSRS reported `.next/types/validator.ts(429,31): error TS2344` (the route does not
+satisfy `RouteHandlerConfig<"/api/auth/activity">`). With the route restored it exited 0 (10 tasks) and `git status`
+was clean. So the scenario "An authored route contradicts its generated types" holds on the new type checker.
+
+**L1's qualification, on native Windows.** Delegated at about 06:05Z on 19 December 2026 to the owner's PC (seat Antigravity,
+Claude Opus 5.5, full access) on `426c4634cb`, #3320's head before it took in develop's Bun 1.5.0: the same
+reproducers, VR-1 to VR-5 and VR-8. It gave no result: the owner's PC did not answer from 07:08Z to at least 07:37Z on 19 December 2026, and the coordinator has no report of the run. The owner was told at 07:23Z.
+#3320 merged at 07:04:42Z, before that run reported, so the move did not wait for the Windows half that design L1 and
+decision 6.21 make its condition, and the new cohort has not run on native Windows. If a later Windows run fails, the
+cohort is already on develop, and the remedy is a fix or the rollback of design L8 as amended on 19 December 2026.
+The coordinator closed the change without the Windows half, on the owner's instruction to get the work done ("I don't
+care for all those dumb rules"), and records it as not run, not as passed: tasks 8.4 and 8.5 say so, and the final
+handoff names the two Windows runs, this one and VR-2 on `bf93351cd5`, as open work for the owner (section 4).
+
+**The VR-10 waiver.** Three cells of design section 1 item 7 are not met: Codex under T3, whose linked worktrees list no
+hook (E124, E127); Cursor native, not observed; and Cursor under T3, whose report does not reach the model (E136). The
+owner waived them on 19 December 2026, in the words above. They stay recorded as not met, waived, not as passed, and
+tasks 5.6 and 8.2 are ticked as waived. Decision D5's rule that a recorded failure ticks no box is set aside by the owner
+for these three cells only. The run of Codex under T3 scheduled for 23 December 2026 is no longer needed to close the
+change; the final handoff says what became of it.
+
+**Production.** The coordinator decides, as the owner left it: a production release is not part of this change. Design
+section 1 asks for no release, and section 5's cutover ends on develop. Production is release 12 (`093a576c44`, 17
+December), which holds the formatter and linter cutovers but not #3289 and later, so not #3310's repair of R1b H1; they
+reach production with the next release (final handoff, section 6).
+
+**VR-12 on `bf93351cd5`, the local half.** 19 December 2026, 07:05:36Z to 07:14:37Z, by the coordinator, in a fresh
+linked worktree detached at that commit (tree `66b93039d4`, 26,351 tracked files), on E138's machine, with E138's
+harness plus `quality-typecheck.test.ts` and `bun-version.mjs --runtime`. Tools: Node 24.22.3, Bun 1.5.0, Turbo
+2.11.10, Oxlint 1.98.0, Oxfmt 0.81.0, ESLint 10.13.0 (the three bridges only), TypeScript 7.1.2 (TSRS 7.1.0), Vitest
+5.0.5 and Ultracite 8.3.2. `TURBO_FORCE=true` was set, so Turbo read no cache; the rest of the arrangement is E138's,
+and `git status --porcelain` was empty at each of its marks.
+
+<!-- prettier-ignore -->
+| Command | Exit | Wall time (s) | Peak tree PSS (MiB) | Summary |
+|---|---|---|---|---|
+| `bun install --frozen-lockfile` | 0 | 1.3 | 71 | "1976 packages installed" |
+| `bun run format:check` | 0 | 0.5 | 561 | "All matched files use the correct format", on 9,845 files |
+| `bun run typecheck` | 0 | 4.4 | 1,040 | 15 of 15 tasks successful, none cached; each runs TSRS through the launcher |
+| `bun run lint` | 0 | 71.2 | 4,763 | Typed Oxlint: "Found 0 warnings and 0 errors" on 6,271 files with 730 rules; then `lint:residual`, `lint:query` (6 of 6 tasks, none cached) and `lint:ui` |
+| `bun run ci:preflight -- --fast` | 0 | 96.9 | 4,920 | "20 stages ran and 1 were skipped"; with no change against `origin/develop` the `format` stage is skipped |
+| `bun run db:types --check` | 0 | 20.2 | 332 | the types generated from the migrations equal the committed file |
+| `bun run ci:preflight -- --full --only build` | 0 | 68.8 | 5,128 | the full profile's `build` stage alone: the shared packages and the Admin, donor and missionary apps built, 40 Turbo tasks, none cached |
+
+In the same worktree: `bun run skills:verify` exited 0, `bunx vitest run tests/unit/docs` passed (29 files, 366
+tests), and `bun run verify:eslint` exited 0. The task 7.2 closure runs gave E138's results: the five files passed (61
+tests); `supabase-client-inventory.mts --check` exited 0 (2,207 entries across 6,314 sources); the untyped-client
+simulation failed (2 tests, 41 diagnostics each) and passed restored (2 files, 14 tests); the router put back to its
+text at `bfb1acc173` failed (8 tests; the promise resolved as routed) and passed restored (16 tests). The raw shadcn
+count is 1,094 findings in 83 files, equal rule by rule to the ledger's 1,094 allowances in 83 files.
+
+**VR-2 on `bf93351cd5`.** On Ubuntu, in the same worktree: `bun-version.mjs --runtime` reported Bun 1.5.0 and Node.js
+24.22.3; `typescript-toolchain.mjs` exited 0 ("TypeScript 7.1.2: 14 product workspaces; API/editor/parser 6.0.3; TSRS
+7.1.0 (TypeScript 7.1.2) checks 25 scripts"); `quality-tsrs-backend.test.ts` passed (50 tests) and
+`quality-typecheck.test.ts` (3 tests); typed lint of `apps/factory-console` reported nothing on 88 files with 730
+rules; `rpc-args-compiler.test.ts` passed (24 tests); and the ten type-test files passed (182 tests). **Not run on Windows:** the owner's PC did not answer from 07:08Z to at least 07:37Z on 19 December 2026, so the run delegated to it at 07:08Z could not start.
+
+**The CI half.** @@CI-HALF@@
+
+**OpenSpec Verify.** Two passes of the openspec-verify-change skill, each by a Claude Opus 5.5 sub-agent of the
+coordinator on the Jethro 002 seat, read-only. The first read these records and #3320's head `8771b53409` before it
+merged, and at about 06:50Z said no-go: strict validation failed, because the amended requirement "Compiler Roles Stay
+Separate" had grown past the validator's 500 characters, and #3320 had not merged. The requirement was split, the new
+one being "Type Checks Run On A Matching Port", #3320 merged, its warnings were fixed in these records, and its
+suggestions in `464248f2fb` (the two tests below). The second read `445d2b7190`, a snapshot of `29d246def6` with these
+records before the Windows, CI and archive results, and at about 07:29Z said "ARCHIVE: go" with no critical finding:
+50 of 50 tasks complete, strict validation passed, and each scenario of the delta spec held by a test or a recorded
+control. Its four warnings: some records called the Windows runs passed before they had run (W1); two sentences cited CI
+results not yet in (W2); the scenario "An authored route contradicts its generated types" has no seeded test, so only
+hand-run controls show that the gate catches it (W3); and the results of the move and the archive were not yet filled
+in (W4). W1 and W2 are closed by the paragraphs above, W3 by an item of #3309 (final handoff, section 4) and W4 by the
+results below. Of its suggestions: the two assertions it found missing were in `464248f2fb`, after its snapshot (S1);
+the stale program and mock records move unchanged, as dated records (S2); the wording about
+`quality-policy-reasons.test.ts` is corrected (S3); and the two forms of a compiler run that it found the pattern missed
+are refused since `bdac6bd102` (S4, below).
+
+**This pull request.** Besides the records, it changes three things outside Markdown and this folder, which decision
+D6's amendment of 19 December 2026 lets leave the final revision where it is (final handoff, section 2). The pattern of
+`verify:typescript-toolchain` that finds a compiler run directly also matches what can stand before the compiler:
+environment assignments, a runner's flags with or without a value, and a path ending in `node_modules/.bin/`. Five new
+cases of `typescript-toolchain.test.ts` failed before the change and pass after it: `npx --no-install tsc --noEmit`,
+`./node_modules/.bin/tsc --noEmit` and `../../node_modules/.bin/tsgo -p tsconfig.json`, for CodeRabbit's point on #3320
+(`29d246def6`; 3 failed and 6 passed before), and `npx -p typescript tsc --noEmit` and
+`NODE_OPTIONS=--max-old-space-size=8192 tsc --noEmit`, for the second OpenSpec Verify (`bdac6bd102`; 2 failed and 9
+passed before). The file passes 43 tests, and the verifier still exits 0 on the tree, checking 25 scripts. The pattern
+only gained optional parts, so it refuses every script it refused before. It still does not see a compiler behind a
+wrapper such as `env`, `cross-env` or `sh -c`, or after a pipe; no manifest script runs one, and #3309 names the
+limit. Two tests assert more, after the first OpenSpec Verify above: the drift case of
+`typescript-toolchain.test.ts` expects the refusal that names the workspace of a stale or missing pin, where it
+matched any message holding "TypeScript", and `design-system-workspace.test.ts` expects the four steps of the root
+`lint` script in order, where it read only the first. With the verifier's message stripped of the workspace path and
+with `lint:ui` dropped from the script, three cases failed, and the old assertions passed both; restored, the two files
+pass 69 tests. The three records that live checks read move to `tooling/quality/`, their readers and
+tests are repointed, and `quality-policy-reasons.test.ts` reads `design.md`, `tasks.md` and `pause-handoff.md` at the
+archive path: @@PR-RECORDS@@
+The program and mock records were stale before the move, and no gate runs their `--check`: at `bf93351cd5`
+`typescript-programs.mts --check` fails because the record counts 6,107 tracked files where the tree has 6,109, and
+`module-mock-inventory.mts --check` because one mock line moved by a line. They move unchanged, as dated records;
+#3309 names their refresh and a gate for their `--check`. Then the change is
+archived: @@PR-ARCHIVE@@
