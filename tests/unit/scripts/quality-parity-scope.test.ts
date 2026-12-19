@@ -235,6 +235,25 @@ function launch(directory: string, files: string[], typed = false): Finding[] {
   });
 }
 
+const rootSources = ["*.ts", "*.tsx", "*.mts", "*.cts"];
+
+const clearsInheritedVariables = [
+  "playwright.auth-mail.config.ts",
+  "playwright.guest-giving.config.ts",
+  "playwright.public-release.config.ts",
+];
+
+const everywhereOff = [
+  "typescript/non-nullable-type-assertion-style",
+  "typescript/promise-function-async",
+];
+
+const reaches = (globs: readonly string[] | undefined, file: string) =>
+  matches(
+    file,
+    globs?.map((glob) => glob.replace(/^\.\//, "")),
+  );
+
 test("retains active product rules that a test preset disables", () => {
   expect(policyRules.has("eslint/no-empty-function")).toBe(true);
   expect(policyRules.has("eslint/no-await-in-loop")).toBe(false);
@@ -281,8 +300,50 @@ test(
       override.files?.some((file) => !file.includes("/")),
     );
 
+    const tracked = spawnSync(
+      "git",
+      ["ls-files", "--", ...rootSources.map((glob) => `:(glob)${glob}`)],
+      { cwd: root, encoding: "utf-8", shell: false },
+    );
+
+    expect(tracked.status, tracked.stderr).toBe(0);
+
+    const rootSourceFiles = tracked.stdout.split("\n").filter(Boolean);
+
+    const typedOff = Object.fromEntries(
+      rootSourceFiles.map((file) => [
+        file,
+        overrides
+          .filter(
+            (override) =>
+              reaches(override.files, file) &&
+              !reaches(override.excludeFiles, file),
+          )
+          .flatMap((override) => Object.entries(override.rules ?? {}))
+          .filter(
+            ([rule, setting]) => rule in typed && level(setting) === "off",
+          )
+          .map(([rule]) => rule)
+          .toSorted(),
+      ]),
+    );
+
     expect(fixture?.rules).toEqual(typed);
     expect(typed).toHaveProperty(["typescript/no-unsafe-type-assertion"]);
+    expect(rootSourceFiles).toHaveLength(17);
+    expect(typedOff).toEqual(
+      Object.fromEntries(
+        rootSourceFiles.map((file) => [
+          file,
+          [
+            ...everywhereOff,
+            ...(clearsInheritedVariables.includes(file)
+              ? ["typescript/no-unsafe-type-assertion"]
+              : []),
+          ].toSorted(),
+        ]),
+      ),
+    );
     expect(
       rootFiles.map(({ files, excludeFiles, rules }) => ({
         files,
@@ -291,11 +352,7 @@ test(
       })),
     ).toEqual([
       {
-        files: [
-          "playwright.auth-mail.config.ts",
-          "playwright.guest-giving.config.ts",
-          "playwright.public-release.config.ts",
-        ],
+        files: clearsInheritedVariables,
         excludeFiles: undefined,
         rules: { "typescript/no-unsafe-type-assertion": "off" },
       },

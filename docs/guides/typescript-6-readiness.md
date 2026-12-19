@@ -102,8 +102,9 @@ it is compiled.
 
 Typed lint checks the root configuration files against `tsconfig.root.json`
 too. The root `tsconfig.json` is a solution file: it lists no files, sets no
-compiler option and refers to `tsconfig.root.json`. TSRS, editors and
-Playwright follow that reference for root files only; every other file keeps
+compiler option and refers to `tsconfig.root.json`. TSRS, editors, Playwright
+and Vite follow that reference for root files only, so Vitest transforms a
+root file that a test imports with the options of `tsconfig.root.json`; every other file keeps
 its nearest `tsconfig.json`, and Bun, which does not follow references, sees an
 empty config. One named limit (AL-3309) remains:
 `typescript/no-unsafe-type-assertion` is off in `playwright.auth-mail.config.ts`,
