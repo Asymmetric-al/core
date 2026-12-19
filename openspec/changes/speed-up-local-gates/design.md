@@ -278,7 +278,12 @@ it. So the hook applies no lint fix, under ESLint then and under Oxlint
 since AL-2728. For each file where Oxlint finds a problem, the hook reports
 how many it finds, warnings included, and the first eight of them, gives the
 rest as a count, and names the command that applies the safe fixes
-(`bun run fix -- <file>`); a clean file gets no line. The author applies fixes
+(`bun run fix -- '<file>'`, the path in single quotes, which bash, zsh and
+PowerShell all read as one literal word; a path that starts with a hyphen
+is written with `./` in front so that it is not read as an option; a path
+with a single quote, a typographic single quote or a control character gets
+no command); a clean
+file gets no line. The author applies fixes
 explicitly before staging. A
 test runs the hook on a file whose new import is not used yet, and checks
 that the file is unchanged and the unused import is reported.

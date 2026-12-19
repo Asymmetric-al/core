@@ -534,7 +534,7 @@ describe("edit hook reports", () => {
 
   it("summarizes lint errors in a few lines", () => {
     expect(summarizeOxlint(report, ROOT)).toEqual([
-      "apps/donor/app/page.tsx: 2 Oxlint problems (fix or run bun run fix -- apps/donor/app/page.tsx before staging):",
+      "apps/donor/app/page.tsx: 2 Oxlint problems (fix or run bun run fix -- 'apps/donor/app/page.tsx' before staging):",
       "  3:7 eslint(no-unused-vars) 'x' is defined but never used.",
       "  9:2 core(no-comments) Do not add comments to source files.",
     ]);
@@ -561,7 +561,7 @@ describe("edit hook reports", () => {
     });
 
     expect(summarizeOxlint(mixed, ROOT)).toEqual([
-      "packages/api/src/a.ts: 2 Oxlint problems (fix or run bun run fix -- packages/api/src/a.ts before staging):",
+      "packages/api/src/a.ts: 2 Oxlint problems (fix or run bun run fix -- 'packages/api/src/a.ts' before staging):",
       "  1:1 eslint(no-unused-vars) 'path' is defined but never used.",
       "  5:3 typescript(no-explicit-any) Unexpected any. Specify a different type.",
     ]);
@@ -580,6 +580,95 @@ describe("edit hook reports", () => {
     expect(lines.length).toBeLessThanOrEqual(10);
     expect(lines.at(-1)).toMatch(/22 more/);
   });
+
+  const oneProblem = (filename: string) =>
+    JSON.stringify({
+      diagnostics: [
+        {
+          filename,
+          severity: "error",
+          code: "eslint(no-undef)",
+          message: "x",
+          labels: [{ span: { line: 1, column: 1, offset: 0, length: 1 } }],
+        },
+      ],
+    });
+
+  it.each([
+    ["a route group", "apps/donor/app/(public)/page.tsx"],
+    ["a dynamic segment", "apps/admin/app/(app)/contacts/[id]/page.tsx"],
+    ["a file whose name starts with a dot", ".config/x.ts"],
+  ])("quotes the path of %s in the fix command", (_case, file) => {
+    expect(summarizeOxlint(oneProblem(file), ROOT)[0]).toBe(
+      `${file}: 1 Oxlint problem (fix or run bun run fix -- '${file}' before staging):`,
+    );
+  });
+
+  it("names a path that starts with a hyphen from the current folder, so the fix command does not read it as an option", () => {
+    expect(summarizeOxlint(oneProblem("-probe.ts"), ROOT)[0]).toBe(
+      "-probe.ts: 1 Oxlint problem (fix or run bun run fix -- './-probe.ts' before staging):",
+    );
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "prints a fix command that bash parses and that names exactly the file",
+    () => {
+      for (const [file, named] of [
+        ["apps/donor/app/(public)/page.tsx"],
+        ["apps/admin/app/(app)/contacts/[id]/page.tsx"],
+        ["apps/donor/app/[...slug]/@modal/page.tsx"],
+        ['scripts/a b/$HOME/`id`/\\x/"q"/!1/*.ts'],
+        ["-probe.ts", "./-probe.ts"],
+      ] as const) {
+        const [line] = summarizeOxlint(oneProblem(file), ROOT);
+
+        const command =
+          /\(fix or run (bun run fix -- .+) before staging\):$/u.exec(
+            line,
+          )?.[1];
+
+        expect(command).toBeDefined();
+        expect(
+          spawnSync("bash", ["-n", "-c", String(command)], {
+            encoding: "utf-8",
+          }).status,
+        ).toBe(0);
+
+        const words = spawnSync(
+          "bash",
+          ["-c", `bun() { printf '%s\\0' "$@"; }; ${command}`],
+          { encoding: "utf-8" },
+        );
+
+        expect(words.status).toBe(0);
+        expect(words.stdout.split("\0").slice(0, -1)).toEqual([
+          "run",
+          "fix",
+          "--",
+          named ?? file,
+        ]);
+      }
+    },
+  );
+
+  it.each([
+    ["a single quote", "apps/donor/app/it's/page.tsx"],
+    ["a left typographic quote", "apps/donor/app/\u2018x/page.tsx"],
+    ["a right typographic quote", "apps/donor/app/it\u2019s/page.tsx"],
+    ["a low typographic quote", "apps/donor/app/\u201Ax/page.tsx"],
+    ["a reversed typographic quote", "apps/donor/app/\u201Bx/page.tsx"],
+    ["a line break", "apps/donor/app/a\nb.tsx"],
+    ["a carriage return", "apps/donor/app/a\rb.tsx"],
+    ["a tab", "apps/donor/app/a\tb.tsx"],
+    ["an escape character", "apps/donor/app/a\u001Bb.tsx"],
+  ])(
+    "prints no fix command for a path with %s, which no one quoting serves bash, zsh and PowerShell",
+    (_case, file) => {
+      expect(summarizeOxlint(oneProblem(file), ROOT)[0]).toBe(
+        `${file}: 1 Oxlint problem (fix or run bun run fix on it before staging):`,
+      );
+    },
+  );
 
   it("reports nothing for a clean file or unreadable output", () => {
     expect(summarizeOxlint(JSON.stringify({ diagnostics: [] }), ROOT)).toEqual(
@@ -683,8 +772,8 @@ describe("edit hook runs and time budget", () => {
       { oxlint: false, oxfmt: false },
       [],
       [
-        /did not format packages\/api\/src\/a\.ts, .*docs\/notes\.md: Oxfmt is not installed in this checkout\. Run bun install: until then this checkout has no Git hooks and only CI checks formatting\./u,
-        /did not lint packages\/api\/src\/a\.ts, .*e\.ts: Oxlint is not installed in this checkout\. Run bun install: until then this checkout has no Git hooks and only CI lints\./u,
+        /did not format packages\/api\/src\/a\.ts, .*docs\/notes\.md: Oxfmt is not installed in this checkout\. Run bun install; CI still checks formatting\./u,
+        /did not lint packages\/api\/src\/a\.ts, .*e\.ts: Oxlint is not installed in this checkout\. Run bun install; CI still lints\./u,
       ],
     ],
     [
@@ -692,7 +781,7 @@ describe("edit hook runs and time budget", () => {
       { oxlint: false, oxfmt: true },
       ["oxfmt"],
       [
-        /did not lint .*: Oxlint is not installed in this checkout\. Run bun install: until then this checkout has no Git hooks and only CI lints\./u,
+        /did not lint .*: Oxlint is not installed in this checkout\. Run bun install; CI still lints\./u,
       ],
     ],
     [
@@ -700,7 +789,7 @@ describe("edit hook runs and time budget", () => {
       { oxlint: true, oxfmt: false },
       ["oxlint"],
       [
-        /did not format .*: Oxfmt is not installed in this checkout\. Run bun install: until then this checkout has no Git hooks and only CI checks formatting\./u,
+        /did not format .*: Oxfmt is not installed in this checkout\. Run bun install; CI still checks formatting\./u,
       ],
     ],
   ])(
@@ -732,6 +821,7 @@ describe("edit hook runs and time budget", () => {
       }
 
       expect(contextOf(response)).not.toContain("Pre-commit and CI still");
+      expect(contextOf(response)).not.toContain("Git hooks");
     },
   );
 
@@ -1380,7 +1470,7 @@ describe("edit hook process", () => {
     expect(readFileSync(file, "utf-8")).not.toBe("export   const a=1\n");
     expect(contextOf(result).split("\n")).toEqual([
       "scripts/probe.mjs: reformatted by Oxfmt; re-read it before the next edit.",
-      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout. Run bun install: until then this checkout has no Git hooks and only CI lints.",
+      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout. Run bun install; CI still lints.",
     ]);
   }, 120_000);
 
@@ -1405,8 +1495,8 @@ describe("edit hook process", () => {
     expect(result.status).toBe(0);
     expect(readFileSync(file, "utf-8")).toBe("export   const a=1\n");
     expect(contextOf(result).split("\n")).toEqual([
-      "The edit hook did not format scripts/probe.mjs: Oxfmt is not installed in this checkout. Run bun install: until then this checkout has no Git hooks and only CI checks formatting.",
-      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout. Run bun install: until then this checkout has no Git hooks and only CI lints.",
+      "The edit hook did not format scripts/probe.mjs: Oxfmt is not installed in this checkout. Run bun install; CI still checks formatting.",
+      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout. Run bun install; CI still lints.",
     ]);
   });
 
