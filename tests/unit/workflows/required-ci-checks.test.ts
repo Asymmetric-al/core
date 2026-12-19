@@ -541,6 +541,131 @@ describe("requiredCheckProblems (fixtures)", () => {
       ]);
     });
 
+    describe("a step that reads the outcome of an earlier step that does not run", () => {
+      it("the contract tests after the fork reject (1t)", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, API_CONTRACT, "api-contract").steps;
+          assert.isDefined(steps?.[0]);
+          assert.isDefined(steps[1]);
+          steps[0].id = "reject";
+          steps[1].if = "steps.reject.outcome == 'success'";
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /api-contract: step .* is skipped on pull_request same-repo -> develop/,
+          ),
+        ]);
+      });
+
+      it("a migrate proof after the fork reject (review probe)", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, CII, "migrate").steps;
+          assert.isDefined(steps?.[0]);
+          assert.isDefined(steps[3]);
+          steps[0].id = "reject";
+          steps[3].if = `\${{ !cancelled() && steps.seed.outcome == 'success' && steps.reject.outcome == 'success' }}`;
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /migrate: step "Verify tenant isolation.*is skipped on pull_request same-repo -> develop/,
+          ),
+        ]);
+      });
+
+      it("the local stack suites after the fork reject (1t2)", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, LOCAL_SUPABASE, "local-supabase").steps;
+          assert.isDefined(steps?.[0]);
+          assert.isDefined(steps[3]);
+          steps[0].id = "reject";
+          steps[3].if = `\${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.reject.outcome == 'success' }}`;
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /local-supabase: step "Verify the local stack suites" is skipped on pull_request same-repo -> develop/,
+          ),
+        ]);
+      });
+
+      it("the full typecheck after the affected one (1u)", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, CI, "typecheck").steps;
+          assert.isDefined(steps?.[1]);
+          assert.isDefined(steps[2]);
+          steps[1].id = "affected";
+          steps[2].if =
+            "github.event_name != 'pull_request' && steps.affected.outcome == 'success'";
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /typecheck: no step of .* runs on push develop/,
+          ),
+        ]);
+      });
+
+      it("a step after the full typecheck (review probe)", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, CI, "typecheck").steps;
+          assert.isDefined(steps?.[2]);
+          steps[2].id = "full";
+          steps.push({
+            name: "Check the toolchain",
+            if: `\${{ !cancelled() && steps.full.outcome == 'success' }}`,
+            run: "node scripts/verify/typescript-toolchain.mjs",
+          });
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /typecheck: step "Check the toolchain" is skipped on pull_request same-repo -> develop/,
+          ),
+        ]);
+      });
+
+      it("the contract tests after a failure()-only step (1v)", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, API_CONTRACT, "api-contract").steps;
+          assert.isDefined(steps?.[1]);
+          steps[1].if = "steps.diag.outcome == 'success'";
+          steps.splice(1, 0, {
+            name: "Diagnose",
+            id: "diag",
+            if: "failure()",
+            run: "docker ps",
+          });
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /api-contract: step .* is skipped on pull_request same-repo -> develop/,
+          ),
+        ]);
+      });
+
+      it("an earlier step whose own condition cannot be judged", () => {
+        const problems = problemsAfter((w) => {
+          const steps = jobOf(w, CII, "migrate").steps;
+          assert.isDefined(steps?.[2]);
+          assert.isDefined(steps[3]);
+          steps[2].if = `\${{ vars.SEED == 'true' }}`;
+          steps[3].if = `\${{ !cancelled() && steps.seed.outcome == 'success' }}`;
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /migrate: step "Apply demo seed" cannot be shown to run on every develop event/,
+          ),
+          expect.stringMatching(
+            /migrate: step "Verify tenant isolation.*cannot be shown to run on every develop event/,
+          ),
+        ]);
+      });
+    });
+
     it("the steps after a local stack start run when every setup step succeeded", () => {
       expect(requiredCheckProblems(fixture())).toEqual([]);
     });

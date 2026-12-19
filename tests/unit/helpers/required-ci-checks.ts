@@ -21,6 +21,7 @@
  * scoped to some events, of which at least one must run on every develop
  * event. Step ids inside an expanded composite action are read as job steps.
  */
+import type { ExprValue } from "./github-expression";
 import { isObject, isString } from "./workflow-values";
 import { SMOKE_GATE_NEEDS } from "./migrate-jobs";
 import {
@@ -254,21 +255,35 @@ function neverRuns(step: WorkflowStep, job: WorkflowJob): boolean {
   return true;
 }
 
-function stepsBefore(job: WorkflowJob, index: number) {
-  return Object.fromEntries(
-    (job.steps ?? [])
-      .slice(0, index)
-      .flatMap((step) =>
-        isString(step.id)
-          ? [
-              [
-                step.id,
-                { outcome: "success", conclusion: "success", outputs: {} },
-              ],
-            ]
-          : [],
-      ),
-  );
+type StepRun = { runs: boolean } | { error: string };
+
+function stepRuns(scenario: EventScenario, job: WorkflowJob): StepRun[] {
+  const ctx = scenarioContext(scenario, healthyNeeds(job));
+  const steps: Record<string, ExprValue> = {};
+
+  return (job.steps ?? []).map((step) => {
+    let result: StepRun;
+
+    try {
+      result = {
+        runs: evaluateIfCondition(step.if, {
+          ...ctx,
+          contexts: { ...ctx.contexts, steps: { ...steps } },
+        }),
+      };
+    } catch (error) {
+      result = {
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+
+    if (isString(step.id) && "runs" in result) {
+      const outcome = result.runs ? "success" : "skipped";
+      steps[step.id] = { outcome, conclusion: outcome, outputs: {} };
+    }
+
+    return result;
+  });
 }
 
 function runsOn(
@@ -276,12 +291,17 @@ function runsOn(
   job: WorkflowJob,
   index: number,
 ): boolean {
-  const ctx = scenarioContext(scenario, healthyNeeds(job));
+  const result = stepRuns(scenario, job)[index];
 
-  return evaluateIfCondition(job.steps?.[index]?.if, {
-    ...ctx,
-    contexts: { ...ctx.contexts, steps: stepsBefore(job, index) },
-  });
+  if (result === undefined) {
+    throw new Error(`step #${index} is missing`);
+  }
+
+  if ("error" in result) {
+    throw new Error(result.error);
+  }
+
+  return result.runs;
 }
 
 function developSkip(job: WorkflowJob, index: number): string | undefined {
