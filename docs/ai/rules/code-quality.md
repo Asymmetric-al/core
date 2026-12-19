@@ -28,7 +28,14 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   access or a destructured key. A name built at run time (`mod[name]`,
   `Reflect.get`), a type-only position and an `export *` pass it, so review
   owns those. Keep reasons for
-  overrides and ignores in config data. `bun run verify:eslint` rejects
+  adaptations, overrides and ignores in config data. A reason starts with
+  the id it cites. `reasons.sources` in `oxlint.config.mts` condenses each
+  cited design section, decision and task of the archived change
+  `2026-12-19-adopt-ultracite-quality-toolchain`, and
+  `tests/unit/scripts/quality-policy-reasons.test.ts` fails on an id it
+  does not hold. A new adaptation cites the `AL-###` issue that records its
+  decision and adds that issue to `reasons.sources` in one or two
+  sentences. `bun run verify:eslint` rejects
   per-workspace `eslint.config.mjs` files. It rejects an `.eslintignore`
   file in every folder it checks, because Oxlint reads one at every level.
   It fails for each tracked JavaScript or TypeScript file that a
