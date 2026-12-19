@@ -13,7 +13,7 @@ import path from "node:path";
 
 import parser from "@typescript-eslint/parser";
 import ts from "typescript";
-import { assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -385,6 +385,7 @@ describe("generated route types in an app's program", () => {
   const generated = ".next/types/**/*.ts";
   const unread = "apps/web/tsconfig.json: the type check must read";
   const read = ["apps/web/package.json"];
+  const configFolder = ["$", "{configDir}"].join("");
 
   it.each([
     [
@@ -444,6 +445,56 @@ describe("generated route types in an app's program", () => {
       unread,
     ],
     [
+      "an exclude of the app's build folder written with the config folder in a preset elsewhere",
+      {
+        "tsconfig.json": JSON.stringify({
+          extends: "../../presets/next.json",
+          include: [generated],
+        }),
+        "../../presets/next.json": JSON.stringify({
+          exclude: [`${configFolder}/.next`],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an output folder that is the build folder, which the compiler excludes by default",
+      {
+        "tsconfig.json": JSON.stringify({
+          compilerOptions: { outDir: ".next" },
+          include: ["**/*.ts", generated],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an include list written with the config folder in a preset elsewhere",
+      {
+        "tsconfig.json": JSON.stringify({
+          extends: "../../presets/next.json",
+        }),
+        "../../presets/next.json": JSON.stringify({
+          include: [`${configFolder}/**/*.ts`, `${configFolder}/${generated}`],
+        }),
+      },
+      read,
+    ],
+    [
+      "a glob without the folders below the generated one, which Next does not write into",
+      { "tsconfig.json": JSON.stringify({ include: [".next/types/*.ts"] }) },
+      read,
+    ],
+    [
+      "an exclude of one generated file by name",
+      {
+        "tsconfig.json": JSON.stringify({
+          include: [generated],
+          exclude: ["**/root-params.d.ts"],
+        }),
+      },
+      unread,
+    ],
+    [
       "a glob that reads only the generated declarations",
       {
         "tsconfig.json": JSON.stringify({ include: [".next/types/**/*.d.ts"] }),
@@ -479,8 +530,16 @@ describe("generated route types in an app's program", () => {
       );
 
       for (const [file, text] of Object.entries(configs)) {
-        writeFileSync(path.join(app, file), text);
+        const destination = path.join(app, file);
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, text);
       }
+
+      const scratch = path.join(root, "scratch");
+      mkdirSync(scratch);
+      vi.stubEnv("TMPDIR", scratch);
+      vi.stubEnv("TEMP", scratch);
+      vi.stubEnv("TMP", scratch);
 
       let result: string[] | string;
 
@@ -497,10 +556,17 @@ describe("generated route types in an app's program", () => {
       }
 
       expect(result).toEqual(expected);
+      expect(readdirSync(scratch)).toEqual([]);
       expect(readdirSync(app).toSorted()).toEqual(
-        ["next.config.ts", "package.json", ...Object.keys(configs)].toSorted(),
+        [
+          "next.config.ts",
+          "package.json",
+          ...Object.keys(configs).filter((file) => !file.startsWith("..")),
+        ].toSorted(),
       );
     } finally {
+      vi.unstubAllEnvs();
+
       if (path.dirname(root) === parent) {
         rmSync(root, { recursive: true, force: true });
       }

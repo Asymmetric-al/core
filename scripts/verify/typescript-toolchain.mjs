@@ -26,7 +26,8 @@ const generatedRouteTypes = ".next/types/**/*.ts";
 const generatedRouteFiles = [
   ".next/types/routes.d.ts",
   ".next/types/validator.ts",
-  ".next/types/app/page.ts",
+  ".next/types/cache-life.d.ts",
+  ".next/types/root-params.d.ts",
 ];
 
 const nextConfigs = ["ts", "mts", "js", "mjs", "cjs"].map(
@@ -260,6 +261,15 @@ function unreadRouteTypes(api, root, config) {
     }
 
     const read = api.readConfigFile(file, api.sys.readFile);
+    const app = path.dirname(file).replaceAll("\\", "/");
+    const standIn = scratch.replaceAll("\\", "/");
+
+    const inStandIn = (specs) =>
+      specs?.map((spec) =>
+        spec === app || spec.startsWith(`${app}/`)
+          ? `${standIn}${spec.slice(app.length)}`
+          : spec,
+      );
 
     const host = {
       useCaseSensitiveFileNames: api.sys.useCaseSensitiveFileNames,
@@ -267,7 +277,13 @@ function unreadRouteTypes(api, root, config) {
       readFile: api.sys.readFile,
       readDirectory: (directory, extensions, excludes, includes, depth) =>
         api.sys
-          .readDirectory(scratch, extensions, excludes, includes, depth)
+          .readDirectory(
+            scratch,
+            extensions,
+            inStandIn(excludes),
+            inStandIn(includes),
+            depth,
+          )
           .map((found) => path.join(directory, path.relative(scratch, found))),
     };
 
