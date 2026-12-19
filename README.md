@@ -138,7 +138,7 @@ Query and DB, Sentry, Vitest and Playwright. `package.json` files and
 ### Prerequisites
 
 - Node.js `24.22.3` (`.node-version`; `engines.node` is `>=24.22.3 <25`)
-- Bun `1.4.3` (`.bun-version` and `packageManager`)
+- Bun `1.5.0` (`.bun-version` and `packageManager`)
 - Git
 
 `bun run verify:node-version` and `bun run verify:bun-version` check the local
