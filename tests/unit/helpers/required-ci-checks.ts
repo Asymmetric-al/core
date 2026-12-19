@@ -331,27 +331,44 @@ function eventAlternatives(
   return Object.entries(byJob ?? {}).find(([job]) => job === id)?.[1] ?? [];
 }
 
-function alternativeProblems(
+function alternativeChecks(
   at: string,
   job: WorkflowJob,
   groups: readonly (readonly string[])[],
-): string[] {
+) {
   const problems: string[] = [];
+  const exempt = new Set<number>();
   const steps = job.steps ?? [];
 
   for (const group of groups) {
-    const indexes = group.map((name) =>
-      steps.findIndex((step) => step.name === name),
+    const carriers = group.map((name) =>
+      steps.flatMap((step, index) => (step.name === name ? [index] : [])),
     );
 
-    const missing = group.filter((_name, i) => indexes[i] === -1);
+    const unique = carriers.flatMap((found) =>
+      found.length === 1 && found[0] !== undefined ? [found[0]] : [],
+    );
 
-    if (missing.length > 0) {
-      problems.push(
-        ...missing.map(
-          (name) => `${at}: event alternative step "${name}" is missing`,
-        ),
-      );
+    for (const index of unique) {
+      exempt.add(index);
+    }
+
+    const broken = group.flatMap((name, i) => {
+      const count = carriers[i]?.length ?? 0;
+
+      if (count === 0) {
+        return [`${at}: event alternative step "${name}" is missing`];
+      }
+
+      return count > 1
+        ? [
+            `${at}: event alternative step "${name}" is carried by ${count} steps`,
+          ]
+        : [];
+    });
+
+    if (broken.length > 0) {
+      problems.push(...broken);
       continue;
     }
 
@@ -361,7 +378,7 @@ function alternativeProblems(
       let covered: boolean;
 
       try {
-        covered = indexes.some((index) => runsOn(scenario, job, index));
+        covered = unique.some((index) => runsOn(scenario, job, index));
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         problems.push(
@@ -377,7 +394,7 @@ function alternativeProblems(
     }
   }
 
-  return problems;
+  return { problems, exempt };
 }
 
 /** Commands that exit 0 whatever came before them. */
@@ -746,7 +763,7 @@ function blockingProblems(
   const problems: string[] = [];
   const at = `${file} ${id}`;
   const groups = eventAlternatives(file, id);
-  const grouped = new Set(groups.flat());
+  const alternatives = alternativeChecks(at, job, groups);
 
   if (!isFalseOrUnset(job["continue-on-error"])) {
     problems.push(
@@ -775,7 +792,7 @@ function blockingProblems(
       problems.push(
         `${at}: step "${name}" never runs (if: ${JSON.stringify(step.if)})`,
       );
-    } else if (!grouped.has(step.name ?? "") && !rejectsForks(step)) {
+    } else if (!alternatives.exempt.has(index) && !rejectsForks(step)) {
       const skip = developSkip(job, index);
 
       if (skip !== undefined) {
@@ -792,7 +809,7 @@ function blockingProblems(
     }
   }
 
-  problems.push(...alternativeProblems(at, job, groups));
+  problems.push(...alternatives.problems);
 
   return problems;
 }

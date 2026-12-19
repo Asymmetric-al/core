@@ -564,6 +564,69 @@ describe("requiredCheckProblems (fixtures)", () => {
     describe("the affected and full typecheck pair", () => {
       const AFFECTED = 1;
       const FULL = 2;
+      const AFFECTED_NAME = "Run affected typecheck on pull requests";
+      const FULL_NAME = "Run full typecheck on protected branch pushes";
+
+      it.each([
+        ["workflow_dispatch", "pull_request same-repo -> develop"],
+        ["merge_group", "pull_request same-repo -> develop"],
+      ])(
+        "a second step under the full step's name, scoped to %s",
+        (event, skippedOn) => {
+          const problems = problemsAfter((w) => {
+            jobOf(w, CI, "typecheck").steps?.push({
+              name: FULL_NAME,
+              if: `github.event_name == '${event}'`,
+              run: "bun run build",
+            });
+          });
+
+          expect(problems).toEqual([
+            expect.stringMatching(
+              new RegExp(
+                `typecheck: step "${FULL_NAME}" is skipped on pull_request`,
+              ),
+            ),
+            expect.stringMatching(
+              new RegExp(
+                `typecheck: step "${FULL_NAME}" is skipped on ${skippedOn.replace(">", "\\>")}`,
+              ),
+            ),
+            expect.stringMatching(
+              new RegExp(
+                `typecheck: event alternative step "${FULL_NAME}" is carried by 2 steps`,
+              ),
+            ),
+          ]);
+        },
+      );
+
+      it("a work step renamed to the affected step's name and scoped to pull requests", () => {
+        const problems = problemsAfter((w) => {
+          const step = jobOf(w, CI, "typecheck").steps?.[0];
+          assert.isDefined(step);
+          step.name = AFFECTED_NAME;
+          step.if = "github.event_name == 'pull_request'";
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            new RegExp(
+              `typecheck: step "${AFFECTED_NAME}" is skipped on push develop`,
+            ),
+          ),
+          expect.stringMatching(
+            new RegExp(
+              `typecheck: step "${AFFECTED_NAME}" is skipped on push develop`,
+            ),
+          ),
+          expect.stringMatching(
+            new RegExp(
+              `typecheck: event alternative step "${AFFECTED_NAME}" is carried by 2 steps`,
+            ),
+          ),
+        ]);
+      });
 
       it("both steps scoped to pull requests leave pushes unchecked", () => {
         const problems = problemsAfter((w) => {
