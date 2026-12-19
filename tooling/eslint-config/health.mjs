@@ -1,10 +1,11 @@
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { ESLint } from "eslint";
 
 import { uiWorkspaces } from "./design-system.mjs";
+import { invokedDirectly } from "../../scripts/lib/invoked-directly.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -191,10 +192,7 @@ export async function verifyDesignSystemHealth({
 
 // The normal lint adapter runs health in a short-lived process, so its project
 // and Tailwind caches are released before the type-aware source lint starts.
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     const { values } = parseArgs({
       options: {

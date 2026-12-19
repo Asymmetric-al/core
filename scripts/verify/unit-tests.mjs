@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { parseCLI } from "vitest/node";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const vitestCli = fileURLToPath(
   new URL("../../node_modules/vitest/vitest.mjs", import.meta.url),
@@ -149,9 +150,7 @@ export function runUnitTests(
   );
 }
 
-const isMain =
-  typeof process.argv[1] === "string" &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
+const isMain = invokedDirectly(import.meta.url);
 
 if (isMain) {
   process.exit(

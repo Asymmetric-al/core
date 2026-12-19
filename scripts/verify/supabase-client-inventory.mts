@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import ts from "typescript";
 
 import { formatSource } from "../lib/format-source.mts";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repo = path.resolve(import.meta.dirname, "../..");
 
@@ -777,7 +778,7 @@ export function checkInventory(sites: Site[], recorded: string) {
   }
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   const mode = process.argv[2] ?? "--check";
 
   if (!["--check", "--write"].includes(mode) || process.argv.length > 3) {

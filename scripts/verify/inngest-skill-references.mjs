@@ -2,6 +2,7 @@
 
 import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const __filename = import.meta.filename;
 const __dirname = import.meta.dirname;
@@ -87,7 +88,7 @@ async function main() {
   process.exit(1);
 }
 
-if (process.argv[1] === __filename) {
+if (invokedDirectly(import.meta.url)) {
   try {
     await main();
   } catch (error) {

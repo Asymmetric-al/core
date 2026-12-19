@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { repositoryGitEnvironment } from "../git/environment.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
@@ -3964,6 +3965,6 @@ function main() {
   );
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   main();
 }

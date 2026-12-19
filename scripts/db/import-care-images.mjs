@@ -1,4 +1,3 @@
-import { pathToFileURL } from "node:url";
 import { JSDOM } from "jsdom";
 import { Client } from "pg";
 
@@ -8,6 +7,7 @@ import {
   databaseUrlRoutingOverrides,
   isLoopbackDatabaseUrl,
 } from "../../packages/env/src/database-url.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const parents = {
   "care-thread": ["member_care_activities", "description", "care_activity_id"],
@@ -795,10 +795,7 @@ async function main() {
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   main().catch(() => {
     console.error(
       "Care import failed. Check the configured database and author session.",

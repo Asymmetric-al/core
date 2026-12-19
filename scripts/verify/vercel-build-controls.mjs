@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
 const DEFAULT_TEAM_ID = "team_YrLB8jJARcRH0jnF1HPpPGTB";
@@ -560,8 +561,6 @@ async function main() {
   }
 }
 
-const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
-
-if (executedPath === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   await main();
 }

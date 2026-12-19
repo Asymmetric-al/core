@@ -1,3 +1,5 @@
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
+
 export interface ReencryptionReport {
   changed: number;
   skipped: number;
@@ -210,7 +212,7 @@ async function reencrypt(options: {
   }, options);
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = await runReencryption({
     argv: process.argv.slice(2),
     databaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,

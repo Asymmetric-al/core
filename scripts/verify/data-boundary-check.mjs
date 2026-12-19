@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..", "..");
@@ -455,9 +456,7 @@ function runDataBoundaryCheck() {
   );
 }
 
-const isDirectExecution =
-  process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === import.meta.filename;
+const isDirectExecution = invokedDirectly(import.meta.url);
 
 if (isDirectExecution) {
   runDataBoundaryCheck();

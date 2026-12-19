@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 import {
   IDENTIFIER_SOURCE,
@@ -10,6 +9,7 @@ import {
   normalizeQualifiedName,
   splitTopLevelCommas,
 } from "../lib/sql-signature.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const __dirname = import.meta.dirname;
 
@@ -802,10 +802,7 @@ export function verifyDownSqlOwnership({
   return { ok: true, checkedFiles: files.length, violations: [] };
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   const result = verifyDownSqlOwnership();
 
   if (!result.ok) {

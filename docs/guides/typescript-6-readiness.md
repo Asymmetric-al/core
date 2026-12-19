@@ -92,16 +92,18 @@ generated `next-env.d.ts` out of version control.
 ## Programs outside the workspaces
 
 `bun run typecheck` runs each workspace's `typecheck` and the root
-`typecheck:programs` task, which type-checks three programs with tsrs through
+`typecheck:programs` task, which type-checks four programs with tsrs through
 the launcher: `tsconfig.root.json` (root `*.ts` and `*.mts` configuration),
-`scripts/tsconfig.json` and `tooling/tsconfig.json` (`**/*.ts` and `**/*.mts`).
-They are Node programs: `types: ["node"]`, `lib` `ES2023` with `ES2023.Intl`, no
-DOM, `noEmit` with `allowImportingTsExtensions`. Keep include patterns literal:
+`scripts/tsconfig.json` and `tooling/tsconfig.json` (`**/*.ts` and `**/*.mts`),
+and the Base UI browser fixture program
+`tests/fixtures/base-ui-compliance/tsconfig.json`, whose include list is fixed.
+The first three are Node programs: `types: ["node"]`, `lib` `ES2023` with
+`ES2023.Intl`, no DOM, `noEmit` with `allowImportingTsExtensions`. Keep include patterns literal:
 `include` has no brace expansion, and a pattern that matches nothing fails with
 TS18003. The factory's Archon pack (`scripts/archon-factory/pack/**`) is
 excluded because the factory reviews that release separately. Any selected
 workspace typecheck depends on the root task. When the affected filter
-selects no workspace, the unit matrix still compiles all three programs on
+selects no workspace, the unit matrix still compiles all four programs on
 same-repository pull requests. A new `.tsx` or `.cts` file in these scopes
 needs an include pattern. The
 [program tests](../../tests/unit/scripts/typescript-programs.test.ts) fail until
@@ -133,9 +135,28 @@ the follow-up #2732.
 [Typed controls](../../tests/unit/scripts/typescript-lint-programs.test.ts)
 prove each one runs strict with working aliases. The
 [program inventory](../../tooling/quality/program-inventory.json)
-classes every tracked TypeScript file by actual program membership;
-`node scripts/verify/typescript-programs.mts --write` refreshes it and `--check`
-compares it with the tree.
+classes every tracked TypeScript file by actual program membership. A file
+outside `tests/` that no program of `bun run typecheck` compiles must carry
+the kind of the no-program rule (`noProgramRules`) that names why; a central
+test under `tests/` needs none. The factory pack's rule
+outranks lint context: central tests import some of its scripts, but lint
+ignores the pack, so those files are classed in no program.
+`bun run verify:typescript-programs` (`--policy`, in the required `integrity`
+job and both preflight profiles) fails unless every file has the class and
+kind of the scope that describes it, every scope describes a file, and every
+file outside `tests/` is compiled or has a kind. Only a workspace whose
+`typecheck` script is exactly the launcher form (with `next typegen && ` in
+front for a Next app) and the configs of `typecheck:programs` count as
+type-check programs, and none may set `noCheck`. It compares one kind of
+count: the files of each scope outside `tests/` that is not compiled, so a
+new file that no compiler reads needs a reviewed record change. The other
+counts are a dated record: `node scripts/verify/typescript-programs.mts --write`
+refreshes the whole record and `--check`, which no gate runs, compares it
+with the tree. Two limits remain. A new no-program rule, which classes a
+whole folder as uncompiled, is caught by review of the gate script, not by a
+test. A declaration file counts as compiled, although `skipLibCheck` skips
+its body; pull request #3321 adds a test that compiles the six hand-written
+declaration files, and a new one is not covered.
 
 ## Tests and aliases
 
@@ -148,8 +169,8 @@ warnings. Its include list and test scope are unchanged.
 
 Playwright remains configured separately. Scope test globals to their projects;
 Vitest's runtime transformation does not replace product compiler checking.
-The Base UI browser fixture is type-checked through the launcher before its
-Playwright run.
+The Base UI browser fixture program is type-checked in `typecheck:programs`,
+and again through the launcher before its Playwright run.
 
 ## Change verification
 

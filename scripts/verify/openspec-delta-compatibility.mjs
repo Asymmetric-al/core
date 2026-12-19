@@ -6,8 +6,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { verifyContractReferences } from "../lib/openspec-contracts.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
-const scriptPath = import.meta.filename;
 const defaultRepoRoot = path.resolve(import.meta.dirname, "../..");
 const require = createRequire(import.meta.url);
 
@@ -170,7 +170,7 @@ async function main() {
   );
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
+if (invokedDirectly(import.meta.url)) {
   try {
     await main();
   } catch (error) {

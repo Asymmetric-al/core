@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   invoke,
+  launcherFiles,
   policyFiles,
   removeFixture,
   root,
@@ -35,7 +36,7 @@ function createFixFixture() {
 
   for (const file of [
     ...policyFiles,
-    "tooling/quality/lint.mts",
+    ...launcherFiles,
     "tooling/quality/fix.mts",
     "oxfmt.config.mts",
     "scripts/lib/format-options.mts",

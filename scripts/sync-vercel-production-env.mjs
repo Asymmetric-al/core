@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
 
@@ -402,8 +403,7 @@ async function main() {
   console.log("Vercel Production provider env sync complete.");
 }
 
-const isDirectRun =
-  process.argv[1] && import.meta.filename === path.resolve(process.argv[1]);
+const isDirectRun = invokedDirectly(import.meta.url);
 
 if (isDirectRun) {
   await main();

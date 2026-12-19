@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { z } from "zod";
 
 import { localStackProfiles } from "./local-stack-suite-profiles.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const ROOT = "tests/unit/acceptance";
 const profileName = z.enum(Object.keys(localStackProfiles));
@@ -173,10 +173,7 @@ export function runSuites(suites, run) {
   return failed ? 1 : 0;
 }
 
-if (
-  process.argv[1] &&
-  pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
-) {
+if (invokedDirectly(import.meta.url)) {
   if (process.argv[2] === batchArgument) {
     await runVitestBatch(process.argv.slice(3));
   } else {

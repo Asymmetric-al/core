@@ -11,6 +11,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
+import { z } from "zod";
+
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -45,18 +48,17 @@ export type Class =
   | "lint-context"
   | "none";
 
-type NoProgramRule = { prefix: string; kind: string; reason: string };
+type NoProgramRule = {
+  prefix: string;
+  kind: string;
+  reason: string;
+  outranksLintContext?: true;
+};
 
 const lintOnly = `Lint context only (L9): typed lint checks it strictly; it is not compiled as a gate until ${followUp}.`;
 
 // Programs that are neither a workspace `typecheck` nor part of `typecheck:programs`.
 export const listedPrograms: readonly Program[] = [
-  {
-    config: "tests/fixtures/base-ui-compliance/tsconfig.json",
-    role: "other-gate",
-    gate: "bun run test:e2e:base-ui",
-    reason: "Base UI browser fixture, compiled before its Playwright run.",
-  },
   {
     config: "tests/fixtures/capability-registry/tsconfig.json",
     role: "negative-fixture",
@@ -146,7 +148,8 @@ export const noProgramRules: readonly NoProgramRule[] = [
     prefix: "scripts/archon-factory/pack/",
     kind: "factory-release",
     reason:
-      "The factory's Archon pack: a changed pack is a new release under its own review (scripts/AGENTS.md, L2), so scripts/tsconfig.json excludes it and this change does not edit it.",
+      "The factory's Archon pack: a changed pack is a new release under its own review (scripts/AGENTS.md, L2), so scripts/tsconfig.json excludes it, Oxlint ignores it and this change does not edit it. Central tests import some of its scripts, which puts those in lint-context programs, but typed lint does not read them, so they are classed here.",
+    outranksLintContext: true,
   },
   {
     prefix: ".agents/",
@@ -245,22 +248,79 @@ function manifestScripts(file: string): Record<string, string> {
 
 /** The configs a `typecheck:programs` script compiles, in order. */
 export function programsScriptConfigs(script: string) {
-  const configs = [
-    ...script.matchAll(
-      /(?:^|&&\s*)node tooling\/quality\/typecheck\.mts -p (\S+)/g,
-    ),
-  ].map((match) => match[1] ?? "");
+  const configs = script
+    .split(" && ")
+    .map(
+      (part) =>
+        /^node tooling\/quality\/typecheck\.mts -p ([^\s;&|]+)$/.exec(
+          part,
+        )?.[1],
+    );
 
-  if (!configs.length || script.split("&&").length !== configs.length) {
+  if (!script || configs.some((config) => config === undefined)) {
     throw new Error(`Unexpected typecheck:programs script: ${script}`);
   }
 
-  return configs;
+  return configs.filter((config) => config !== undefined);
 }
+
+const launchedTypecheck = "node ../../tooling/quality/typecheck.mts --noEmit";
+
+export function checkWorkspaceTypecheck(
+  file: string,
+  script: string,
+  nextApp: boolean,
+) {
+  const expected = nextApp
+    ? `next typegen && ${launchedTypecheck}`
+    : launchedTypecheck;
+
+  if (script !== expected) {
+    throw new Error(
+      `${file}: script typecheck must be exactly "${expected}" (${nextApp ? "a workspace with a next.config file generates its route types first" : "a workspace without a next.config file"}), not "${script}", so that bun run typecheck checks the workspace's program and nothing replaces the result`,
+    );
+  }
+}
+
+export function checkListedPrograms(programs: readonly Program[]) {
+  const typecheck = programs.filter(({ role }) => role === "typecheck");
+
+  if (typecheck.length) {
+    throw new Error(
+      typecheck
+        .map(
+          ({ config }) =>
+            `${config}: a listed program cannot have the typecheck role, because no gate runs a listed config; only a workspace typecheck script or typecheck:programs makes a type-check program`,
+        )
+        .join("\n"),
+    );
+  }
+}
+
+const rootProgramReasons = new Map([
+  [
+    "tests/fixtures/base-ui-compliance/tsconfig.json",
+    "Base UI browser fixture program (R3 C2): compiled here so a gate runs it, and again before its Playwright run (bun run test:e2e:base-ui).",
+  ],
+]);
 
 /** Every program: workspace typechecks, the root programs, then the listed ones. */
 export function discoverPrograms(): Program[] {
   const scripts = manifestScripts("package.json");
+  checkListedPrograms(listedPrograms);
+
+  const nextApps = new Set(
+    git([
+      "ls-files",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+      "--",
+      "*next.config.*",
+    ])
+      .filter((file) => /\/next\.config\.(?:ts|mts|js|mjs|cjs)$/.test(file))
+      .map((file) => path.posix.dirname(file)),
+  );
 
   const workspaces = git([
     "ls-files",
@@ -280,15 +340,8 @@ export function discoverPrograms(): Program[] {
         return [];
       }
 
-      if (
-        !/(?:^|&& )node \.\.\/\.\.\/tooling\/quality\/typecheck\.mts --noEmit$/.test(
-          typecheck,
-        )
-      ) {
-        throw new Error(`${file}: unexpected typecheck script ${typecheck}`);
-      }
-
       const directory = path.posix.dirname(file);
+      checkWorkspaceTypecheck(file, typecheck, nextApps.has(directory));
 
       return [
         {
@@ -306,7 +359,9 @@ export function discoverPrograms(): Program[] {
     config,
     role: "typecheck",
     gate: "bun run typecheck (typecheck:programs)",
-    reason: "Root configuration, scripts or tooling program (L9).",
+    reason:
+      rootProgramReasons.get(config) ??
+      "Root configuration, scripts or tooling program (L9).",
   }));
 
   return [...workspaces, ...rootPrograms, ...listedPrograms];
@@ -425,6 +480,39 @@ export function listRoots(config: string): string[] {
     .filter((file): file is string => file !== null);
 }
 
+export function readCompilerOptions(config: string): ts.CompilerOptions {
+  const parsed = ts.getParsedCommandLineOfConfigFile(
+    path.join(root, config),
+    {},
+    {
+      ...ts.sys,
+      readDirectory: () => [],
+      onUnRecoverableConfigFileDiagnostic(diagnostic) {
+        throw new Error(
+          `${config}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`,
+        );
+      },
+    },
+  );
+
+  if (!parsed) {
+    throw new Error(`${config}: unreadable config`);
+  }
+
+  return parsed.options;
+}
+
+export function typecheckOptionProblems(
+  config: string,
+  options: Pick<ts.CompilerOptions, "noCheck">,
+) {
+  return options.noCheck === true
+    ? [
+        `${config}: noCheck is true, so bun run typecheck reads its files without checking them`,
+      ]
+    : [];
+}
+
 async function mapLimit<T, R>(
   items: readonly T[],
   limit: number,
@@ -473,6 +561,24 @@ export function classify(roles: readonly Role[]): Class {
   const classes = new Set(roles.map((role) => classOfRole[role]));
 
   return classOrder.find((value) => classes.has(value)) ?? "none";
+}
+
+export type FileClass = { class: Class; kind: string };
+
+export function classifyFile(file: string, roles: readonly Role[]): FileClass {
+  const membership = classify(roles);
+
+  if (membership === "compiled") {
+    return { class: membership, kind: "" };
+  }
+
+  const rule = noProgramRules.find(({ prefix }) => file.startsWith(prefix));
+
+  if (rule?.outranksLintContext && membership === "lint-context") {
+    return { class: "none", kind: rule.kind };
+  }
+
+  return { class: membership, kind: rule?.kind ?? "" };
 }
 
 export type FileEntry = {
@@ -621,9 +727,21 @@ export function rollUp(entries: readonly FileEntry[]): Scope[] {
   return scopes.filter((scope) => scope.files > 0);
 }
 
-/** Builds the inventory from the tree. */
-export async function buildInventory() {
+async function readTree() {
   const programs = discoverPrograms();
+
+  const unchecked = programs
+    .filter(({ role }) => role === "typecheck")
+    .flatMap(({ config }) =>
+      typecheckOptionProblems(config, readCompilerOptions(config)),
+    );
+
+  if (unchecked.length) {
+    throw new Error(
+      `${unchecked.join("\n")}\nA type-check program must check its files: remove noCheck from its tsconfig.json and the configs it extends.`,
+    );
+  }
+
   checkProgramCoverage(
     programs,
     git([
@@ -645,21 +763,64 @@ export async function buildInventory() {
 
   const trackedSet = new Set(tracked);
 
-  const members = await mapLimit(programs, 4, (program) =>
-    listMembers(program.config),
-  );
+  const members = (
+    await mapLimit(programs, 4, (program) => listMembers(program.config))
+  ).map((files) => files.filter((file) => trackedSet.has(file)));
 
   const programsOf = new Map<string, Program[]>();
+
+  for (const [index, program] of programs.entries()) {
+    for (const file of members[index] ?? []) {
+      append(programsOf, file, program);
+    }
+  }
+
+  return { programs, tracked, trackedSet, members, programsOf };
+}
+
+export function classifyTree(
+  tracked: readonly string[],
+  programsOf: ReadonlyMap<string, readonly Program[]>,
+  rootsOf: ReadonlyMap<string, readonly string[]>,
+) {
+  const unclassified: string[] = [];
+
+  const entries = tracked.map((file): FileEntry => {
+    const classed = classifyFile(
+      file,
+      (programsOf.get(file) ?? []).map((program) => program.role),
+    );
+
+    if (classed.class === "none" && classed.kind === "") {
+      unclassified.push(file);
+    }
+
+    return {
+      file,
+      class: classed.class,
+      roots: [...(rootsOf.get(file) ?? [])].sort().join(", "),
+      kind: classed.kind,
+    };
+  });
+
+  if (unclassified.length) {
+    throw new Error(
+      `Tracked TypeScript in no program and no named reason: ${unclassified.join(", ")}. Add each file to the include of the program that should type-check it (a product file belongs in its workspace's tsconfig.json), or name why it is in no program with a rule in noProgramRules (scripts/verify/typescript-programs.mts) for review.`,
+    );
+  }
+
+  return entries;
+}
+
+/** Builds the inventory from the tree. */
+export async function buildInventory() {
+  const { programs, tracked, trackedSet, members, programsOf } =
+    await readTree();
+
   const rootsOf = new Map<string, string[]>();
 
   const programSummaries = programs.map((program, index) => {
-    const authored = (members[index] ?? []).filter((file) =>
-      trackedSet.has(file),
-    );
-
-    for (const file of authored) {
-      append(programsOf, file, program);
-    }
+    const authored = members[index] ?? [];
 
     const roots = listRoots(program.config).filter((file) =>
       trackedSet.has(file),
@@ -681,36 +842,7 @@ export async function buildInventory() {
     };
   });
 
-  const unclassified: string[] = [];
-
-  const entries = tracked.map((file): FileEntry => {
-    const inPrograms = programsOf.get(file) ?? [];
-    const fileClass = classify(inPrograms.map((program) => program.role));
-    let kind = "";
-
-    if (fileClass === "none") {
-      const rule = noProgramRules.find(({ prefix }) => file.startsWith(prefix));
-
-      if (rule) {
-        kind = rule.kind;
-      } else {
-        unclassified.push(file);
-      }
-    }
-
-    return {
-      file,
-      class: fileClass,
-      roots: (rootsOf.get(file) ?? []).sort().join(", "),
-      kind,
-    };
-  });
-
-  if (unclassified.length) {
-    throw new Error(
-      `Tracked TypeScript in no program and no named reason: ${unclassified.join(", ")}`,
-    );
-  }
+  const entries = classifyTree(tracked, programsOf, rootsOf);
 
   const counts = Object.fromEntries(
     [...classOrder, "none"].map((value) => [
@@ -739,14 +871,14 @@ export async function buildInventory() {
 
   return {
     description:
-      "Tracked TypeScript by actual program membership (TS-3, design L9). A file is described by the most specific scope matching it: its own path, else the nearest dir/**. Regenerate with `node scripts/verify/typescript-programs.mts --write`; check with `--check`.",
+      "Tracked TypeScript by actual program membership (TS-3, design L9). A file is described by the most specific scope matching it: its own path, else the nearest dir/**. `bun run verify:typescript-programs` (`--policy`, required CI) fails unless every file has the class and kind of the scope that describes it, every scope describes a file, every file outside tests/ is compiled or has a kind, and every scope outside tests/ that is not compiled still counts the files it describes, so a new uncompiled file there needs a reviewed record change. The other counts are a dated record that no gate compares: regenerate the whole record with `node scripts/verify/typescript-programs.mts --write`; `--check` compares it with the tree.",
     classes: {
       compiled: "In a program that `bun run typecheck` compiles.",
       "compiled-elsewhere": "In a program another gate compiles.",
       "negative-fixture": "In a program that is meant to fail.",
       evidence: "In a documentation evidence program no gate compiles.",
       "lint-context": `Only in central-test lint-context programs; compiling them is ${followUp}.`,
-      none: "In no program; `kind` names why.",
+      none: "In no program, or only in lint-context programs when lint ignores it (the factory pack); `kind` names why.",
     },
     kinds: Object.fromEntries(
       noProgramRules.map(({ kind, reason }) => [kind, reason]),
@@ -759,6 +891,150 @@ export async function buildInventory() {
   };
 }
 
+export type ScopeClass = Pick<Scope, "path" | "class" | "kind" | "files">;
+
+function describingScope(
+  file: string,
+  scopes: ReadonlyMap<string, ScopeClass>,
+) {
+  const own = scopes.get(file);
+
+  if (own) {
+    return own;
+  }
+
+  let directory = path.posix.dirname(file);
+
+  while (directory !== ".") {
+    const scope = scopes.get(`${directory}/**`);
+
+    if (scope) {
+      return scope;
+    }
+
+    directory = path.posix.dirname(directory);
+  }
+
+  return scopes.get("**");
+}
+
+const label = ({ class: value, kind }: FileClass) =>
+  kind ? `${value} (${kind})` : value;
+
+export function programPolicyProblems(
+  scopes: readonly ScopeClass[],
+  entries: readonly FileEntry[],
+) {
+  const problems: string[] = [];
+  const byPath = new Map<string, ScopeClass>();
+
+  for (const scope of scopes) {
+    if (byPath.has(scope.path)) {
+      problems.push(`${scope.path}: listed twice`);
+    } else {
+      byPath.set(scope.path, scope);
+    }
+  }
+
+  const described = new Map<string, number>();
+
+  for (const entry of entries) {
+    const scope = describingScope(entry.file, byPath);
+
+    if (scope) {
+      described.set(scope.path, (described.get(scope.path) ?? 0) + 1);
+
+      if (scope.class !== entry.class || scope.kind !== entry.kind) {
+        problems.push(
+          `${entry.file}: ${scope.path} says ${label(scope)}, the programs say ${label(entry)}`,
+        );
+      }
+    } else {
+      problems.push(`${entry.file}: no scope of ${inventoryFile} describes it`);
+    }
+
+    if (
+      !entry.file.startsWith("tests/") &&
+      entry.class !== "compiled" &&
+      entry.kind === ""
+    ) {
+      problems.push(
+        `${entry.file}: outside tests/ it is in no typecheck program (${entry.class}) and no rule names why`,
+      );
+    }
+  }
+
+  for (const scope of byPath.values()) {
+    const count = described.get(scope.path) ?? 0;
+
+    if (count === 0) {
+      problems.push(`${scope.path}: describes no tracked TypeScript file`);
+    } else if (
+      scope.class !== "compiled" &&
+      !scope.path.startsWith("tests/") &&
+      scope.files !== count
+    ) {
+      problems.push(
+        `${scope.path}: the record counts ${scope.files} ${scope.files === 1 ? "file" : "files"} in this uncompiled scope, the tree has ${count}. Run node scripts/verify/typescript-programs.mts --write and have the reason for each new file, ${label(scope)}, reviewed.`,
+      );
+    }
+  }
+
+  if (!entries.length) {
+    problems.push(
+      "The program policy read no tracked TypeScript file, so it cannot show that every file is classed.",
+    );
+  }
+
+  return problems;
+}
+
+const recordScopes = z.object({
+  scopes: z.array(
+    z.object({
+      path: z.string(),
+      files: z.number().int().nonnegative(),
+      class: z.enum([
+        "compiled",
+        "compiled-elsewhere",
+        "negative-fixture",
+        "evidence",
+        "lint-context",
+        "none",
+      ]),
+      kind: z.string(),
+    }),
+  ),
+});
+
+async function checkPolicy() {
+  const { tracked, programsOf } = await readTree();
+  const entries = classifyTree(tracked, programsOf, new Map());
+
+  const { scopes } = recordScopes.parse(
+    JSON.parse(readFileSync(path.join(root, inventoryFile), "utf-8")),
+  );
+
+  const problems = programPolicyProblems(scopes, entries);
+
+  if (problems.length) {
+    console.error(
+      [
+        ...problems,
+        `Each line names a file whose programs disagree with ${inventoryFile}, a scope the tree no longer has, or an uncompiled scope outside tests/ whose file count changed. A product file belongs in its workspace's program: fix the tsconfig or the import. When the new class is intended, run node scripts/verify/typescript-programs.mts --write and review the record's diff; a file outside tests/ that no typecheck program compiles needs a rule in noProgramRules that names why.`,
+      ].join("\n"),
+    );
+
+    return 1;
+  }
+
+  console.log(
+    `${inventoryFile}: each of ${entries.length} tracked TypeScript files has the class and kind its scope names, and each outside tests/ is compiled or named`,
+  );
+
+  return 0;
+}
+
 export function serialize(inventory: unknown) {
   return `${JSON.stringify(inventory, null, 2)}\n`;
 }
@@ -766,9 +1042,13 @@ export function serialize(inventory: unknown) {
 async function main(argv: readonly string[]) {
   const mode = argv[0];
 
+  if (argv.length === 1 && mode === "--policy") {
+    return await checkPolicy();
+  }
+
   if (argv.length !== 1 || (mode !== "--write" && mode !== "--check")) {
     throw new Error(
-      "Run: node scripts/verify/typescript-programs.mts --write | --check",
+      "Run: node scripts/verify/typescript-programs.mts --write | --check | --policy",
     );
   }
 
@@ -795,7 +1075,7 @@ async function main(argv: readonly string[]) {
   return 1;
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   try {
     process.exitCode = await main(process.argv.slice(2));
   } catch (error) {

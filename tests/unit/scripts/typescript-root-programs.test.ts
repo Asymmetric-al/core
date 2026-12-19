@@ -1,4 +1,4 @@
-// Compiles the three programs outside the workspaces (TS-3, design L9) inside the unit run. Pull-request CI type-checks
+// Compiles the programs of typecheck:programs outside the workspaces (TS-3, design L9) inside the unit run. Pull-request CI type-checks
 // only affected workspaces (`turbo run typecheck --affected --filter=...`), which selects nothing when a change
 // touches only root configuration, `scripts/` or `tooling/`, so the root `typecheck:programs` task would not run there.
 // The unit run is not filtered, so this keeps those programs gated on every pull request without a workflow change.
@@ -25,11 +25,12 @@ const configs = programsScriptConfigs(
 const launcher = path.join(root, "tooling/quality/typecheck.mts");
 
 describe("programs outside the workspaces compile", () => {
-  it("reads the three configs of the typecheck:programs script", () => {
+  it("reads the four configs of the typecheck:programs script", () => {
     expect(configs).toEqual([
       "tsconfig.root.json",
       "scripts/tsconfig.json",
       "tooling/tsconfig.json",
+      "tests/fixtures/base-ui-compliance/tsconfig.json",
     ]);
   });
 

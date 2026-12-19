@@ -9,15 +9,43 @@
  * conditions only for the events in {@link EVENT_SCENARIOS}. The exact step pins in
  * `workflow-yaml.ts` (`PINNED_STEP_BODIES`, `PINNED_JOB_IFS`) remain the
  * backstop for the `migrate` job.
+ *
+ * A step of a required job, or of a job it needs, must run on every develop
+ * event (a pull request into develop, a push to develop, the merge queue)
+ * when every job it needs succeeded. Its `steps` context holds each earlier
+ * step id with the outcome that step has on that event in a healthy job
+ * (`success` where its own condition holds, `skipped` where it does not, and
+ * absent where its condition cannot be judged), and its `github` context holds
+ * only {@link FIXED_MEMBERS}, what one develop event fixes; any other read
+ * (a head ref, a pull request number, the actor, a variable) is reported, and
+ * required jobs' own conditions get the same contexts. Three kinds of step
+ * are by design and pass: one whose condition is exactly `failure()`; the
+ * fork reject (the pinned fork-only condition and exactly the two pinned
+ * lines); and the steps {@link EVENT_ALTERNATIVES} names, each carried by
+ * one step, of which at least one must run on every develop event. A step
+ * that uses a local action is reported unless the loader expanded it; step
+ * ids inside an expanded action are read as job steps. Every workflow file
+ * is read for the context rule: a guarded job reports exactly its required
+ * context (no `name:` other than its id, no matrix), and no other job
+ * reports one.
+ *
+ * Known limits, older than these rules: the run-line scan is a denylist and
+ * misses, among others, a pipe without `pipefail`, `|| exit 00`, `if ! cmd`,
+ * `trap 'exit 0' EXIT`, a trailing `&`, and `|| true` inside a quoted
+ * command substitution; and work placed under exactly `failure()` is
+ * accepted, although it never runs on a green job.
  */
+import type { ExprValue } from "./github-expression";
 import { isObject, isString } from "./workflow-values";
 import { SMOKE_GATE_NEEDS } from "./migrate-jobs";
 import {
   EVENT_SCENARIOS,
+  FORK_FAIL_MESSAGE,
   evaluateIfCondition,
   gateEnforcementProblems,
   ifExpression,
   isAlwaysExpression,
+  isPinnedForkRejectIf,
   jobCallsReusableWorkflow,
   needsList,
   scenarioContext,
@@ -33,6 +61,7 @@ import type {
 export const CI = ".github/workflows/ci.yml";
 export const CII = ".github/workflows/ci-integration.yml";
 export const API_CONTRACT = ".github/workflows/api-contract.yml";
+export const LOCAL_SUPABASE = ".github/workflows/local-supabase.yml";
 
 /** Workflow documents keyed by repository path. */
 export type Workflows = Record<string, WorkflowDocument>;
@@ -46,7 +75,27 @@ export const REQUIRED_CHECKS = {
   [CI]: ["ci-gate"],
   [CII]: ["e2e-smoke-gate", "migrate", "smoke"],
   [API_CONTRACT]: ["api-contract"],
+  [LOCAL_SUPABASE]: [
+    "local-supabase",
+    "local-supabase-auth-mail-a",
+    "local-supabase-auth-mail-b",
+  ],
 } as const;
+
+type EventAlternatives = Readonly<
+  Record<string, Readonly<Record<string, readonly (readonly string[])[]>>>
+>;
+
+export const EVENT_ALTERNATIVES = {
+  [CI]: {
+    typecheck: [
+      [
+        "Run affected typecheck on pull requests",
+        "Run full typecheck on protected branch pushes",
+      ],
+    ],
+  },
+} as const satisfies EventAlternatives;
 
 type Gate = {
   workflow: string;
@@ -155,6 +204,83 @@ function healthyNeeds(job: WorkflowJob) {
   );
 }
 
+export const FIXED_MEMBERS = {
+  pull_request: [
+    "github.event_name",
+    "github.repository",
+    "github.base_ref",
+    "github.event.pull_request.head.repo.full_name",
+  ],
+  push: [
+    "github.event_name",
+    "github.repository",
+    "github.base_ref",
+    "github.ref",
+    "github.ref_name",
+  ],
+  merge_group: ["github.event_name", "github.repository", "github.base_ref"],
+} as const;
+
+function prune(source: ExprValue, paths: readonly string[][]): ExprValue {
+  if (paths.some((path) => path.length === 0)) {
+    return source;
+  }
+
+  if (!isObject(source) || Array.isArray(source)) {
+    throw new Error("a fixed member is not in the develop scenario");
+  }
+
+  const keys = [...new Set(paths.map(([key]) => key ?? ""))];
+
+  return Object.fromEntries(
+    keys.map((key) => {
+      if (!Object.hasOwn(source, key)) {
+        throw new Error(`the develop scenario has no ${key}`);
+      }
+
+      const below = paths.flatMap(([first, ...rest]) =>
+        first === key ? [rest] : [],
+      );
+
+      return [key, prune(source[key] ?? null, below)];
+    }),
+  );
+}
+
+function fixedMembers(scenario: EventScenario): readonly string[] {
+  const github = scenario.github;
+
+  const event =
+    isObject(github) && !Array.isArray(github) ? github.event_name : undefined;
+
+  return (
+    Object.entries(FIXED_MEMBERS).find(([name]) => name === event)?.[1] ?? []
+  );
+}
+
+function developContext(scenario: EventScenario, job: WorkflowJob) {
+  const ctx = scenarioContext(scenario, healthyNeeds(job));
+
+  const github = prune(
+    scenario.github,
+    fixedMembers(scenario).map((member) => member.split(".").slice(1)),
+  );
+
+  return { ...ctx, contexts: { github, needs: ctx.contexts.needs ?? {} } };
+}
+
+function unprovable(error: unknown): string {
+  const reason = error instanceof Error ? error.message : String(error);
+
+  const member =
+    /^Expression member '([^']+)' is not modelled/.exec(reason)?.[1] ??
+    /^Unknown context '([^']+)' in expression is not modelled/.exec(
+      reason,
+    )?.[1];
+
+  return member === undefined ? reason : `reads ${member}`;
+}
+
 /**
  * A skipped job reports success to branch protection, so a required job's
  * own `if` must hold on every develop event once every job it needs has
@@ -169,15 +295,10 @@ function skipProblems(file: string, id: string, job: WorkflowJob): string[] {
     let runs: boolean;
 
     try {
-      runs = evaluateIfCondition(
-        job.if,
-        scenarioContext(scenario, healthyNeeds(job)),
-      );
+      runs = evaluateIfCondition(job.if, developContext(scenario, job));
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-
       return [
-        `${file} ${id}: job if cannot be shown to run on develop (${reason})`,
+        `${file} ${id}: job if cannot be shown to run on develop (${unprovable(error)})`,
       ];
     }
 
@@ -218,6 +339,166 @@ function neverRuns(step: WorkflowStep, job: WorkflowJob): boolean {
   }
 
   return true;
+}
+
+type StepRun = { runs: boolean } | { error: string };
+
+function stepRuns(scenario: EventScenario, job: WorkflowJob): StepRun[] {
+  const ctx = developContext(scenario, job);
+  const steps: Record<string, ExprValue> = {};
+
+  return (job.steps ?? []).map((step) => {
+    let result: StepRun;
+
+    try {
+      result = {
+        runs: evaluateIfCondition(step.if, {
+          ...ctx,
+          contexts: { ...ctx.contexts, steps: { ...steps } },
+        }),
+      };
+    } catch (error) {
+      result = { error: unprovable(error) };
+    }
+
+    if (isString(step.id) && "runs" in result) {
+      const outcome = result.runs ? "success" : "skipped";
+      steps[step.id] = { outcome, conclusion: outcome, outputs: {} };
+    }
+
+    return result;
+  });
+}
+
+function runsOn(
+  scenario: EventScenario,
+  job: WorkflowJob,
+  index: number,
+): boolean {
+  const result = stepRuns(scenario, job)[index];
+
+  if (result === undefined) {
+    throw new Error(`step #${index} is missing`);
+  }
+
+  if ("error" in result) {
+    throw new Error(result.error);
+  }
+
+  return result.runs;
+}
+
+function developSkip(job: WorkflowJob, index: number): string | undefined {
+  if (job.steps?.[index]?.if === undefined) {
+    return undefined;
+  }
+
+  for (const scenario of DEVELOP_EVENTS) {
+    try {
+      if (!runsOn(scenario, job, index)) {
+        return `is skipped on ${scenario.label} while the job succeeds`;
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+
+      return `cannot be shown to run on every develop event (${reason})`;
+    }
+  }
+
+  return undefined;
+}
+
+const FORK_REJECT_BODY = [`echo "${FORK_FAIL_MESSAGE}"`, "exit 1"];
+
+function rejectsForks(step: WorkflowStep): boolean {
+  const lines = (step.run ?? "")
+    .trim()
+    .split("\n")
+    .map((line) => line.trim());
+
+  return (
+    step.uses === undefined &&
+    isPinnedForkRejectIf(step.if) &&
+    lines.length === FORK_REJECT_BODY.length &&
+    lines.every((line, i) => line === FORK_REJECT_BODY[i])
+  );
+}
+
+function eventAlternatives(
+  file: string,
+  id: string,
+): readonly (readonly string[])[] {
+  const byJob = Object.entries(EVENT_ALTERNATIVES).find(
+    ([workflow]) => workflow === file,
+  )?.[1];
+
+  return Object.entries(byJob ?? {}).find(([job]) => job === id)?.[1] ?? [];
+}
+
+function alternativeChecks(
+  at: string,
+  job: WorkflowJob,
+  groups: readonly (readonly string[])[],
+) {
+  const problems: string[] = [];
+  const exempt = new Set<number>();
+  const steps = job.steps ?? [];
+
+  for (const group of groups) {
+    const carriers = group.map((name) =>
+      steps.flatMap((step, index) => (step.name === name ? [index] : [])),
+    );
+
+    const unique = carriers.flatMap((found) =>
+      found.length === 1 && found[0] !== undefined ? [found[0]] : [],
+    );
+
+    for (const index of unique) {
+      exempt.add(index);
+    }
+
+    const broken = group.flatMap((name, i) => {
+      const count = carriers[i]?.length ?? 0;
+
+      if (count === 0) {
+        return [`${at}: event alternative step "${name}" is missing`];
+      }
+
+      return count > 1
+        ? [
+            `${at}: event alternative step "${name}" is carried by ${count} steps`,
+          ]
+        : [];
+    });
+
+    if (broken.length > 0) {
+      problems.push(...broken);
+      continue;
+    }
+
+    const names = group.map((name) => JSON.stringify(name)).join(", ");
+
+    for (const scenario of DEVELOP_EVENTS) {
+      let covered: boolean;
+
+      try {
+        covered = unique.some((index) => runsOn(scenario, job, index));
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        problems.push(
+          `${at}: no step of ${names} can be shown to run on every develop event (${reason})`,
+        );
+        break;
+      }
+
+      if (!covered) {
+        problems.push(`${at}: no step of ${names} runs on ${scenario.label}`);
+        break;
+      }
+    }
+  }
+
+  return { problems, exempt };
 }
 
 /** Commands that exit 0 whatever came before them. */
@@ -585,6 +866,8 @@ function blockingProblems(
 ): string[] {
   const problems: string[] = [];
   const at = `${file} ${id}`;
+  const groups = eventAlternatives(file, id);
+  const alternatives = alternativeChecks(at, job, groups);
 
   if (!isFalseOrUnset(job["continue-on-error"])) {
     problems.push(
@@ -605,6 +888,12 @@ function blockingProblems(
       problems.push(`${at}: step "${name}" sets continue-on-error`);
     }
 
+    if (isString(step.uses) && step.uses.startsWith("./")) {
+      problems.push(
+        `${at}: step "${name}" uses a local action the guard does not read`,
+      );
+    }
+
     if (onlyAfterFailure(step.if)) {
       continue;
     }
@@ -613,12 +902,77 @@ function blockingProblems(
       problems.push(
         `${at}: step "${name}" never runs (if: ${JSON.stringify(step.if)})`,
       );
+    } else if (!alternatives.exempt.has(index) && !rejectsForks(step)) {
+      const skip = developSkip(job, index);
+
+      if (skip !== undefined) {
+        problems.push(
+          `${at}: step "${name}" ${skip} (if: ${JSON.stringify(step.if)})`,
+        );
+      }
     }
 
     for (const swallow of swallowedFailures(step.run ?? "")) {
       problems.push(
         `${at}: step "${name}" run line swallows failure: ${swallow}`,
       );
+    }
+  }
+
+  problems.push(...alternatives.problems);
+
+  return problems;
+}
+
+function contextOf(id: string, job: WorkflowJob): string {
+  return isString(job.name) ? job.name : id;
+}
+
+function hasMatrix(job: WorkflowJob): boolean {
+  const strategy: unknown = job.strategy;
+
+  return isObject(strategy) && !Array.isArray(strategy) && "matrix" in strategy;
+}
+
+function contextProblems(workflows: Workflows): string[] {
+  const problems: string[] = [];
+  const guarded = new Map<string, string>();
+
+  for (const [file, required] of Object.entries(REQUIRED_CHECKS)) {
+    for (const id of required) {
+      guarded.set(id, file);
+      const job = workflows[file]?.jobs?.[id];
+
+      if (job === undefined) {
+        continue;
+      }
+
+      const context = contextOf(id, job);
+
+      if (context !== id) {
+        problems.push(
+          `${file} ${id}: reports the context ${JSON.stringify(context)}, not ${JSON.stringify(id)}`,
+        );
+      }
+
+      if (hasMatrix(job)) {
+        problems.push(
+          `${file} ${id}: has a strategy.matrix, so it reports one context per value, not ${JSON.stringify(id)}`,
+        );
+      }
+    }
+  }
+
+  for (const [file, doc] of Object.entries(workflows)) {
+    for (const [id, job] of Object.entries(doc.jobs ?? {})) {
+      const context = contextOf(id, job);
+      const owner = guarded.get(context);
+
+      if (owner !== undefined && !(owner === file && context === id)) {
+        problems.push(
+          `${file} ${id}: also reports the required context ${JSON.stringify(context)}`,
+        );
+      }
     }
   }
 
@@ -653,6 +1007,8 @@ export function requiredCheckProblems(workflows: Workflows): string[] {
       problems.push(...gateProblems(gate, gateId, job, jobs));
     }
   }
+
+  problems.push(...contextProblems(workflows));
 
   return problems;
 }

@@ -12,7 +12,6 @@
 // Steps: plan, preflight, deploy, check (the preview workflow's), probe, register-jobs.
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import path from "node:path";
 
 import { CMS_POOL_VERDICTS } from "../../packages/api/src/health/release-contract.mjs";
 import { APPS, resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
@@ -29,6 +28,7 @@ import {
   deploymentPathPrefix,
   resolveServeUnderPaths,
 } from "./serve-under-paths.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const TEAM = "team_YrLB8jJARcRH0jnF1HPpPGTB";
 export const REPOSITORY_ID = "1132484374";
@@ -1316,7 +1316,7 @@ export async function runCli(
   }
 }
 
-if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
+if (invokedDirectly(import.meta.url)) {
   try {
     await runCli(process.argv.slice(2));
   } catch (error) {

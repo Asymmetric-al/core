@@ -6,6 +6,7 @@ import {
   buildSentryNextConfigOptions,
   resolveSentryReleaseName,
 } from "../sentry/next-config.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const APP_CONFIGS = Object.freeze([
   { app: "admin", path: "apps/admin/next.config.ts" },
@@ -184,7 +185,7 @@ export function formatSentryReleaseSourcemapProof(proof) {
   return lines.join("\n");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (invokedDirectly(import.meta.url)) {
   const proof = buildSentryReleaseSourcemapProof();
   console.log(formatSentryReleaseSourcemapProof(proof));
   process.exitCode = proof.ok ? 0 : 1;

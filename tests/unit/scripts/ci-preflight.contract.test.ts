@@ -68,6 +68,7 @@ const EXPECTED_STAGES: { id: string; script: string }[] = [
     script: "verify:supabase-client-inventory",
   },
   { id: "verify-module-mocks", script: "verify:module-mocks" },
+  { id: "verify-typescript-programs", script: "verify:typescript-programs" },
   { id: "lint", script: "lint" },
   { id: "verify-comments", script: "verify:comments" },
   { id: "verify-service-role-clients", script: "verify:service-role-clients" },
@@ -108,6 +109,7 @@ const FAST_STAGE_IDS = [
   "verify-down-sql-ownership",
   "verify-migration-expand-only",
   "verify-module-mocks",
+  "verify-typescript-programs",
   "lint",
   "verify-comments",
   "verify-service-role-clients",
@@ -501,6 +503,44 @@ describe("ci-preflight contract", () => {
     }
   });
 
+  it("checks the program record's scopes against the tree in the blocking integrity job, after the mock policy, and on every fast push", () => {
+    const steps = integritySteps();
+
+    const programs = steps.findIndex((step) =>
+      step.includes("bun run verify:typescript-programs"),
+    );
+
+    const mocks = steps.findIndex((step) =>
+      step.includes("bun run verify:module-mocks"),
+    );
+
+    expect(
+      steps.filter((step) => step.includes("verify:typescript-programs")),
+    ).toHaveLength(1);
+    expect(programs).toBe(mocks + 1);
+    expect(steps[programs]?.trimEnd()).toBe(
+      "run: bun run verify:typescript-programs",
+    );
+
+    const { scripts } = packageJsonSchema.parse(
+      JSON.parse(readFileSync("package.json", "utf-8")),
+    );
+
+    expect(scripts["verify:typescript-programs"]).toBe(
+      "node scripts/verify/typescript-programs.mts --policy",
+    );
+
+    for (const changedFiles of [null, [], ["README.md"], ["bun.lock"]]) {
+      const selected = stage(
+        fastStages(changedFiles),
+        "verify-typescript-programs",
+      );
+
+      expect(selected.script).toBe("verify:typescript-programs");
+      expect(selected.skip).toBeUndefined();
+    }
+  });
+
   // The advisory Shadscan scan runs in its own reporting job, which makes no
   // auxiliary checkout (tests/unit/scripts/shadscan-workflow.test.ts).
   it("keeps the advisory Shadscan audit out of the blocking integrity job", () => {
@@ -564,6 +604,33 @@ describe("fast pre-push profile", () => {
       FAST_STAGE_IDS,
     );
     expect(fastStages(null).map((s) => s.id)).toEqual(FAST_STAGE_IDS);
+  });
+
+  it("is listed in docs/ci.md, stage by stage in its order, by each stage's script", () => {
+    const text = readFileSync("docs/ci.md", "utf-8");
+    const start = text.indexOf("### Fast profile (what a push runs)");
+
+    expect(start, "docs/ci.md has no fast profile section").toBeGreaterThan(-1);
+
+    const lines = text.slice(start).split("\n");
+    const first = lines.findIndex((line) => line.startsWith("1. "));
+
+    const list = lines.slice(first, lines.indexOf("", first)).join(" ");
+
+    const scriptOf = new Map(
+      getPreflightStages(FULL_DOCS_CHANGE).map(({ id, script }: Stage) => [
+        id,
+        script,
+      ]),
+    );
+
+    const scripts = new Set(scriptOf.values());
+
+    const documented = [...list.matchAll(/`([^`]+)`/g)].flatMap((m) =>
+      m[1] !== undefined && scripts.has(m[1]) ? [m[1]] : [],
+    );
+
+    expect(documented).toEqual(fastStages(null).map((s) => scriptOf.get(s.id)));
   });
 
   it("never runs a unit, acceptance, build or slow stage", () => {

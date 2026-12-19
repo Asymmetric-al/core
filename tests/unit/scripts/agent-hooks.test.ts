@@ -31,6 +31,7 @@ import {
 } from "../../../scripts/agent-hooks/after-edit.mjs";
 
 const HOOK = "scripts/agent-hooks/after-edit.mjs";
+const HOOK_FILES = [HOOK, "scripts/lib/invoked-directly.mjs"];
 const ROOT = path.resolve("/work/core");
 const at = (relative: string) => path.join(ROOT, ...relative.split("/"));
 const always = () => true;
@@ -1298,13 +1299,19 @@ describe("edit hook process", () => {
     );
   }, 180_000);
 
+  function copyHook(root: string) {
+    for (const relative of HOOK_FILES) {
+      mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+      copyFileSync(relative, path.join(root, relative));
+    }
+  }
+
   // A scratch checkout holding a copy of the hook and a link to this
   // checkout's installed tools (formatting only: no lint configuration).
   function formattingCheckout() {
     const root = mkdtempSync(path.join(os.tmpdir(), "core-edit-hook-real-"));
     created.push(root);
-    mkdirSync(path.dirname(path.join(root, HOOK)), { recursive: true });
-    copyFileSync(HOOK, path.join(root, HOOK));
+    copyHook(root);
     symlinkSync(
       path.resolve("node_modules"),
       path.join(root, "node_modules"),
@@ -1385,6 +1392,7 @@ describe("edit hook process", () => {
       copyFileSync(relative, path.join(root, relative));
     }
 
+    rmSync(path.join(root, "scripts", "lib"), { recursive: true });
     symlinkSync(
       path.resolve("scripts/lib"),
       path.join(root, "scripts", "lib"),
@@ -1469,8 +1477,7 @@ describe("edit hook process", () => {
   it("names both tools and leaves the file unchanged in a checkout with no installed tools", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "core-edit-hook-bare-"));
     created.push(root);
-    mkdirSync(path.dirname(path.join(root, HOOK)), { recursive: true });
-    copyFileSync(HOOK, path.join(root, HOOK));
+    copyHook(root);
     const file = path.join(root, "scripts", "probe.mjs");
     writeFileSync(file, "export   const a=1\n");
 
