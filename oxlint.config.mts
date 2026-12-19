@@ -599,7 +599,9 @@ const enabled = (rules: DummyRuleMap) =>
   Object.entries(rules)
     .filter(
       ([, value]) =>
-        value && (Array.isArray(value) ? value[0] : value) !== "off",
+        value !== undefined &&
+        value !== 0 &&
+        (Array.isArray(value) ? value[0] : value) !== "off",
     )
     .map(([name]) => fullName(name));
 
