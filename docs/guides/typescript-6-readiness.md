@@ -21,9 +21,11 @@ Exact tested versions belong to manifests and `bun.lock`. The
 [toolchain verifier](../../scripts/verify/typescript-toolchain.mjs) checks
 installed identities, the root command, all workspace compiler declarations,
 that tsrs ports the pinned release, that no manifest script names `tsc` or
-`tsgo` (so none runs a compiler except through the launcher, behind a wrapper
-or not), that each Next app's `typecheck` script starts with `next typegen &&`
-and then runs the launcher, the parser's physical API resolution and the
+`tsgo` (behind a wrapper or not; a compiler started under another name, such
+as `tsrs` itself or a file of the `typescript` package, is not refused), that
+each Next app's `typecheck` script is exactly `next typegen && node
+../../tooling/quality/typecheck.mts --noEmit` and its `tsconfig.json` includes
+`.next/types/**/*.ts`, the parser's physical API resolution and the
 editor SDK. It runs inside
 `verify:workspace-contract` and therefore normal preflight and CI.
 [Compatibility tests](../../tests/unit/scripts/typescript-toolchain.test.ts)

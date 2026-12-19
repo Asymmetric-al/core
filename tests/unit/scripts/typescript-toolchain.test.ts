@@ -241,25 +241,94 @@ describe("type-check scripts", () => {
 
 describe("route types before an app's type check", () => {
   const launched = "node ../../tooling/quality/typecheck.mts --noEmit";
-  const refusal = "apps/web/package.json: script typecheck must start with";
+  const generated = ".next/types/**/*.ts";
+  const included = ["next-env.d.ts", "**/*.ts", generated];
+  const refusal = "apps/web/package.json: script typecheck must be exactly";
+  const unread = `apps/web/tsconfig.json: include must list ${generated}`;
 
   it.each([
     [
       "typegen then the launcher",
       `next typegen && ${launched}`,
+      included,
       ["apps/web/package.json"],
     ],
-    ["the launcher alone", launched, refusal],
-    ["typegen after the launcher", `${launched} && next typegen`, refusal],
-    ["typegen whose failure is ignored", `next typegen; ${launched}`, refusal],
+    ["the launcher alone", launched, included, refusal],
+    [
+      "typegen after the launcher",
+      `${launched} && next typegen`,
+      included,
+      refusal,
+    ],
+    [
+      "typegen whose failure is ignored",
+      `next typegen; ${launched}`,
+      included,
+      refusal,
+    ],
     [
       "typegen that may be skipped",
       `next typegen || true && ${launched}`,
+      included,
       refusal,
     ],
-    ["typegen then another command", "next typegen && next lint", refusal],
-    ["no type-check script", null, refusal],
-  ])("checks %s", (_variant, typecheck, expected) => {
+    [
+      "typegen then another command",
+      "next typegen && next lint",
+      included,
+      refusal,
+    ],
+    [
+      "a launcher that never runs",
+      `next typegen && true || ${launched}`,
+      included,
+      refusal,
+    ],
+    [
+      "typegen in the middle of the script",
+      `NODE_OPTIONS=x ${launched} && next typegen && true`,
+      included,
+      refusal,
+    ],
+    [
+      "a check of another project",
+      `next typegen && ${launched} -p ../other/tsconfig.json`,
+      included,
+      refusal,
+    ],
+    [
+      "a check that checks nothing",
+      `next typegen && ${launched} --noCheck`,
+      included,
+      refusal,
+    ],
+    [
+      "a check whose failure is ignored",
+      `next typegen && ${launched} || true`,
+      included,
+      refusal,
+    ],
+    [
+      "a check whose exit code is replaced",
+      `next typegen && ${launched}; exit 0`,
+      included,
+      refusal,
+    ],
+    [
+      "the launcher's path as a word",
+      "next typegen && echo tooling/quality/typecheck.mts",
+      included,
+      refusal,
+    ],
+    [
+      "generated types left out of the program",
+      `next typegen && ${launched}`,
+      ["next-env.d.ts", "**/*.ts"],
+      unread,
+    ],
+    ["no include list", `next typegen && ${launched}`, null, unread],
+    ["no type-check script", null, included, refusal],
+  ])("checks %s", (_variant, typecheck, include, expected) => {
     const parent = os.tmpdir();
     const root = mkdtempSync(path.join(parent, "quality-route-types-"));
 
@@ -267,6 +336,7 @@ describe("route types before an app's type check", () => {
       "apps/web/package.json": {
         scripts: typecheck === null ? {} : { typecheck },
       },
+      "apps/web/tsconfig.json": include === null ? {} : { include },
       "packages/lib/package.json": { scripts: { typecheck: launched } },
     };
 
@@ -295,7 +365,7 @@ describe("route types before an app's type check", () => {
           throw error;
         }
 
-        result = error.message.slice(0, refusal.length);
+        result = error.message.slice(0, expected.length);
       }
 
       expect(result).toEqual(expected);

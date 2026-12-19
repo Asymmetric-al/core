@@ -10,7 +10,7 @@ const launcher = "tooling/quality/typecheck.mts";
 
 const namedCompiler = /\b(?:tsc|tsgo)\b/;
 
-const routeTypes = "next typegen && ";
+const generatedRouteTypes = ".next/types/**/*.ts";
 
 const nextConfigs = ["ts", "mts", "js", "mjs", "cjs"].map(
   (extension) => `next.config.${extension}`,
@@ -239,16 +239,24 @@ export function verifyRouteTypes(root, workspacePaths) {
   );
 
   for (const file of apps) {
-    const script = readJson(path.join(root, file)).scripts?.typecheck;
+    const app = path.dirname(file);
 
-    const checked =
-      typeof script === "string" && script.startsWith(routeTypes)
-        ? script.slice(routeTypes.length).split(/&&|\|\||;|\|/)[0]
-        : "";
+    const expected = `next typegen && node ${path
+      .relative(app, launcher)
+      .replaceAll("\\", "/")} --noEmit`;
 
-    if (!checked.includes(launcher)) {
+    if (readJson(path.join(root, file)).scripts?.typecheck !== expected) {
       throw new Error(
-        `${file}: script typecheck must start with "${routeTypes}" and then type-check through ${launcher}, so that the routes are checked against the types Next generates`,
+        `${file}: script typecheck must be exactly "${expected}", so that the routes are checked against the types Next generates and nothing replaces the result`,
+      );
+    }
+
+    const config = path.join(app, "tsconfig.json").replaceAll("\\", "/");
+    const { include } = readJson(path.join(root, config));
+
+    if (!(Array.isArray(include) && include.includes(generatedRouteTypes))) {
+      throw new Error(
+        `${config}: include must list ${generatedRouteTypes}, or the type check does not read the route types Next generates`,
       );
     }
   }
