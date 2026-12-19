@@ -37,12 +37,17 @@ describe("program inventory", () => {
   it("reads each config of the typecheck:programs script in order", () => {
     expect(
       programsScriptConfigs(
-        "tsc -p tsconfig.root.json && tsc -p scripts/tsconfig.json",
+        "node tooling/quality/typecheck.mts -p tsconfig.root.json && node tooling/quality/typecheck.mts -p scripts/tsconfig.json",
       ),
     ).toEqual(["tsconfig.root.json", "scripts/tsconfig.json"]);
   });
 
-  it.each(["", "tsc --noEmit", "tsc -p a.json && node other.mjs"])(
+  it.each([
+    "",
+    "node tooling/quality/typecheck.mts --noEmit",
+    "node tooling/quality/typecheck.mts -p a.json && node other.mjs",
+    "tsc -p tsconfig.root.json",
+  ])(
     "refuses a typecheck:programs script it cannot read in full: %j",
     (script) => {
       expect(() => programsScriptConfigs(script)).toThrow(
@@ -142,7 +147,7 @@ describe("root, scripts and tooling programs", () => {
       scripts: {
         typecheck: "turbo run typecheck",
         "typecheck:programs":
-          "tsc -p tsconfig.root.json && tsc -p scripts/tsconfig.json && tsc -p tooling/tsconfig.json",
+          "node tooling/quality/typecheck.mts -p tsconfig.root.json && node tooling/quality/typecheck.mts -p scripts/tsconfig.json && node tooling/quality/typecheck.mts -p tooling/tsconfig.json",
       },
     });
 

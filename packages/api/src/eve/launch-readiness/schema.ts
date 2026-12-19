@@ -17,7 +17,7 @@ export const eveLaunchSafeTextSchema = z
   .min(1)
   .max(500)
   .refine((value) => !sensitiveTextPattern.test(value), {
-    message: "Launch evidence must contain only safe summaries and references.",
+    error: "Launch evidence must contain only safe summaries and references.",
   });
 
 export const eveLaunchTargetSchema = z
@@ -64,7 +64,7 @@ const runbookSchema = z
     path: runbookPathSchema
       .refine((value) => value.trim().length > 0, "A runbook path is required.")
       .refine((value) => !sensitiveTextPattern.test(value), {
-        message:
+        error:
           "Launch evidence must contain only safe summaries and references.",
       }),
     runbookId: z.enum(EVE_LAUNCH_RUNBOOK_IDS),

@@ -468,7 +468,7 @@ test("runs the pinned TSRS version", { timeout }, () => {
   );
 
   expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toMatch(/\btsrs 7\.1\.0-beta\.tsrs7\b/);
+  expect(result.stdout).toMatch(/\(tsrs 7\.1\.0, microsoft\/TypeScript@/);
 });
 
 test("has no alternate type-aware backend installed", { timeout }, () => {

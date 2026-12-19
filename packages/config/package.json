@@ -17,9 +17,9 @@
     "./pdf-studio-native": "./pdf-studio-native.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "node ../../tooling/quality/typecheck.mts --noEmit",
     "lint": "node ../../tooling/quality/lint.mts --typed .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "node ../../tooling/quality/typecheck.mts --noEmit"
   },
   "dependencies": {
     "@asym/env": "workspace:*",
@@ -27,6 +27,6 @@
   },
   "devDependencies": {
     "@asym/typescript-config": "workspace:*",
-    "typescript": "7.1.0-beta"
+    "typescript": "7.1.2"
   }
 }

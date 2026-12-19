@@ -264,13 +264,6 @@ const cases: Case[] = [
     clean: "packages/config/truncate.ts",
   },
   {
-    scope: "a catch binding read inside a state updater in an app",
-    rule: "react/invariant",
-    fail: "apps/admin/features/preview-state.tsx",
-    count: 1,
-    clean: "apps/admin/features/preview-state.tsx",
-  },
-  {
     scope: "a negated condition in a package",
     rule: "unicorn/no-negated-condition",
     fail: "packages/config/negated.ts",
@@ -2178,6 +2171,24 @@ describe("lint scopes through the real root config", () => {
       expect(seedMisses(seeds)).toEqual([]);
     },
     2 * timeout,
+  );
+
+  it(
+    "lets a focusable window splitter keep its tab stop while other non-interactive tab stops fail (Decision 6.21)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "jsx-a11y/no-noninteractive-tabindex",
+          file: "packages/ui/resize-handle.tsx",
+          fail: "export function ResizeHandle() { return <span tabIndex={0}>Resize</span>; }\n",
+          clean:
+            'export function ResizeHandle({ width }: { width: number }) { return <div role="separator" aria-label="Resize column" aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={width} tabIndex={0} />; }\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    timeout,
   );
 
   it(

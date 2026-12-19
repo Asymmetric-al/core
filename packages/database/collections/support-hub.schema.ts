@@ -145,7 +145,7 @@ const sqlCheckEmail = z
   .string()
   .min(1)
   .refine((value) => value.indexOf("@") > 0, {
-    message: "must contain an @ after the first character",
+    error: "must contain an @ after the first character",
   });
 
 export function normalizeSupportClockTime(value: string): string | null {
