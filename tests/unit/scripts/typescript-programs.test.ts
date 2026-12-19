@@ -5,17 +5,22 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  checkListedPrograms,
   checkProgramCoverage,
+  checkWorkspaceTypecheck,
   classify,
   classifyFile,
+  classifyTree,
   discoverPrograms,
   listMembers,
   listRoots,
   noProgramRules,
   programPolicyProblems,
   programsScriptConfigs,
+  readCompilerOptions,
   rollUp,
   root,
+  typecheckOptionProblems,
 } from "../../../scripts/verify/typescript-programs.mts";
 import type {
   FileEntry,
@@ -49,6 +54,9 @@ describe("program inventory", () => {
     "node tooling/quality/typecheck.mts --noEmit",
     "node tooling/quality/typecheck.mts -p a.json && node other.mjs",
     "tsc -p tsconfig.root.json",
+    "node tooling/quality/typecheck.mts -p a.json --noCheck && node tooling/quality/typecheck.mts -p b.json",
+    "exit 0 && node tooling/quality/typecheck.mts -p a.json",
+    "node tooling/quality/typecheck.mts -p a.json || true",
   ])(
     "refuses a typecheck:programs script it cannot read in full: %j",
     (script) => {
@@ -57,6 +65,69 @@ describe("program inventory", () => {
       );
     },
   );
+
+  const plain = "node ../../tooling/quality/typecheck.mts --noEmit";
+
+  const routeTypes =
+    "next typegen && node ../../tooling/quality/typecheck.mts --noEmit";
+
+  it("accepts each workspace's type-check script only in the form in use today", () => {
+    expect(() =>
+      checkWorkspaceTypecheck("packages/lib/package.json", plain, false),
+    ).not.toThrow();
+    expect(() =>
+      checkWorkspaceTypecheck("apps/admin/package.json", routeTypes, true),
+    ).not.toThrow();
+  });
+
+  it.each([
+    ["packages/lib/package.json", `exit 0 && ${plain}`, false],
+    ["packages/lib/package.json", `true; ${plain}`, false],
+    ["packages/lib/package.json", `${plain} || true`, false],
+    ["packages/lib/package.json", `${plain} --noCheck`, false],
+    ["packages/lib/package.json", routeTypes, false],
+    ["apps/admin/package.json", plain, true],
+    ["apps/admin/package.json", `exit 0 && ${routeTypes}`, true],
+    ["apps/admin/package.json", `${routeTypes} && exit 0`, true],
+  ])("refuses the type-check script of %s: %j", (file, script, nextApp) => {
+    expect(() => checkWorkspaceTypecheck(file, script, nextApp)).toThrow(
+      `${file}: script typecheck must be exactly "${nextApp ? routeTypes : plain}"`,
+    );
+  });
+
+  it("refuses a listed program with the typecheck role, since no gate runs a listed config", () => {
+    expect(() =>
+      checkListedPrograms([
+        { ...program("zzdir/tsconfig.json"), role: "lint-context" },
+      ]),
+    ).not.toThrow();
+    expect(() => checkListedPrograms([program("zzdir/tsconfig.json")])).toThrow(
+      "zzdir/tsconfig.json: a listed program cannot have the typecheck role",
+    );
+  });
+
+  it("refuses a type-check program whose options switch checking off", () => {
+    expect(typecheckOptionProblems("packages/lib/tsconfig.json", {})).toEqual(
+      [],
+    );
+    expect(
+      typecheckOptionProblems("packages/lib/tsconfig.json", { noCheck: true }),
+    ).toEqual([
+      "packages/lib/tsconfig.json: noCheck is true, so bun run typecheck reads its files without checking them",
+    ]);
+  });
+
+  it("reads a program's options through its extends chain", () => {
+    expect(readCompilerOptions("packages/lib/tsconfig.json")).toMatchObject({
+      strict: true,
+    });
+  });
+
+  it("says what to do about a file in no program and under no rule", () => {
+    expect(() => classifyTree(["zz/orphan.ts"], new Map(), new Map())).toThrow(
+      "Tracked TypeScript in no program and no named reason: zz/orphan.ts. Add each file to the include of the program that should type-check it (a product file belongs in its workspace's tsconfig.json), or name why it is in no program with a rule in noProgramRules (scripts/verify/typescript-programs.mts) for review.",
+    );
+  });
 
   it("classes a file by the strongest program it is in", () => {
     expect(classify(["lint-context", "typecheck"])).toBe("compiled");
@@ -364,6 +435,19 @@ describe("root, scripts and tooling programs", () => {
         gate: "bun run typecheck (typecheck:programs)",
       }),
     ]);
+  });
+
+  it("checks every type-check program: none sets noCheck", () => {
+    const configs = discoverPrograms()
+      .filter(({ role }) => role === "typecheck")
+      .map(({ config }) => config);
+
+    expect(configs.length).toBeGreaterThan(15);
+    expect(
+      configs.flatMap((config) =>
+        typecheckOptionProblems(config, readCompilerOptions(config)),
+      ),
+    ).toEqual([]);
   });
 
   it("lists every tracked tsconfig as a program or a named non-program", () => {

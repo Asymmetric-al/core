@@ -241,17 +241,53 @@ function manifestScripts(file: string): Record<string, string> {
 
 /** The configs a `typecheck:programs` script compiles, in order. */
 export function programsScriptConfigs(script: string) {
-  const configs = [
-    ...script.matchAll(
-      /(?:^|&&\s*)node tooling\/quality\/typecheck\.mts -p (\S+)/g,
-    ),
-  ].map((match) => match[1] ?? "");
+  const configs = script
+    .split(" && ")
+    .map(
+      (part) =>
+        /^node tooling\/quality\/typecheck\.mts -p ([^\s;&|]+)$/.exec(
+          part,
+        )?.[1],
+    );
 
-  if (!configs.length || script.split("&&").length !== configs.length) {
+  if (!script || configs.some((config) => config === undefined)) {
     throw new Error(`Unexpected typecheck:programs script: ${script}`);
   }
 
-  return configs;
+  return configs.filter((config) => config !== undefined);
+}
+
+const launchedTypecheck = "node ../../tooling/quality/typecheck.mts --noEmit";
+
+export function checkWorkspaceTypecheck(
+  file: string,
+  script: string,
+  nextApp: boolean,
+) {
+  const expected = nextApp
+    ? `next typegen && ${launchedTypecheck}`
+    : launchedTypecheck;
+
+  if (script !== expected) {
+    throw new Error(
+      `${file}: script typecheck must be exactly "${expected}" (${nextApp ? "a workspace with a next.config file generates its route types first" : "a workspace without a next.config file"}), not "${script}", so that bun run typecheck checks the workspace's program and nothing replaces the result`,
+    );
+  }
+}
+
+export function checkListedPrograms(programs: readonly Program[]) {
+  const typecheck = programs.filter(({ role }) => role === "typecheck");
+
+  if (typecheck.length) {
+    throw new Error(
+      typecheck
+        .map(
+          ({ config }) =>
+            `${config}: a listed program cannot have the typecheck role, because no gate runs a listed config; only a workspace typecheck script or typecheck:programs makes a type-check program`,
+        )
+        .join("\n"),
+    );
+  }
 }
 
 const rootProgramReasons = new Map([
@@ -264,6 +300,20 @@ const rootProgramReasons = new Map([
 /** Every program: workspace typechecks, the root programs, then the listed ones. */
 export function discoverPrograms(): Program[] {
   const scripts = manifestScripts("package.json");
+  checkListedPrograms(listedPrograms);
+
+  const nextApps = new Set(
+    git([
+      "ls-files",
+      "--cached",
+      "--others",
+      "--exclude-standard",
+      "--",
+      "*next.config.*",
+    ])
+      .filter((file) => /\/next\.config\.(?:ts|mts|js|mjs|cjs)$/.test(file))
+      .map((file) => path.posix.dirname(file)),
+  );
 
   const workspaces = git([
     "ls-files",
@@ -283,15 +333,8 @@ export function discoverPrograms(): Program[] {
         return [];
       }
 
-      if (
-        !/(?:^|&& )node \.\.\/\.\.\/tooling\/quality\/typecheck\.mts --noEmit$/.test(
-          typecheck,
-        )
-      ) {
-        throw new Error(`${file}: unexpected typecheck script ${typecheck}`);
-      }
-
       const directory = path.posix.dirname(file);
+      checkWorkspaceTypecheck(file, typecheck, nextApps.has(directory));
 
       return [
         {
@@ -428,6 +471,39 @@ export function listRoots(config: string): string[] {
   return parsed.fileNames
     .map(toRepoPath)
     .filter((file): file is string => file !== null);
+}
+
+export function readCompilerOptions(config: string): ts.CompilerOptions {
+  const parsed = ts.getParsedCommandLineOfConfigFile(
+    path.join(root, config),
+    {},
+    {
+      ...ts.sys,
+      readDirectory: () => [],
+      onUnRecoverableConfigFileDiagnostic(diagnostic) {
+        throw new Error(
+          `${config}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`,
+        );
+      },
+    },
+  );
+
+  if (!parsed) {
+    throw new Error(`${config}: unreadable config`);
+  }
+
+  return parsed.options;
+}
+
+export function typecheckOptionProblems(
+  config: string,
+  options: Pick<ts.CompilerOptions, "noCheck">,
+) {
+  return options.noCheck === true
+    ? [
+        `${config}: noCheck is true, so bun run typecheck reads its files without checking them`,
+      ]
+    : [];
 }
 
 async function mapLimit<T, R>(
@@ -646,6 +722,19 @@ export function rollUp(entries: readonly FileEntry[]): Scope[] {
 
 async function readTree() {
   const programs = discoverPrograms();
+
+  const unchecked = programs
+    .filter(({ role }) => role === "typecheck")
+    .flatMap(({ config }) =>
+      typecheckOptionProblems(config, readCompilerOptions(config)),
+    );
+
+  if (unchecked.length) {
+    throw new Error(
+      `${unchecked.join("\n")}\nA type-check program must check its files: remove noCheck from its tsconfig.json and the configs it extends.`,
+    );
+  }
+
   checkProgramCoverage(
     programs,
     git([
@@ -682,7 +771,7 @@ async function readTree() {
   return { programs, tracked, trackedSet, members, programsOf };
 }
 
-function classifyTree(
+export function classifyTree(
   tracked: readonly string[],
   programsOf: ReadonlyMap<string, readonly Program[]>,
   rootsOf: ReadonlyMap<string, readonly string[]>,
@@ -709,7 +798,7 @@ function classifyTree(
 
   if (unclassified.length) {
     throw new Error(
-      `Tracked TypeScript in no program and no named reason: ${unclassified.join(", ")}`,
+      `Tracked TypeScript in no program and no named reason: ${unclassified.join(", ")}. Add each file to the include of the program that should type-check it (a product file belongs in its workspace's tsconfig.json), or name why it is in no program with a rule in noProgramRules (scripts/verify/typescript-programs.mts) for review.`,
     );
   }
 
@@ -840,13 +929,13 @@ export function programPolicyProblems(
     }
   }
 
-  const described = new Set<string>();
+  const described = new Map<string, number>();
 
   for (const entry of entries) {
     const scope = describingScope(entry.file, byPath);
 
     if (scope) {
-      described.add(scope.path);
+      described.set(scope.path, (described.get(scope.path) ?? 0) + 1);
 
       if (scope.class !== entry.class || scope.kind !== entry.kind) {
         problems.push(
@@ -869,7 +958,9 @@ export function programPolicyProblems(
   }
 
   for (const scope of byPath.values()) {
-    if (!described.has(scope.path)) {
+    const count = described.get(scope.path) ?? 0;
+
+    if (count === 0) {
       problems.push(`${scope.path}: describes no tracked TypeScript file`);
     }
   }
