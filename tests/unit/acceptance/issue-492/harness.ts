@@ -384,7 +384,7 @@ export function syntaxErrorsAfter(file: string, edit: (src: string) => string) {
 }
 
 export const inCapDir = (d: { file: string }) =>
-  path.dirname(d.file) === CAP_DIR;
+  path.dirname(d.file) === path.normalize(CAP_DIR);
 
 /** Capability-file diagnostics after an in-memory edit of `file` (baseline must be clean). */
 export function errorsAfter(
