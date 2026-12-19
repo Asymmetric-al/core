@@ -1048,7 +1048,9 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   required checks (`ALLGREEN`), at most 3 entries built at once and 5 merged
   together, a wait of 1 minute for a first entry, and a check timeout of 120
   minutes. A pull request whose eight contexts passed is added with **Merge
-  when ready**; GitHub refuses a direct merge. For each entry GitHub pushes a
+  when ready** or `gh pr merge <number>`; GitHub refuses a direct merge. The
+  repository does not allow auto-merge, so a pull request cannot be added
+  before its own checks passed. For each entry GitHub pushes a
   `gh-readonly-queue/develop/...` branch that holds `develop`, the entries
   ahead of it and the pull request, and `ci.yml`, `ci-integration.yml`,
   `local-supabase.yml` and `api-contract.yml` run on it under `merge_group`
