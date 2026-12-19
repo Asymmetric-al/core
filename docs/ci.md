@@ -233,21 +233,22 @@ production-targeting push always select full mode:
 11. `verify:migration-expand-only`
 12. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
 13. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
-14. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
-15. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
-16. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
-17. `verify:data-boundary`
-18. `verify:cms-public-sole-entry`
-19. `verify:cms-override-inventory`
-20. `verify:workspace-contract`
-21. `verify:bun-lock-drift`
-22. `verify:eslint`
-23. `verify:shadcn-config`
-24. `typecheck`
-25. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
-26. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
-27. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
-28. `test:oracles` (the oracle laws with the fixed seed), as its own stage
+14. `verify:typescript-programs` (design L9). It reads each program's members from the native compiler and fails unless every tracked TypeScript file has the class and kind of the scope of `tooling/quality/program-inventory.json` that describes it (its own path, else the nearest `dir/**`), every scope describes a file, every tracked `tsconfig` is a program or a named non-program, and every file outside `tests/` is in a program that `bun run typecheck` compiles or under a no-program rule whose kind names why. A product file that only a central test's lint-context program holds fails, even when the record says so. A type-check program is only a workspace whose `typecheck` script is exactly `node ../../tooling/quality/typecheck.mts --noEmit` (with `next typegen && ` in front for a workspace with a `next.config` file) or a config of `typecheck:programs`, and it fails when such a program sets `noCheck`. The one count it compares is the file count of each scope outside `tests/` that is not compiled, so that a new file in `docs/`, `vendor/`, a skill mirror or the factory pack, which no compiler reads, needs a record change that a reviewer sees. Every other count is dated: `node scripts/verify/typescript-programs.mts --write` refreshes the whole record, and its `--check`, which compares every count, runs in no gate.
+15. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
+16. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
+17. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
+18. `verify:data-boundary`
+19. `verify:cms-public-sole-entry`
+20. `verify:cms-override-inventory`
+21. `verify:workspace-contract`
+22. `verify:bun-lock-drift`
+23. `verify:eslint`
+24. `verify:shadcn-config`
+25. `typecheck`
+26. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
+27. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
+28. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
+29. `test:oracles` (the oracle laws with the fixed seed), as its own stage
 
 The shadcn upstream review (`bun run verify:shadcn-diff`) is not a preflight
 stage or a GitHub check. It compares every installed component with the public
@@ -275,7 +276,7 @@ without the network:
    (scoped)
 4. `openspec:validate`, `verify:openspec-deltas`, `verify:oracles` (scoped)
 5. `verify:down-sql-ownership`, `verify:migration-expand-only` (scoped)
-6. `verify:module-mocks`
+6. `verify:module-mocks`, `verify:typescript-programs`
 7. `lint`, the repository lint (`bun run lint`, uncached from the root, as
    pull-request CI runs it)
 8. `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
@@ -462,7 +463,8 @@ bun run openspec:validate
   wrapper and call site in `apps/`, `packages/`, `scripts/` and `tests/`
   matches `tooling/quality/supabase-client-inventory.json`; regenerate it with
   `node scripts/verify/supabase-client-inventory.mts --write`
-  and review the diff) and `bun run verify:module-mocks` (design L6). On a
+  and review the diff), `bun run verify:module-mocks` (design L6) and
+  `bun run verify:typescript-programs` (design L9, described below). On a
   pull request and in the merge queue the `verify:oracles` step sets
   `ORACLE_REVIEW_BASE`, and the check prints a notice on
   the run for each law whose cited file the change edits, so the reviewer
@@ -506,6 +508,30 @@ bun run openspec:validate
   `(vi.mock ?? vi.doMock)(…)` or `Reflect.apply(vi.mock, …)`. Those are ways
   around mock detection, which `docs/ai/rules/code-quality.md` forbids, and a
   review refuses them.
+  `verify:typescript-programs` reads each program's members from the native
+  compiler and fails unless every tracked TypeScript file has the class and
+  kind of the scope of `tooling/quality/program-inventory.json` that describes
+  it (its own path, else the nearest `dir/**`), every scope describes a file,
+  every tracked `tsconfig` is a program or a named non-program, and every file
+  outside `tests/` is in a program that `bun run typecheck` compiles or under a
+  no-program rule whose kind names why. A product file that only a central
+  test's lint-context program holds fails, even when the record says so. A
+  type-check program is only a workspace whose `typecheck` script is exactly
+  `node ../../tooling/quality/typecheck.mts --noEmit` (with `next typegen && `
+  in front for a workspace with a `next.config` file) or a config of
+  `typecheck:programs`; a listed program cannot take that role, and a
+  type-check program that sets `noCheck` fails. The one count it compares is
+  the file count of each scope outside `tests/` that is not compiled
+  (`docs/`, `vendor/`, the skill mirrors and the factory pack today): a file
+  added there is read by no compiler, so the record change shows a reviewer
+  the new file and the reason its kind gives. Other counts are not compared,
+  so a pull request that adds a file to a compiled scope or a scope under
+  `tests/`, or removes one of several files from such a scope, needs no
+  record change; removing the last file of a scope does, since a scope must
+  describe a file. When it fails, fix the program, or run
+  `node scripts/verify/typescript-programs.mts --write` when the new class or
+  file is intended and review the record's diff; that also refreshes the
+  record's dated counts, which `--check` compares and no gate runs.
 - _Why it exists:_ Prevents mirror and specification drift under its own check
   name. `ci-gate` requires it alongside format, lint, typecheck, build, and unit
   tests.
@@ -543,7 +569,7 @@ bun run openspec:validate
 
 ### `typecheck`
 
-- _What it checks:_ Pull requests run Turbo's affected typechecks against the PR base. Other events run `bun run typecheck`. Workspace checks depend on `typecheck:programs` for root configuration, scripts and tooling. See [compiler ownership](guides/typescript-6-readiness.md#programs-outside-the-workspaces).
+- _What it checks:_ Pull requests run Turbo's affected typechecks against the PR base. Other events run `bun run typecheck`. Workspace checks depend on `typecheck:programs` for root configuration, scripts, tooling and the Base UI browser fixture. See [compiler ownership](guides/typescript-6-readiness.md#programs-outside-the-workspaces).
 - _Why it exists:_ Catches type errors that TypeScript strict mode would surface at compile time but not at runtime.
 - _Debug locally:_ Run `bun run typecheck`. Per-app: `bun run typecheck:donor`, `bun run typecheck:admin`, `bun run typecheck:missionary`.
 

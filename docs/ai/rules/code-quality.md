@@ -88,16 +88,16 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
 
 ## Daily Commands
 
-| Command                                                            | Scope and behavior                                                                                                                                                      |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bun run lint`                                                     | Authoritative uncached root gate: typed Oxlint (`lint.mts --typed`) + `lint:residual` + `lint:query` + `lint:ui`. Set `CORE_LINT_PARALLEL=1` on shared machines.        |
-| `bun run lint:fast -- <paths...>`                                  | Untyped Oxlint on explicit paths for rapid edit feedback.                                                                                                               |
-| `bun run fix -- <paths...>`                                        | Applies Oxlint `--fix` and Oxfmt `--write` to explicit paths (refuses the repository root). Always run `bun run typecheck` after auto-fixes.                            |
-| `bun run format` / `bun run format:check`                          | Formats or checks formatting with Oxfmt across the repository (or explicit paths).                                                                                      |
-| `bun run lint:ui` / `bun run lint:query` / `bun run lint:residual` | Runs an individual ESLint bridge directly.                                                                                                                              |
-| `bun run verify:eslint`                                            | Verifies retired `eslint.config.mjs` absence, workspace lint scripts, architecture boundary rules, directive syntax, and design-system health.                          |
-| `bun run verify:comments`                                          | Runs the independent comment-count ratchet (`tooling/eslint-config/comment-baseline.json`); `core/no-comments` runs in Oxlint.                                          |
-| `bun run typecheck` / `bun run typecheck:programs`                 | `typecheck` includes workspace checks and `typecheck:programs` (root config, scripts and tooling), all through the TSRS launcher. Central tests have lint context only. |
+| Command                                                            | Scope and behavior                                                                                                                                                                           |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run lint`                                                     | Authoritative uncached root gate: typed Oxlint (`lint.mts --typed`) + `lint:residual` + `lint:query` + `lint:ui`. Set `CORE_LINT_PARALLEL=1` on shared machines.                             |
+| `bun run lint:fast -- <paths...>`                                  | Untyped Oxlint on explicit paths for rapid edit feedback.                                                                                                                                    |
+| `bun run fix -- <paths...>`                                        | Applies Oxlint `--fix` and Oxfmt `--write` to explicit paths (refuses the repository root). Always run `bun run typecheck` after auto-fixes.                                                 |
+| `bun run format` / `bun run format:check`                          | Formats or checks formatting with Oxfmt across the repository (or explicit paths).                                                                                                           |
+| `bun run lint:ui` / `bun run lint:query` / `bun run lint:residual` | Runs an individual ESLint bridge directly.                                                                                                                                                   |
+| `bun run verify:eslint`                                            | Verifies retired `eslint.config.mjs` absence, workspace lint scripts, architecture boundary rules, directive syntax, and design-system health.                                               |
+| `bun run verify:comments`                                          | Runs the independent comment-count ratchet (`tooling/eslint-config/comment-baseline.json`); `core/no-comments` runs in Oxlint.                                                               |
+| `bun run typecheck` / `bun run typecheck:programs`                 | `typecheck` includes workspace checks and `typecheck:programs` (root config, scripts, tooling and the Base UI fixture), all through the TSRS launcher. Central tests have lint context only. |
 
 Workspace `lint` scripts invoke `node ../../tooling/quality/lint.mts --typed .`
 so `turbo run lint --filter=<pkg>` runs typed Oxlint for that workspace

@@ -44,7 +44,7 @@ const AFFECTED_FILTERS = [
  * runtime -> format -> skills:verify -> verify:phase25-spec -> verify:phase27-spec -> verify:phase28-spec
  * -> openspec:validate -> verify:openspec-deltas -> verify:oracles -> verify:down-sql-ownership
  * -> verify:migration-expand-only -> verify:supabase-client-inventory -> verify:module-mocks
- * -> lint (typed Oxlint and the ESLint bridges) -> verify:comments
+ * -> verify:typescript-programs -> lint (typed Oxlint and the ESLint bridges) -> verify:comments
  * -> verify:service-role-clients -> verify:data-boundary
  * -> verify:cms-public-sole-entry -> verify:cms-override-inventory
  * -> verify:workspace-contract -> verify:bun-lock-drift
@@ -108,6 +108,10 @@ const stages = [
   {
     id: "verify-module-mocks",
     script: "verify:module-mocks",
+  },
+  {
+    id: "verify-typescript-programs",
+    script: "verify:typescript-programs",
   },
   {
     id: "lint",
