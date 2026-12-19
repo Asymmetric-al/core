@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -1376,20 +1376,28 @@ describe("module mock discovery", () => {
   });
 
   it("leaves no temporary folder of the git tree helper behind when its own setup fails", () => {
-    const made = () =>
-      readdirSync(tmpdir()).filter((name) =>
-        name.startsWith("module-mock-git-"),
-      );
+    const parent = tmpdir();
+    const scratch = mkdtempSync(path.join(parent, "module-mock-scratch-"));
 
-    const before = made();
+    try {
+      vi.stubEnv("TMPDIR", scratch);
+      vi.stubEnv("TEMP", scratch);
+      vi.stubEnv("TMP", scratch);
 
-    expect(() =>
-      gitTree({
-        "tests/unit/a.test.ts": "export {};\n",
-        "tests/unit/a.test.ts/b.test.ts": "export {};\n",
-      }),
-    ).toThrow(/EEXIST/);
-    expect(made().filter((name) => !before.includes(name))).toEqual([]);
+      expect(() =>
+        gitTree({
+          "tests/unit/a.test.ts": "export {};\n",
+          "tests/unit/a.test.ts/b.test.ts": "export {};\n",
+        }),
+      ).toThrow(/EEXIST/);
+      expect(readdirSync(scratch)).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+
+      if (path.dirname(scratch) === parent) {
+        rmSync(scratch, { recursive: true, force: true });
+      }
+    }
   });
 
   it("takes a tracked link or submodule from the index listing as an offender and never as a file to read", () => {

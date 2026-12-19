@@ -84,7 +84,8 @@ export function inNativeScratch<T>(
   const inRepository = path.relative(REPO_ROOT, parent);
 
   if (
-    !inRepository.startsWith("..") &&
+    inRepository !== ".." &&
+    !inRepository.startsWith(`..${path.sep}`) &&
     !path.isAbsolute(inRepository) &&
     !inRepository.split(path.sep).includes("node_modules")
   ) {

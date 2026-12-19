@@ -9,7 +9,7 @@ import { inNativeScratch } from "../../setup/native-compiler";
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 describe("the scratch folder of a native compile", () => {
-  it.each(["tests/unit/packages", "packages/database", "."])(
+  it.each(["tests/unit/packages", "packages/database", ".", "..cache"])(
     "refuses %s, a folder in the tracked tree, where a killed run would leave it for format:check to read",
     (folder) => {
       expect(() => inNativeScratch(folder, () => 0)).toThrow(/tracked tree/);
