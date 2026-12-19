@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const EVALUATED = /^(?:-e|-p|-pe|--eval|--print)(?:=|$)/u;
@@ -12,9 +13,11 @@ export function invokedDirectly(
     return false;
   }
 
+  const own = fileURLToPath(moduleUrl);
+
   try {
-    return realpathSync(script) === realpathSync(fileURLToPath(moduleUrl));
+    return realpathSync(script) === realpathSync(own);
   } catch {
-    return false;
+    return path.resolve(script) === own;
   }
 }

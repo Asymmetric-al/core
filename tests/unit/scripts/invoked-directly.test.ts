@@ -19,6 +19,7 @@ const ROOT = path.resolve(import.meta.dirname, "../../..");
 const HELPER = "scripts/lib/invoked-directly.mjs";
 const SCANNED = ["scripts", "tooling"];
 const OWN_DECISION = /process\.argv\[1\]|import\.meta\.main\b|require\.main\b/u;
+const EVERY_OWN_DECISION = new RegExp(OWN_DECISION.source, "gu");
 
 const LEFT_TREES = new Map([
   [
@@ -28,22 +29,40 @@ const LEFT_TREES = new Map([
 ]);
 
 const NOT_ENTRY_CHECKS = new Map([
-  [HELPER, "the one place that reads process.argv[1] for this decision"],
+  [
+    HELPER,
+    {
+      reads: 1,
+      why: "the one place that reads process.argv[1] for this decision",
+    },
+  ],
   [
     "scripts/shadscan-glob.mjs",
-    "a loader hook that reads process.argv[1] to find the scanner it patches, not to decide whether to run",
+    {
+      reads: 2,
+      why: "a loader hook that reads process.argv[1] to find the scanner it patches, not to decide whether to run",
+    },
   ],
   [
     "scripts/document-cutover/assess-document-cutover.ts",
-    "started only by bun, whose import.meta.main it reads, because its acceptance harness (tests/unit/acceptance/issue-2066 and issue-2067, owned by Acceptance) sets process.argv[1] to this file while it imports it",
+    {
+      reads: 3,
+      why: "started only by bun, whose import.meta.main it reads, because its acceptance harness (tests/unit/acceptance/issue-2066 and issue-2067, owned by Acceptance) sets process.argv[1] to this file while it imports it",
+    },
   ],
   [
     "scripts/verify-e2e.mjs",
-    "compares the real paths of both sides itself, and must import only node: built-ins (acceptance constraint C7 of issue 2239, owned by Acceptance)",
+    {
+      reads: 2,
+      why: "compares the real paths of both sides itself, and must import only node: built-ins (acceptance constraint C7 of issue 2239, owned by Acceptance)",
+    },
   ],
   [
     "scripts/refresh-upstream-skills.mjs",
-    "process.argv[1] is inside shell text it writes, where node -e reads its own argument",
+    {
+      reads: 1,
+      why: "process.argv[1] is inside shell text it writes, where node -e reads its own argument",
+    },
   ],
 ]);
 
@@ -114,6 +133,25 @@ describe("a script knows it was started directly", () => {
       expected,
     );
   });
+
+  it("when its own URL names a link to the script that was started", () => {
+    expect(invokedDirectly(pathToFileURL(link).href, script)).toBe(true);
+  });
+
+  it.each([
+    ["the same path", "gone.mjs", true],
+    ["another path", "other.mjs", false],
+  ])(
+    "compares the written paths when its file is no longer there: %s",
+    (_name, started, expected) => {
+      expect(
+        invokedDirectly(
+          pathToFileURL(path.join(folder, "gone.mjs")).href,
+          path.join(folder, "nested", "..", started),
+        ),
+      ).toBe(expected);
+    },
+  );
 
   it.each([
     ["-e", "code"],
@@ -194,12 +232,13 @@ describe("a script knows it was started directly", () => {
       ),
     ).toEqual([]);
 
-    for (const file of NOT_ENTRY_CHECKS.keys()) {
-      expect(
-        OWN_DECISION.test(readFileSync(path.join(ROOT, file), "utf-8")),
+    expect(
+      [...NOT_ENTRY_CHECKS].map(([file]) => [
         file,
-      ).toBe(true);
-    }
+        readFileSync(path.join(ROOT, file), "utf-8").match(EVERY_OWN_DECISION)
+          ?.length ?? 0,
+      ]),
+    ).toEqual([...NOT_ENTRY_CHECKS].map(([file, { reads }]) => [file, reads]));
 
     expect(readFileSync(path.join(ROOT, HELPER), "utf-8")).toContain(
       "realpathSync",
