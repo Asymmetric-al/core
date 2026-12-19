@@ -192,6 +192,44 @@ describe("type-check scripts", () => {
       }
     }
   });
+
+  it("reads a long run of runner options in linear time", () => {
+    const parent = os.tmpdir();
+    const root = mkdtempSync(path.join(parent, "quality-typecheck-scripts-"));
+
+    const manifests = {
+      "package.json": {
+        scripts: {
+          "typecheck:programs":
+            "node tooling/quality/typecheck.mts -p tsconfig.root.json",
+        },
+      },
+      "packages/lib/package.json": {
+        scripts: { lint: `npx ${"--yes ".repeat(28)}eslint .` },
+      },
+    };
+
+    try {
+      for (const [file, manifest] of Object.entries(manifests)) {
+        const destination = path.join(root, file);
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, JSON.stringify(manifest));
+      }
+
+      const started = performance.now();
+
+      const launcherScripts = verifyTypecheckScripts(root, [
+        "packages/lib/package.json",
+      ]);
+
+      expect(launcherScripts).toBe(1);
+      expect(performance.now() - started).toBeLessThan(1000);
+    } finally {
+      if (path.dirname(root) === parent) {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
 });
 
 describe("product compiler and JavaScript API boundary", () => {
