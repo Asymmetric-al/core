@@ -190,6 +190,83 @@ function healthyNeeds(job: WorkflowJob) {
   );
 }
 
+export const FIXED_MEMBERS = {
+  pull_request: [
+    "github.event_name",
+    "github.repository",
+    "github.base_ref",
+    "github.event.pull_request.head.repo.full_name",
+  ],
+  push: [
+    "github.event_name",
+    "github.repository",
+    "github.base_ref",
+    "github.ref",
+    "github.ref_name",
+  ],
+  merge_group: ["github.event_name", "github.repository", "github.base_ref"],
+} as const;
+
+function prune(source: ExprValue, paths: readonly string[][]): ExprValue {
+  if (paths.some((path) => path.length === 0)) {
+    return source;
+  }
+
+  if (!isObject(source) || Array.isArray(source)) {
+    throw new Error("a fixed member is not in the develop scenario");
+  }
+
+  const keys = [...new Set(paths.map(([key]) => key ?? ""))];
+
+  return Object.fromEntries(
+    keys.map((key) => {
+      if (!Object.hasOwn(source, key)) {
+        throw new Error(`the develop scenario has no ${key}`);
+      }
+
+      const below = paths.flatMap(([first, ...rest]) =>
+        first === key ? [rest] : [],
+      );
+
+      return [key, prune(source[key] ?? null, below)];
+    }),
+  );
+}
+
+function fixedMembers(scenario: EventScenario): readonly string[] {
+  const github = scenario.github;
+
+  const event =
+    isObject(github) && !Array.isArray(github) ? github.event_name : undefined;
+
+  return (
+    Object.entries(FIXED_MEMBERS).find(([name]) => name === event)?.[1] ?? []
+  );
+}
+
+function developContext(scenario: EventScenario, job: WorkflowJob) {
+  const ctx = scenarioContext(scenario, healthyNeeds(job));
+
+  const github = prune(
+    scenario.github,
+    fixedMembers(scenario).map((member) => member.split(".").slice(1)),
+  );
+
+  return { ...ctx, contexts: { github, needs: ctx.contexts.needs ?? {} } };
+}
+
+function unprovable(error: unknown): string {
+  const reason = error instanceof Error ? error.message : String(error);
+
+  const member =
+    /^Expression member '([^']+)' is not modelled/.exec(reason)?.[1] ??
+    /^Unknown context '([^']+)' in expression is not modelled/.exec(
+      reason,
+    )?.[1];
+
+  return member === undefined ? reason : `reads ${member}`;
+}
+
 /**
  * A skipped job reports success to branch protection, so a required job's
  * own `if` must hold on every develop event once every job it needs has
@@ -204,15 +281,10 @@ function skipProblems(file: string, id: string, job: WorkflowJob): string[] {
     let runs: boolean;
 
     try {
-      runs = evaluateIfCondition(
-        job.if,
-        scenarioContext(scenario, healthyNeeds(job)),
-      );
+      runs = evaluateIfCondition(job.if, developContext(scenario, job));
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-
       return [
-        `${file} ${id}: job if cannot be shown to run on develop (${reason})`,
+        `${file} ${id}: job if cannot be shown to run on develop (${unprovable(error)})`,
       ];
     }
 
@@ -258,7 +330,7 @@ function neverRuns(step: WorkflowStep, job: WorkflowJob): boolean {
 type StepRun = { runs: boolean } | { error: string };
 
 function stepRuns(scenario: EventScenario, job: WorkflowJob): StepRun[] {
-  const ctx = scenarioContext(scenario, healthyNeeds(job));
+  const ctx = developContext(scenario, job);
   const steps: Record<string, ExprValue> = {};
 
   return (job.steps ?? []).map((step) => {
@@ -272,9 +344,7 @@ function stepRuns(scenario: EventScenario, job: WorkflowJob): StepRun[] {
         }),
       };
     } catch (error) {
-      result = {
-        error: error instanceof Error ? error.message : String(error),
-      };
+      result = { error: unprovable(error) };
     }
 
     if (isString(step.id) && "runs" in result) {

@@ -13,6 +13,7 @@ import {
   API_CONTRACT,
   CI,
   CII,
+  FIXED_MEMBERS,
   LOCAL_SUPABASE,
   REQUIRED_CHECKS,
   requiredCheckProblems,
@@ -483,8 +484,8 @@ describe("requiredCheckProblems (fixtures)", () => {
         /merge_group develop/,
       ],
       [
-        "runs on the develop ref only",
-        "github.ref == 'refs/heads/develop'",
+        "runs on pushes to the develop ref only",
+        "github.event_name == 'push' && github.ref == 'refs/heads/develop'",
         /pull_request same-repo -> develop/,
       ],
     ])("a lint step that %s", (_label, condition, event) => {
@@ -539,6 +540,105 @@ describe("requiredCheckProblems (fixtures)", () => {
           /migrate: step "Verify tenant isolation.*cannot be shown to run on every develop event/,
         ),
       ]);
+    });
+
+    it("pins the members a develop condition may read, by event", () => {
+      expect(FIXED_MEMBERS).toEqual({
+        pull_request: [
+          "github.event_name",
+          "github.repository",
+          "github.base_ref",
+          "github.event.pull_request.head.repo.full_name",
+        ],
+        push: [
+          "github.event_name",
+          "github.repository",
+          "github.base_ref",
+          "github.ref",
+          "github.ref_name",
+        ],
+        merge_group: [
+          "github.event_name",
+          "github.repository",
+          "github.base_ref",
+        ],
+      });
+    });
+
+    describe("a condition that reads a value one develop event does not fix", () => {
+      it.each<[string, string, string, number, string]>([
+        [
+          "1d",
+          API_CONTRACT,
+          "api-contract",
+          1,
+          "github.head_ref != 'renovate/x'",
+        ],
+        [
+          "1d2",
+          CI,
+          "lint",
+          0,
+          `\${{ !startsWith(github.head_ref, 'renovate/') }}`,
+        ],
+        [
+          "1d3",
+          LOCAL_SUPABASE,
+          "local-supabase-auth-mail-a",
+          2,
+          `\${{ !cancelled() && steps.stack.outcome == 'success' && steps.chromium.outcome == 'success' && !startsWith(github.head_ref, 'renovate/') }}`,
+        ],
+        [
+          "1d4",
+          CII,
+          "migrate",
+          3,
+          `\${{ !cancelled() && steps.seed.outcome == 'success' && github.head_ref != 'hotfix' }}`,
+        ],
+        [
+          "1r",
+          CI,
+          "lint",
+          0,
+          `\${{ !contains(github.ref, 'gh-readonly-queue/develop/pr-42-') }}`,
+        ],
+        [
+          "1s2",
+          CI,
+          "lint",
+          0,
+          "github.event_name != 'pull_request' || github.event.pull_request.number != 4242",
+        ],
+        ["the actor", CI, "lint", 0, "github.actor != 'dependabot[bot]'"],
+        ["a variable", CI, "lint", 0, "vars.SKIP_LINT != 'true'"],
+      ])("%s", (_label, file, id, index, condition) => {
+        const problems = problemsAfter((w) => {
+          const step = jobOf(w, file, id).steps?.[index];
+          assert.isDefined(step);
+          step.if = condition;
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            new RegExp(
+              `${id}: step .* cannot be shown to run on every develop event \\(reads (github\\.\\S+|vars)\\)`,
+            ),
+          ),
+        ]);
+      });
+
+      it("a job-level condition on api-contract (1o2)", () => {
+        const problems = problemsAfter((w) => {
+          jobOf(w, API_CONTRACT, "api-contract").if =
+            "github.head_ref != 'renovate/x'";
+        });
+
+        expect(problems).toEqual([
+          expect.stringMatching(
+            /api-contract: job if cannot be shown to run on develop \(reads github\.head_ref\)/,
+          ),
+        ]);
+      });
     });
 
     describe("a step that reads the outcome of an earlier step that does not run", () => {
