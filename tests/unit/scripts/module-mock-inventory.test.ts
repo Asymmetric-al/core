@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -36,30 +37,35 @@ function gitTree(
 ) {
   const root = mkdtempSync(path.join(tmpdir(), "module-mock-git-"));
 
-  for (const [file, source] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    writeFileSync(path.join(root, file), source);
-  }
+  try {
+    for (const [file, source] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), source);
+    }
 
-  for (const [link, target] of Object.entries(links)) {
-    mkdirSync(path.dirname(path.join(root, link)), { recursive: true });
-    symlinkSync(target, path.join(root, link));
-  }
+    for (const [link, target] of Object.entries(links)) {
+      mkdirSync(path.dirname(path.join(root, link)), { recursive: true });
+      symlinkSync(target, path.join(root, link));
+    }
 
-  execFileSync("git", ["init", "-q"], {
-    cwd: root,
-    env: gitEnvironment,
-    stdio: "ignore",
-  });
-  execFileSync(
-    "git",
-    ["add", "--force", "--", ...Object.keys(files), ...Object.keys(links)],
-    {
+    execFileSync("git", ["init", "-q"], {
       cwd: root,
       env: gitEnvironment,
       stdio: "ignore",
-    },
-  );
+    });
+    execFileSync(
+      "git",
+      ["add", "--force", "--", ...Object.keys(files), ...Object.keys(links)],
+      {
+        cwd: root,
+        env: gitEnvironment,
+        stdio: "ignore",
+      },
+    );
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
 
   return root;
 }
@@ -1367,6 +1373,23 @@ describe("module mock discovery", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("leaves no temporary folder of the git tree helper behind when its own setup fails", () => {
+    const made = () =>
+      readdirSync(tmpdir()).filter((name) =>
+        name.startsWith("module-mock-git-"),
+      );
+
+    const before = made();
+
+    expect(() =>
+      gitTree({
+        "tests/unit/a.test.ts": "export {};\n",
+        "tests/unit/a.test.ts/b.test.ts": "export {};\n",
+      }),
+    ).toThrow(/EEXIST/);
+    expect(made().filter((name) => !before.includes(name))).toEqual([]);
   });
 
   it("takes a tracked link or submodule from the index listing as an offender and never as a file to read", () => {
