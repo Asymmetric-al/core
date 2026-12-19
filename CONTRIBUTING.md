@@ -32,10 +32,12 @@ without repairing it. Setup does not start an issue trial.
   `production` is updated only through the intentional release workflow, and
   the canonical repository has no `main` branch; do not create or target one.
 - **Package manager:** `bun` pinned via `package.json#packageManager` and `.bun-version` (currently `bun@1.5.0`). After moving an existing checkout to a new Bun, delete `node_modules/.vite`, `node_modules/.vite-temp` and `node_modules/.vitest-cache` (or reinstall into an empty `node_modules`): Bun 1.5 renames the store's peer-variant folders, and Vitest's old caches still point at the 1.4 ones ("Vitest failed to find the runner"). `bun run setup` and `scripts/setup/*` call `bun run verify:bun-version` so a mismatched local Bun fails fast with upgrade instructions. Apps still run on Node.js via Next.js; Bun is the package manager and script runner, not a replacement Node runtime. Do not set `bunVersion` in app `vercel.json` files.
-- **TypeScript:** application and shared-package checks use local TypeScript 7.
-  The root TypeScript 6 package intentionally supplies the JavaScript API for
-  ESLint/AST tooling and the legacy editor SDK. Root fixture commands use the
-  explicit native alias. See the [compiler ownership guide](docs/guides/typescript-6-readiness.md)
+- **TypeScript:** every type-check gate (the workspaces, the root programs and
+  the Base UI fixture) runs tsrs, the Rust port of the pinned TypeScript 7,
+  through `tooling/quality/typecheck.mts`; Next builds and editors use each
+  workspace's TypeScript 7. The root TypeScript 6 package intentionally
+  supplies the JavaScript API for ESLint/AST tooling and the legacy editor SDK.
+  See the [compiler ownership guide](docs/guides/typescript-6-readiness.md)
   before changing compiler dependencies or editor settings.
 - **Unit coverage:** `bun run test:unit` uses the exact-version supported Vitest V8
   provider. Reports measure imported source under configured filters; zero or
