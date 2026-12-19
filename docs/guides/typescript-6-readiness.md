@@ -20,8 +20,15 @@ historical; this is the current compiler and tsconfig policy.
 Exact tested versions belong to manifests and `bun.lock`. The
 [toolchain verifier](../../scripts/verify/typescript-toolchain.mjs) checks
 installed identities, the root command, all workspace compiler declarations,
-that tsrs ports the pinned release, that no manifest script runs a compiler
-except through the launcher, the parser's physical API resolution and the
+that tsrs ports the pinned release, that no manifest script names `tsc` or
+`tsgo` (behind a wrapper or not; a compiler started under another name, such
+as `tsrs` itself or a file of the `typescript` package, is not refused), that
+each Next app's `typecheck` script is exactly `next typegen && node
+../../tooling/quality/typecheck.mts --noEmit` and the program its
+`tsconfig.json` resolves to reads the four files `next typegen` writes under
+`.next/types/` (the TypeScript API resolves `extends`, `include`, `exclude`
+and the default exclusion of `outDir` over stand-in files with those names),
+the parser's physical API resolution and the
 editor SDK. It runs inside
 `verify:workspace-contract` and therefore normal preflight and CI.
 [Compatibility tests](../../tests/unit/scripts/typescript-toolchain.test.ts)
@@ -56,7 +63,7 @@ upstream parser or editor APIs change.
 The live presets under `tooling/typescript-config/` are authoritative.
 
 - All presets and workspace `lib` overrides include `ES2023.Intl` for `Intl.StringNumericLiteral`. This opts into library declarations without changing the emit target or bringing DOM types into Node-only packages.
-- Each Next app runs `next typegen` before its type check (`node ../../tooling/quality/typecheck.mts --noEmit`). Include `.next/types/**/*.ts`: a declarations-only glob misses the generated route validator.
+- Each Next app runs `next typegen` before its type check (`node ../../tooling/quality/typecheck.mts --noEmit`); the toolchain verifier fails for a workspace with a `next.config.*` file whose `typecheck` script is not exactly `next typegen && node ../../tooling/quality/typecheck.mts --noEmit`, or whose `tsconfig.json` resolves to a program that would not read `routes.d.ts`, `validator.ts`, `cache-life.d.ts` and `root-params.d.ts` under `.next/types/`: no `include` that reaches them, an `exclude` that removes one of them (written here or in a config it extends, as a relative path, a `${configDir}` path or an absolute path inside the repository), or, where no `exclude` is written, an `outDir` that holds them. An absolute path that names a folder above the repository is not judged. Keep `.next/types/**/*.ts` as it is: a declarations-only glob misses the generated route validator, and the verifier refuses it.
 
 - Next and bundled workspaces use `moduleResolution: "bundler"`. Node-first
   emitted packages may use NodeNext when that matches their runtime and exports.

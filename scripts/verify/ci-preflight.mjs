@@ -311,6 +311,8 @@ const STAGE_INPUTS = {
   // finds route handlers, segment config and private capture routes.
   "verify-workspace-contract": [
     /^apps\/[^/]+\/(?:src\/)?app\//,
+    /^apps\/[^/]+\/(?:tsconfig(?:\.[^/]+)?\.json|next\.config\.[cm]?[jt]s)$/,
+    "tooling/typescript-config/",
     "docs/guides/architecture/runtime-map.md",
     "docs/maintenance/modernization/pdf-owner-release.json",
     "docs/maintenance/modernization/pdf-package-provenance.json",
