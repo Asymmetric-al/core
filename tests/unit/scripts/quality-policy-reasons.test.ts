@@ -25,6 +25,29 @@ const defined = (cited: string) =>
 
 const cites = (reason: string) => citation.exec(reason)?.[1] ?? "";
 
+const archived = new Set([
+  "Design 4.1",
+  "Design 4.2",
+  "Design 4.3",
+  "Design 4.4",
+  "Design 4.5",
+  "Design L2",
+  "Design L3",
+  "Design L5",
+  "Design L10",
+  "Decision 6.1",
+  "Decision 6.7",
+  "Decision 6.8",
+  "Decision 6.13",
+  "Decision 6.14",
+  "Decision 6.21",
+  "PL-0",
+  "TS-3",
+]);
+
+const unrecordable = (keys: string[]) =>
+  keys.filter((key) => !archived.has(key) && !/^AL-\d+$/u.test(key));
+
 const adaptationCitation = /^(?:Design 4\.2|Decision 6\.\d+|AL-\d+)$/u;
 
 const ungrounded = (stated: string[]) =>
@@ -224,7 +247,22 @@ describe("the register of cited sources", () => {
     expect(Object.keys(sources).toSorted()).toEqual([...needed].toSorted());
   });
 
-  it("says in trimmed, distinct sentences what each recorded source decided and why", () => {
+  it("holds no id but those the archived change defined and Core issues", () => {
+    expect(unrecordable(Object.keys(sources))).toEqual([]);
+    expect(
+      unrecordable([
+        "Design 4.3",
+        "Design 4.6",
+        "Decision 6.30",
+        "PL-9",
+        "TS-33",
+        "ADR-3",
+        "AL-12",
+      ]),
+    ).toEqual(["Design 4.6", "Decision 6.30", "PL-9", "TS-33", "ADR-3"]);
+  });
+
+  it("keeps each recorded source trimmed, distinct, closed with a period and at least twelve words long", () => {
     const texts = Object.values(sources);
 
     expect(new Set(texts).size).toBe(texts.length);
