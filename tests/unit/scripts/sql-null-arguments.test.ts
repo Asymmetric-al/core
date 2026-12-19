@@ -32,6 +32,8 @@ ${functions}
     };
 ${after}`;
 
+const emptyFunctions = "    Functions: {\n\n    };";
+
 const noRules: SqlArgumentRules = {
   tenantIds: {
     reason: "A tenant id keeps its type.",
@@ -296,6 +298,91 @@ describe("the generator's SQL NULL transform of function arguments", () => {
 
     expect(once).not.toBe(generated(tenantFunctions));
     expect(acceptSqlNullArguments(once, sweeps)).toBe(once);
+  });
+
+  it.each([
+    [
+      "a function typed as something other than an object type",
+      `      odd_alias: OtherFunction;`,
+      "SQL function odd_alias is typed OtherFunction, which is not an object type",
+    ],
+    [
+      "an overload that is not an object type",
+      `      relink_donor:
+        | { Args: { p_donor_id: string }; Returns: Json }
+        | OtherOverload;`,
+      "SQL function relink_donor has a variant typed OtherOverload, which is not an object type",
+    ],
+    [
+      "a variant without Args",
+      `      no_args: { Returns: Json };`,
+      "SQL function no_args has a variant without Args",
+    ],
+    [
+      "Args that are not an object type",
+      `      odd_args: { Args: string; Returns: Json };`,
+      "SQL function odd_args has Args typed string, which is not an object type",
+    ],
+    [
+      "Args written as another empty record than the CLI writes",
+      `      odd_empty: { Args: Record<string, never>; Returns: Json };`,
+      "SQL function odd_empty has Args typed Record<string, never>, which is not an object type",
+    ],
+    [
+      "an argument that is an index signature",
+      `      odd_index: { Args: { [key: string]: string }; Returns: Json };`,
+      "SQL function odd_index has an argument that is not a typed property: [key: string]: string",
+    ],
+    [
+      "an argument without a type",
+      `      odd_untyped: { Args: { p_a; p_b: string }; Returns: Json };`,
+      "SQL function odd_untyped has an argument that is not a typed property: p_a",
+    ],
+    [
+      "a Functions member that is an index signature",
+      `      [name: string]: { Args: { p_a: string }; Returns: Json };`,
+      "Database.public.Functions has a member that is not a typed property: [name: string]",
+    ],
+    [
+      "a Functions member without a type",
+      `      odd_function;`,
+      "Database.public.Functions has a member that is not a typed property: odd_function",
+    ],
+  ])(
+    "refuses %s, naming the function and the shape",
+    (_, functions, message) => {
+      expect(() =>
+        acceptSqlNullArguments(generated(functions), noRules),
+      ).toThrow(message);
+    },
+  );
+
+  it("refuses a Functions entry that is not an object type and a schema without Functions", () => {
+    const typed = generated("").replace(
+      emptyFunctions,
+      "    Functions: PublicFunctions;",
+    );
+
+    const missing = generated("").replace(`${emptyFunctions}\n`, "");
+
+    expect(typed).toContain("Functions: PublicFunctions;");
+    expect(missing).not.toContain("Functions");
+    expect(() => acceptSqlNullArguments(typed, noRules)).toThrow(
+      "Database.public.Functions is typed PublicFunctions, which is not an object type",
+    );
+    expect(() => acceptSqlNullArguments(missing, noRules)).toThrow(
+      "The generated types have no Database.public.Functions",
+    );
+  });
+
+  it("leaves a schema whose Functions the CLI writes as an empty mapped type as it is", () => {
+    const empty = generated("").replace(
+      emptyFunctions,
+      "    Functions: { [_ in never]: never };",
+    );
+
+    expect(empty).toContain("Functions: { [_ in never]: never };");
+    expect(acceptSqlNullArguments(empty, noRules)).toBe(empty);
   });
 
   it("refuses types without a Database.public schema", () => {
