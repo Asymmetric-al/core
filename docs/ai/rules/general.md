@@ -40,7 +40,8 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   pull request into `production`), and `develop` merges only when the
   required checks are green on the exact head. PR readiness is that state,
   read from GitHub, not a local run. A ready pull request goes into the
-  merge queue (**Merge when ready**, or `gh pr merge <number>`):
+  merge queue (**Merge when ready**; from a shell, the `enqueuePullRequest`
+  call in `docs/ci.md`, "Live required checks"):
   GitHub runs the required checks once more on its merge with `develop` and
   merges it when they pass, and refuses a direct merge. Do not update a
   branch only because it is behind `develop`. Routine develop merges do not
@@ -157,7 +158,7 @@ or the test helpers that guard a high-risk area is High. No class skips the
 independent review, and after a named last round only a blocking finding
 holds a merge.
 
-For same-repository pull requests into `develop`, CI compares GitHub’s test merge with its first parent, the `develop` commit for that run’s event. Re-running an older run repeats its answer even if `develop` has advanced. Since 19 December 2026 `develop` merges through the merge queue and no longer makes a branch catch up, so use the class printed on the head you add to the queue, and update the branch first when `develop` has since changed a file the pull request touches (the class reads each changed file whole), the classifier, the protected paths or the scripts it reads. That parent supplies the
+For same-repository pull requests into `develop`, CI compares GitHub’s test merge with its first parent, the `develop` commit for that run’s event. Re-running an older run repeats its answer even if `develop` has advanced. Since 19 December 2026 `develop` merges through the merge queue and no longer makes a branch catch up, so use the class printed on the head you add to the queue, and update the branch first when `develop` has since changed a file the pull request touches (the class reads each changed file whole), the classifier, the protected paths or the scripts it reads. Nothing reads the class again after a pull request joined the queue: when an entry ahead of it changes one of those, take it out of the queue, wait until that entry has merged or left the queue, update the branch and classify it again. That parent supplies the
 classifier, [protected paths and terms](review-risk.json), and workflow and package
 scripts used to identify dependencies. Workflow edits, unknown changes, and other
 base branches receive High. The rule above decides the class and may assign a
