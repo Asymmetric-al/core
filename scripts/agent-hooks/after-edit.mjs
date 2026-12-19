@@ -392,7 +392,7 @@ function notInstalled(root, command) {
   const check = command.tool === "oxlint" ? "lints" : "checks formatting";
 
   return [
-    `${didNot(root, command)}: ${name} is not installed in this checkout. Run bun install: until then this checkout has no Git hooks and only CI ${check}.`,
+    `${didNot(root, command)}: ${name} is not installed in this checkout. Run bun install; CI still ${check}.`,
   ];
 }
 
