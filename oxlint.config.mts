@@ -1033,11 +1033,14 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design L3: no tsconfig.json covers the root configuration files, so TSRS would check them against a non-strict inferred program; typed rules are off there and tsconfig.root.json typechecks them.",
+      "AL-3309: Playwright declares webServer.env with string values while its runner unsets an inherited variable for a key set to undefined, and these three configs clear inherited variables that way, so the assertion is the only form that keeps what their dev servers receive.",
     override: {
-      files: [typescript],
-      excludeFiles: ["*/**"],
-      rules: off(typedRules),
+      files: [
+        "playwright.auth-mail.config.ts",
+        "playwright.guest-giving.config.ts",
+        "playwright.public-release.config.ts",
+      ],
+      rules: { "typescript/no-unsafe-type-assertion": "off" },
     },
   },
 ];

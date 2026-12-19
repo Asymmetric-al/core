@@ -241,7 +241,7 @@ test("retains active product rules that a test preset disables", () => {
 });
 
 test(
-  "turns off exactly the pinned engine's typed rules where no program applies",
+  "turns off exactly the pinned engine's typed rules where no program applies, and in root configuration files only the one named assertion rule",
   { timeout },
   () => {
     const listed = spawnSync(
@@ -277,14 +277,29 @@ test(
       override.files?.includes("tests/fixtures/base-ui-compliance/*.{ts,tsx}"),
     );
 
-    const rootFiles = overrides.find(
-      (override) =>
-        override.files?.includes("**/*.{ts,tsx,mts,cts}") &&
-        override.excludeFiles?.includes("*/**"),
+    const rootFiles = overrides.filter((override) =>
+      override.files?.some((file) => !file.includes("/")),
     );
 
     expect(fixture?.rules).toEqual(typed);
-    expect(rootFiles?.rules).toEqual(typed);
+    expect(typed).toHaveProperty(["typescript/no-unsafe-type-assertion"]);
+    expect(
+      rootFiles.map(({ files, excludeFiles, rules }) => ({
+        files,
+        excludeFiles,
+        rules,
+      })),
+    ).toEqual([
+      {
+        files: [
+          "playwright.auth-mail.config.ts",
+          "playwright.guest-giving.config.ts",
+          "playwright.public-release.config.ts",
+        ],
+        excludeFiles: undefined,
+        rules: { "typescript/no-unsafe-type-assertion": "off" },
+      },
+    ]);
   },
 );
 

@@ -416,6 +416,48 @@ function writeProgram(directory: string, workspace: string) {
   );
 }
 
+const envAssertion =
+  "export const env = process.env as Record<string, string>;\n";
+
+function lintRootFiles(sources: Record<string, string>): Run {
+  const directory = policyFixture();
+
+  directories.push(directory);
+
+  for (const file of [
+    "tsconfig.json",
+    "tsconfig.root.json",
+    "tooling/typescript-config/base.json",
+  ]) {
+    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+    copyFileSync(path.join(root, file), path.join(directory, file));
+  }
+
+  for (const [file, text] of Object.entries(sources)) {
+    if (file.includes("/")) {
+      writeProgram(directory, path.posix.dirname(file));
+    }
+
+    writeFileSync(path.join(directory, file), text);
+  }
+
+  const result = invoke(
+    ["--typed", "--format", "json", ...Object.keys(sources)],
+    directory,
+    path.join(directory, "tooling/quality/lint.mts"),
+  );
+
+  const run = report(result.stdout, result.status);
+
+  return {
+    ...run,
+    findings: run.findings.toSorted(
+      (left, right) =>
+        left.file.localeCompare(right.file) || left.line - right.line,
+    ),
+  };
+}
+
 type Seed = {
   rule: string;
   file: string;
@@ -599,30 +641,17 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "turns typed rules off for root configuration files, which no tsconfig.json covers",
+    "checks root configuration files against tsconfig.root.json and leaves a workspace file in its own program",
     () => {
-      const directory = policyFixture();
+      const probe =
+        'export const readValue = (): Promise<number> => Promise.resolve(42);\n\nreadValue();\n\nconst counts: number[] = [1];\n\nexport const label = counts[0] ? "some" : "none";\n';
 
-      directories.push(directory);
-
-      const floating =
-        "export const readValue = (): Promise<number> => Promise.resolve(42);\n\nreadValue();\n";
-
-      const files = ["probe.config.ts", "packages/probe/promise.ts"];
-
-      writeProgram(directory, "packages/probe");
-
-      for (const file of files) {
-        writeFileSync(path.join(directory, file), floating);
-      }
-
-      const result = invoke(
-        ["--typed", "--format", "json", ...files],
-        directory,
-        path.join(directory, "tooling/quality/lint.mts"),
-      );
-
-      expect(report(result.stdout, result.status)).toEqual({
+      expect(
+        lintRootFiles({
+          "probe.config.ts": probe,
+          "packages/probe/promise.ts": probe,
+        }),
+      ).toEqual({
         status: 1,
         files: 2,
         findings: [
@@ -630,6 +659,58 @@ describe("lint scopes through the real root config", () => {
             file: "packages/probe/promise.ts",
             rule: "typescript/no-floating-promises",
             line: 3,
+          },
+          {
+            file: "probe.config.ts",
+            rule: "typescript/no-floating-promises",
+            line: 3,
+          },
+          {
+            file: "probe.config.ts",
+            rule: "typescript/strict-boolean-expressions",
+            line: 7,
+          },
+        ],
+      });
+    },
+    2 * timeout,
+  );
+
+  it(
+    "turns off only the unsafe assertion rule in the three Playwright configs that clear inherited variables",
+    () => {
+      expect(
+        lintRootFiles({
+          "playwright.guest-giving.config.ts": `${envAssertion}\nexport const readValue = (): Promise<number> => Promise.resolve(42);\n\nreadValue();\n`,
+        }),
+      ).toEqual({
+        status: 1,
+        files: 1,
+        findings: [
+          {
+            file: "playwright.guest-giving.config.ts",
+            rule: "typescript/no-floating-promises",
+            line: 5,
+          },
+        ],
+      });
+    },
+    2 * timeout,
+  );
+
+  it(
+    "reports the unsafe assertion in any other root configuration file",
+    () => {
+      expect(
+        lintRootFiles({ "playwright.probe.config.ts": envAssertion }),
+      ).toEqual({
+        status: 1,
+        files: 1,
+        findings: [
+          {
+            file: "playwright.probe.config.ts",
+            rule: "typescript/no-unsafe-type-assertion",
+            line: 1,
           },
         ],
       });
