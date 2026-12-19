@@ -254,20 +254,22 @@ function unreadRouteTypes(api, root, config) {
   const scratch = mkdtempSync(path.join(tmpdir(), "core-route-types-"));
 
   try {
+    const standIn = path.join(scratch, path.relative(root, path.dirname(file)));
+
     for (const generated of generatedRouteFiles) {
-      const probe = path.join(scratch, generated);
+      const probe = path.join(standIn, generated);
       mkdirSync(path.dirname(probe), { recursive: true });
       writeFileSync(probe, "");
     }
 
     const read = api.readConfigFile(file, api.sys.readFile);
-    const app = path.dirname(file).replaceAll("\\", "/");
-    const standIn = scratch.replaceAll("\\", "/");
+    const tree = root.replaceAll("\\", "/");
+    const mirror = scratch.replaceAll("\\", "/");
 
-    const inStandIn = (specs) =>
+    const inMirror = (specs) =>
       specs?.map((spec) =>
-        spec === app || spec.startsWith(`${app}/`)
-          ? `${standIn}${spec.slice(app.length)}`
+        spec === tree || spec.startsWith(`${tree}/`)
+          ? `${mirror}${spec.slice(tree.length)}`
           : spec,
       );
 
@@ -278,13 +280,13 @@ function unreadRouteTypes(api, root, config) {
       readDirectory: (directory, extensions, excludes, includes, depth) =>
         api.sys
           .readDirectory(
-            scratch,
+            standIn,
             extensions,
-            inStandIn(excludes),
-            inStandIn(includes),
+            inMirror(excludes),
+            inMirror(includes),
             depth,
           )
-          .map((found) => path.join(directory, path.relative(scratch, found))),
+          .map((found) => path.join(directory, path.relative(standIn, found))),
     };
 
     const parsed = read.error

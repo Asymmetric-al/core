@@ -484,15 +484,62 @@ describe("generated route types in an app's program", () => {
       { "tsconfig.json": JSON.stringify({ include: [".next/types/*.ts"] }) },
       read,
     ],
-    [
-      "an exclude of one generated file by name",
+    ...[
+      "**/routes.d.ts",
+      ".next/types/validator.ts",
+      "**/cache-life.d.ts",
+      "**/root-params.d.ts",
+    ].map((name): [string, Record<string, string>, string] => [
+      `an exclude of the generated file ${name} by name`,
       {
         "tsconfig.json": JSON.stringify({
           include: [generated],
-          exclude: ["**/root-params.d.ts"],
+          exclude: [name],
         }),
       },
       unread,
+    ]),
+    [
+      "an exclude of the build folder written from the folder above the app",
+      {
+        "tsconfig.json": JSON.stringify({
+          include: [generated],
+          exclude: ["../web/.next"],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an exclude of every app's build folder in a preset elsewhere",
+      {
+        "tsconfig.json": JSON.stringify({
+          extends: "../../presets/next.json",
+          include: [generated],
+        }),
+        "../../presets/next.json": JSON.stringify({
+          exclude: ["../apps/*/.next"],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an exclude of the folder above the app, written with the config folder",
+      {
+        "tsconfig.json": JSON.stringify({
+          include: [generated],
+          exclude: [`${configFolder}/../**/.next`],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an include list written from the folder above the app",
+      {
+        "tsconfig.json": JSON.stringify({
+          include: ["../web/.next/types/**/*.ts"],
+        }),
+      },
+      read,
     ],
     [
       "a glob that reads only the generated declarations",
