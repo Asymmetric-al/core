@@ -157,7 +157,7 @@ or the test helpers that guard a high-risk area is High. No class skips the
 independent review, and after a named last round only a blocking finding
 holds a merge.
 
-For same-repository pull requests into `develop`, CI compares GitHub’s test merge with its first parent, the `develop` commit for that run’s event. Re-running an older run repeats its answer even if `develop` has advanced. Since 19 December 2026 `develop` merges through the merge queue and no longer makes a branch catch up, so use the class printed on the head you add to the queue, and update the branch first when `develop` has since changed the classifier, the protected paths or the scripts it reads. That parent supplies the
+For same-repository pull requests into `develop`, CI compares GitHub’s test merge with its first parent, the `develop` commit for that run’s event. Re-running an older run repeats its answer even if `develop` has advanced. Since 19 December 2026 `develop` merges through the merge queue and no longer makes a branch catch up, so use the class printed on the head you add to the queue, and update the branch first when `develop` has since changed a file the pull request touches (the class reads each changed file whole), the classifier, the protected paths or the scripts it reads. That parent supplies the
 classifier, [protected paths and terms](review-risk.json), and workflow and package
 scripts used to identify dependencies. Workflow edits, unknown changes, and other
 base branches receive High. The rule above decides the class and may assign a
