@@ -232,6 +232,27 @@ const inDefiningFiles: Probe[] = seams.map(([name, file]) =>
   ),
 );
 
+const unseen: Probe[] = [
+  probe(
+    "apps/admin/lib/seam-unseen-0.ts",
+    "createAuthContextReader",
+    "a name built at run time",
+    'import * as context from "@asym/auth/context";\n\nconst name = ["create", "AuthContextReader"].join("");\nconst members: Record<string, unknown> = context;\n\nexport const seam = Reflect.get(context, name);\nexport const again = members[name];\n',
+  ),
+  probe(
+    "apps/admin/lib/seam-unseen-1.ts",
+    "createAuthContextReader",
+    "a type-only position",
+    'export type Seam =\n  typeof import("@asym/auth/context").createAuthContextReader;\n',
+  ),
+  probe(
+    "apps/admin/lib/seam-unseen-2.ts",
+    "createAuthContextReader",
+    "an export of everything",
+    'export * from "@asym/auth/context";\n',
+  ),
+];
+
 let directory = "";
 let findings: ReturnType<typeof lintSamples> = [];
 
@@ -327,6 +348,13 @@ test("still reports another seam in a defining file", () => {
     ),
   ).toEqual([]);
 });
+
+test.each(unseen)(
+  "does not see $form of $name in the product file $file, which the rulebook leaves to review",
+  ({ file }) => {
+    expect(hitsAt(file)).toEqual([]);
+  },
+);
 
 test("reports nowhere but the product probes and the crossing in a defining file", () => {
   const expected = new Set([...inProduct.map((row) => row.file), crossing]);

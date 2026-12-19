@@ -21,7 +21,11 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   `core-testing/no-test-seam` lets only tests use the seven test seams listed
   in `tooling/quality/no-mock-evasion.mjs`, which build a stand-in auth or
   tenant reader or swap a resource for a whole async context; outside the
-  test paths only the file that defines a seam may use it. Keep reasons for
+  test paths only the file that defines a seam may use it. The rule goes by
+  a seam's name where the source spells it: an import, an export, a member
+  access or a destructured key. A name built at run time (`mod[name]`,
+  `Reflect.get`), a type-only position and an `export *` pass it, so review
+  owns those. Keep reasons for
   overrides and ignores in config data. `bun run verify:eslint` rejects
   per-workspace `eslint.config.mjs` files. It rejects an `.eslintignore`
   file in every folder it checks, because Oxlint reads one at every level.
