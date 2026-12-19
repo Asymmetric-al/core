@@ -385,6 +385,31 @@ describe("the generator's SQL NULL transform of function arguments", () => {
     expect(acceptSqlNullArguments(empty, noRules)).toBe(empty);
   });
 
+  it("leaves a schema whose Functions the CLI writes as an empty mapped type across three lines, as oxfmt keeps it, as it is", () => {
+    const empty = generated("").replace(
+      emptyFunctions,
+      "    Functions: {\n      [_ in never]: never;\n    };",
+    );
+
+    expect(empty).toContain("Functions: {\n      [_ in never]: never;\n    };");
+    expect(acceptSqlNullArguments(empty, noRules)).toBe(empty);
+  });
+
+  it.each([['{ [K in "a"]: never }'], ["{ [_ in never]: string }"]])(
+    "refuses a Functions entry typed as another mapped type, %s",
+    (mapped) => {
+      const typed = generated("").replace(
+        emptyFunctions,
+        `    Functions: ${mapped};`,
+      );
+
+      expect(typed).toContain(`Functions: ${mapped};`);
+      expect(() => acceptSqlNullArguments(typed, noRules)).toThrow(
+        `Database.public.Functions is typed ${mapped}, which is not an object type`,
+      );
+    },
+  );
+
   it("refuses types without a Database.public schema", () => {
     expect(() =>
       acceptSqlNullArguments("export type Other = {};", noRules),

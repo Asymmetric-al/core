@@ -60,8 +60,6 @@ function propertyName(member: ts.PropertySignature): string {
 
 const ARGUMENT_FREE = new Set(["never", "Record<PropertyKey, never>"]);
 
-const NO_FUNCTIONS = "{ [_ in never]: never }";
-
 function propertyNamed(
   literal: ts.TypeLiteralNode,
   name: string,
@@ -94,6 +92,18 @@ function typedProperties(
   });
 }
 
+function isNever(type: ts.TypeNode | undefined): boolean {
+  return type?.kind === ts.SyntaxKind.NeverKeyword;
+}
+
+function isEmptyMappedType(type: ts.TypeNode): boolean {
+  return (
+    ts.isMappedTypeNode(type) &&
+    isNever(type.typeParameter.constraint) &&
+    isNever(type.type)
+  );
+}
+
 function constituents(type: ts.TypeNode): readonly ts.TypeNode[] {
   return ts.isUnionTypeNode(type) ? type.types : [type];
 }
@@ -112,7 +122,7 @@ function declaredFunctions(schema: ts.TypeLiteralNode) {
     throw new Error("The generated types have no Database.public.Functions");
   }
 
-  if (functions.getText() === NO_FUNCTIONS) {
+  if (isEmptyMappedType(functions)) {
     return [];
   }
 
