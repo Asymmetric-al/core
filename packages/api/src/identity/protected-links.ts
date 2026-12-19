@@ -4,7 +4,7 @@ import type {
   Database,
   Json,
   JsonObject,
-  NullableRpcArgs,
+  RpcArgs,
   RpcFunctionName,
 } from "@asym/database/types";
 import { z } from "zod";
@@ -59,7 +59,7 @@ const text = (value: Json | undefined): string | null =>
 
 async function callLinks<FnName extends RpcFunctionName>(
   name: FnName,
-  args: NullableRpcArgs<FnName>,
+  args: RpcArgs<FnName>,
 ): Promise<Database["public"]["Functions"][FnName]["Returns"]> {
   const { client } = getAdminClient();
 
@@ -82,7 +82,7 @@ async function callLinks<FnName extends RpcFunctionName>(
 
 async function answerOf<FnName extends RpcFunctionName>(
   name: FnName,
-  args: NullableRpcArgs<FnName>,
+  args: RpcArgs<FnName>,
 ): Promise<JsonObject> {
   const data = await callLinks(name, args);
   const parsed = jsonObjectSchema.safeParse(data);

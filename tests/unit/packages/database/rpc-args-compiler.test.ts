@@ -445,6 +445,25 @@ export const variantOnlyKey = rpcArgs("apply_contribution_adjustment_locked", {
       expect(errors).toEqual([]);
     });
 
+    it("names the function's own Args RpcArgs and no longer exports NullableRpcArgs, which added no null", () => {
+      const { source, errors } = compileProbe(`
+import type { NullableRpcArgs, RpcArgs } from "@asym/database/types";
+
+type Overloaded = "apply_contribution_adjustment_locked";
+export const plain: Same<
+  RpcArgs<"activate_domain">,
+  Fns["activate_domain"]["Args"]
+> = true;
+export const overloaded: Same<RpcArgs<Overloaded>, Fns[Overloaded]["Args"]> =
+  true;
+export type Gone = NullableRpcArgs<"activate_domain">;
+`);
+
+      expect(errors.map(({ line, code }) => ({ line, code }))).toEqual([
+        { line: at(source, "import type { NullableRpcArgs"), code: 2305 },
+      ]);
+    });
+
     it("checks the helper's body against its result: a body of return {} does not compile", () => {
       const original = repositoryText(RPC);
 

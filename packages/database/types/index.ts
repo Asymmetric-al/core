@@ -187,7 +187,7 @@ export type { JsonObject } from "./json";
 
 export { rpcArgs } from "./rpc";
 
-export type { NullableRpcArgs, RpcFunctionName } from "./rpc";
+export type { RpcArgs, RpcFunctionName } from "./rpc";
 
 export type {
   ApplyImportChunkArgs,
