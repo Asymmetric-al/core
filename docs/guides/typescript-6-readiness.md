@@ -60,7 +60,7 @@ upstream parser or editor APIs change.
 The live presets under `tooling/typescript-config/` are authoritative.
 
 - All presets and workspace `lib` overrides include `ES2023.Intl` for `Intl.StringNumericLiteral`. This opts into library declarations without changing the emit target or bringing DOM types into Node-only packages.
-- Each Next app runs `next typegen` before its type check (`node ../../tooling/quality/typecheck.mts --noEmit`); the toolchain verifier fails for a workspace with a `next.config.*` file whose `typecheck` script does not start that way. Include `.next/types/**/*.ts`: a declarations-only glob misses the generated route validator.
+- Each Next app runs `next typegen` before its type check (`node ../../tooling/quality/typecheck.mts --noEmit`); the toolchain verifier fails for a workspace with a `next.config.*` file whose `typecheck` script is not exactly `next typegen && node ../../tooling/quality/typecheck.mts --noEmit`, or whose `tsconfig.json` does not include `.next/types/**/*.ts`. Keep that glob as it is: a declarations-only glob misses the generated route validator.
 
 - Next and bundled workspaces use `moduleResolution: "bundler"`. Node-first
   emitted packages may use NodeNext when that matches their runtime and exports.
