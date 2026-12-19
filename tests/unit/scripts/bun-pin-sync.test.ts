@@ -43,8 +43,8 @@ const verifierSourcePath = path.join(
   "bun-version.mjs",
 );
 
-/** Official stable pin verified from Bun v1.4.3 release notes and npm `bun@1.4.3`. */
-const VERIFIED_STABLE_BUN = "1.4.3";
+/** Official stable pin verified from the Bun v1.5.0 release (GitHub `bun-v1.5.0`) and its notes. */
+const VERIFIED_STABLE_BUN = "1.5.0";
 const PINNED_TURBO = "2.11.10";
 
 const WORKFLOW_DIR = path.join(repositoryRoot, ".github", "workflows");
