@@ -67,9 +67,9 @@
     "./components/shadcn/rich-text-editor/image-view": "./components/shadcn/rich-text-editor/image-view.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "node ../../tooling/quality/typecheck.mts --noEmit",
     "lint": "node ../../tooling/quality/lint.mts --typed . && node ../../tooling/eslint-config/lint.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../tooling/quality/typecheck.mts --noEmit",
     "lint:query": "node ../../node_modules/eslint/bin/eslint.js --config ../../tooling/quality/eslint-query.config.mjs --no-inline-config --exit-on-fatal-error --max-warnings 0 \"**/*.{ts,tsx}\""
   },
   "dependencies": {
@@ -123,7 +123,7 @@
     "boneyard-js": "1.10.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "typescript": "7.1.0-beta"
+    "typescript": "7.1.2"
   },
   "peerDependencies": {
     "boneyard-js": "1.10.0",

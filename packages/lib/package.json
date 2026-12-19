@@ -55,9 +55,9 @@
     "./cms/public-page-renderer": "./cms/public-page-renderer.tsx"
   },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "node ../../tooling/quality/typecheck.mts --noEmit",
     "lint": "node ../../tooling/quality/lint.mts --typed .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "node ../../tooling/quality/typecheck.mts --noEmit"
   },
   "dependencies": {
     "@asym/auth": "workspace:*",
@@ -77,6 +77,6 @@
   "devDependencies": {
     "@asym/typescript-config": "workspace:*",
     "@types/jsdom": "21.1.7",
-    "typescript": "7.1.0-beta"
+    "typescript": "7.1.2"
   }
 }

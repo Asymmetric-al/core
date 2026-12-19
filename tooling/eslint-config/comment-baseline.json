@@ -2241,7 +2241,7 @@
   "tooling/eslint-config/lint.mjs": 4,
   "tooling/eslint-config/own-api.mjs": 97,
   "tooling/eslint-config/reui-data-grid-exceptions.mjs": 15,
-  "tooling/eslint-config/tenant-navigation.mjs": 69,
+  "tooling/eslint-config/tenant-navigation.mjs": 68,
   "tooling/quality/eslint-query.config.mjs": 1,
   "tooling/quality/lint.mts": 9,
   "vitest.config.mts": 14,

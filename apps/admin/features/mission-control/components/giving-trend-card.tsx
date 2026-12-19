@@ -49,7 +49,7 @@ type TrendPoint = {
   name: string;
   net: number;
   exact: string;
-  soFar: boolean;
+  fillOpacity: number;
 };
 
 const trendPointName = z.object({ name: z.string() });
@@ -74,7 +74,7 @@ function giftWord(count: number): string {
 
 const TrendChart = dynamic<{ data: TrendPoint[]; compact: Intl.NumberFormat }>(
   async () => {
-    const { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } =
+    const { Bar, BarChart, CartesianGrid, XAxis, YAxis } =
       await import("recharts");
 
     function TrendChartInner({
@@ -119,13 +119,7 @@ const TrendChart = dynamic<{ data: TrendPoint[]; compact: Intl.NumberFormat }>(
                   />
                 }
               />
-              <Bar dataKey="net" fill="var(--color-net)" radius={4}>
-                {data.map((point) => (
-                  // The month in progress is lighter, so it never reads as
-                  // a finished month that fell short.
-                  <Cell key={point.name} fillOpacity={point.soFar ? 0.45 : 1} />
-                ))}
-              </Bar>
+              <Bar dataKey="net" fill="var(--color-net)" radius={4} />
             </BarChart>
           </ChartContainer>
         </div>
@@ -277,7 +271,9 @@ export function GivingTrendCard({
       name,
       net: cents / minorUnitsPerMajor,
       exact: formatMoney(cents, currency, "en-US"),
-      soFar: month.soFar,
+      // The month in progress is lighter, so it never reads as
+      // a finished month that fell short.
+      fillOpacity: month.soFar ? 0.45 : 1,
     };
 
     return { month, point };

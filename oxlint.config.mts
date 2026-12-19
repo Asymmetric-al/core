@@ -100,6 +100,16 @@ const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
   },
   {
     reason:
+      "Decision 6.21: a focusable separator is a window splitter, which WAI-ARIA 1.2 counts as a widget, so it keeps its tab stop beside the rule's default tabpanel, while every other non-interactive tab stop stays an error; Oxlint 1.98.0 counts every separator as non-interactive, as eslint-plugin-jsx-a11y does.",
+    rules: {
+      "jsx-a11y/no-noninteractive-tabindex": [
+        "error",
+        { roles: ["tabpanel", "separator"] },
+      ],
+    },
+  },
+  {
+    reason:
       "Design 4.2: a function may name a module constant or class declared below it, because it runs after the module has loaded, while a use in the same scope stays an error; == null is Core's test for null or undefined.",
     rules: {
       "no-use-before-define": ["error", { variables: false, classes: false }],

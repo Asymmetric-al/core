@@ -55,8 +55,7 @@ export const batchRequestSchema = z
   .object({
     actionType: z.enum(["resend_receipt"]),
     confirmationToken: z.string().trim().regex(BATCH_KEY_PATTERN, {
-      message:
-        "The confirmation is not valid. Close the dialog and start again.",
+      error: "The confirmation is not valid. Close the dialog and start again.",
     }),
     reason: z.string().trim().min(3).max(500),
     previewSnapshot: previewSnapshotSchema.optional(),

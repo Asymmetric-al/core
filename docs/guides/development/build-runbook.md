@@ -23,7 +23,8 @@ This runbook defines the canonical build workflow for the Bun + Turborepo monore
 
 Notes:
 
-- Most shared packages define `build` as `tsc --noEmit` (type-check only). Eve
+- Most shared packages define `build` as the TSRS type check
+  (`node ../../tooling/quality/typecheck.mts --noEmit`, type-check only). Eve
   emits runtime artifacts; its qualification boundary is described below.
 - Example: `bunx turbo run build --filter=@asym/ui` now executes the `@asym/ui` package build task.
 - Turbo `build` caching tracks app artifacts (`.next/**`) and package/typecheck artifacts (`dist/**`, `*.tsbuildinfo`).

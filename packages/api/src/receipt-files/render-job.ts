@@ -145,7 +145,7 @@ const claimedFileSchema = claimIdentitySchema
       row.template_version < 2 ||
       receiptFileTemplate(row.template_version) === null ||
       row.replaces_prior !== undefined,
-    { message: "A template-2 claim states whether it replaces a receipt." },
+    { error: "A template-2 claim states whether it replaces a receipt." },
   )
   .transform((row) => ({
     id: row.id,

@@ -57,9 +57,9 @@
     "./visitor-address": "./visitor-address.ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "node ../../tooling/quality/typecheck.mts --noEmit",
     "lint": "node ../../tooling/quality/lint.mts --typed .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "node ../../tooling/quality/typecheck.mts --noEmit"
   },
   "dependencies": {
     "@asym/database": "workspace:*",
@@ -72,6 +72,6 @@
   "devDependencies": {
     "@asym/typescript-config": "workspace:*",
     "@types/react": "19.3.0",
-    "typescript": "7.1.0-beta"
+    "typescript": "7.1.2"
   }
 }

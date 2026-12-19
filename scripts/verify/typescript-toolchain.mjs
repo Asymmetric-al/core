@@ -4,10 +4,21 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
-const nativeVersion = "7.1.0-beta";
+const nativeVersion = "7.1.2";
+
+const launcher = "tooling/quality/typecheck.mts";
+
+const directCompiler =
+  /(?:^|&&|\|\||;)\s*(?:(?:npx|bunx|pnpm exec|bun x)\s+)?(?:tsc|tsgo)\b|typescript(?:\/native)?\/(?:lib\/tsc\.js|bin\/tsc)\b/;
 
 export function validateCompilerToolchain(snapshot) {
-  const { api, native, parser, workspaces } = snapshot;
+  const { api, native, parser, tsrsTypescript, workspaces } = snapshot;
+
+  if (tsrsTypescript !== nativeVersion) {
+    throw new Error(
+      `TSRS must port the pinned TypeScript ${nativeVersion} compiler, not ${tsrsTypescript}`,
+    );
+  }
 
   if (
     api.declared !== "6.0.3" ||
@@ -185,6 +196,36 @@ export function verifyLintBackends(root, workspacePaths) {
   return installed;
 }
 
+export function verifyTypecheckScripts(root, workspacePaths) {
+  let launched = 0;
+
+  for (const file of ["package.json", ...workspacePaths]) {
+    const scripts = readJson(path.join(root, file)).scripts ?? {};
+
+    for (const [name, script] of Object.entries(scripts)) {
+      if (typeof script !== "string") {
+        continue;
+      }
+
+      if (directCompiler.test(script)) {
+        throw new Error(
+          `${file}: script ${name} runs a TypeScript compiler directly; type checks run through ${launcher}`,
+        );
+      }
+
+      if (script.includes(launcher)) {
+        launched += 1;
+      }
+    }
+  }
+
+  if (!launched) {
+    throw new Error(`No script type-checks through ${launcher}`);
+  }
+
+  return launched;
+}
+
 export function verifyCompilerToolchain(root = repoRoot) {
   const rootPackage = readJson(path.join(root, "package.json"));
   const require = createRequire(path.join(root, "package.json"));
@@ -237,6 +278,9 @@ export function verifyCompilerToolchain(root = repoRoot) {
 
   return validateCompilerToolchain({
     tsrs: verifyLintBackends(root, workspacePaths),
+    tsrsTypescript: readJson(path.join(root, "node_modules/tsrs/package.json"))
+      .tsrs?.typescriptVersion,
+    launchedScripts: verifyTypecheckScripts(root, workspacePaths),
     api: {
       declared: rootPackage.devDependencies.typescript,
       installed: api.version,
@@ -273,7 +317,7 @@ if (
   try {
     const snapshot = verifyCompilerToolchain();
     console.log(
-      `TypeScript ${snapshot.native.installed}: ${snapshot.workspaces.length} product workspaces; API/editor/parser ${snapshot.api.installed}; TSRS ${snapshot.tsrs}`,
+      `TypeScript ${snapshot.native.installed}: ${snapshot.workspaces.length} product workspaces; API/editor/parser ${snapshot.api.installed}; TSRS ${snapshot.tsrs} (TypeScript ${snapshot.tsrsTypescript}) checks ${snapshot.launchedScripts} scripts`,
     );
   } catch (error) {
     console.error(error.message);

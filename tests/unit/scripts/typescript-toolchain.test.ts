@@ -20,6 +20,7 @@ import {
   validateCompilerToolchain,
   verifyCompilerToolchain,
   verifyLintBackends,
+  verifyTypecheckScripts,
 } from "../../../scripts/verify/typescript-toolchain.mjs";
 import { listRoots } from "../../../scripts/verify/typescript-programs.mts";
 
@@ -111,6 +112,74 @@ describe("type-aware lint backend ownership", () => {
   });
 });
 
+describe("type-check scripts", () => {
+  const launched = "node ../../tooling/quality/typecheck.mts --noEmit";
+
+  it.each([
+    ["the launcher", launched],
+    ["a direct compiler", "tsc --noEmit"],
+    ["a compiler after typegen", "next typegen && tsc --noEmit"],
+    [
+      "the native compiler file",
+      "node node_modules/@typescript/native/lib/tsc.js -p a.json",
+    ],
+    [
+      "a workspace compiler file",
+      "node node_modules/typescript/lib/tsc.js --noEmit",
+    ],
+    ["a compiler through bunx", "bunx tsc --noEmit"],
+  ])("checks %s", (variant, typecheck) => {
+    const parent = os.tmpdir();
+    const root = mkdtempSync(path.join(parent, "quality-typecheck-scripts-"));
+
+    try {
+      const write = (file: string, value: z.core.util.JSONType) => {
+        const destination = path.join(root, file);
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, JSON.stringify(value));
+      };
+
+      write("package.json", {
+        scripts: {
+          "typecheck:programs":
+            "node tooling/quality/typecheck.mts -p tsconfig.root.json",
+        },
+      });
+      write("packages/lib/package.json", { scripts: { typecheck } });
+
+      let result: ["returned", number] | ["threw", string];
+
+      try {
+        result = [
+          "returned",
+          verifyTypecheckScripts(root, ["packages/lib/package.json"]),
+        ];
+      } catch (error) {
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+
+        result = ["threw", error.message];
+      }
+
+      const refusal = [
+        "threw",
+        expect.stringContaining(
+          "packages/lib/package.json: script typecheck runs a TypeScript compiler directly",
+        ),
+      ];
+
+      expect(result).toEqual(
+        variant === "the launcher" ? ["returned", 2] : refusal,
+      );
+    } finally {
+      if (path.dirname(root) === parent) {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+});
+
 describe("product compiler and JavaScript API boundary", () => {
   const toolchain = z.looseObject({
     api: z.looseObject({
@@ -124,6 +193,7 @@ describe("product compiler and JavaScript API boundary", () => {
       rootCommandMatches: z.boolean(),
     }),
     parser: z.looseObject({ version: z.string() }),
+    tsrsTypescript: z.string(),
     workspaces: z.array(
       z.looseObject({
         path: z.string(),
@@ -203,6 +273,7 @@ describe("product compiler and JavaScript API boundary", () => {
     "parser on native compiler",
     "missing editor SDK",
     "root binary shadowed",
+    "tsrs on another TypeScript",
   ])("rejects %s instead of accepting installation drift", (failure) => {
     const snapshot = toolchain.parse(verifyCompilerToolchain());
     const [first] = snapshot.workspaces;
@@ -253,6 +324,10 @@ describe("product compiler and JavaScript API boundary", () => {
 
     if (failure === "root binary shadowed") {
       snapshot.native.rootCommandMatches = false;
+    }
+
+    if (failure === "tsrs on another TypeScript") {
+      snapshot.tsrsTypescript = `${snapshot.native.installed}-other`;
     }
 
     expect(() => {

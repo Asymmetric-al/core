@@ -1,24 +1,28 @@
 # TypeScript compiler, API and configuration guide
 
-Every compiled application and shared-package workspace uses the qualified native
-TypeScript `7.1.0-beta` (`bun run verify:typescript-toolchain` reports the current count
-and versions). The root retains the supported full TypeScript 6 JavaScript API
+Every compiled application and shared-package workspace pins TypeScript `7.1.2`.
+Every type-check gate runs tsrs `7.1.0`, the Rust port of that release, through
+[`tooling/quality/typecheck.mts`](../../tooling/quality/typecheck.mts)
+(`bun run verify:typescript-toolchain` reports the current count and versions). The root retains the supported full TypeScript 6 JavaScript API
 for AST scripts, typescript-eslint and the legacy editor SDK. The file name is
 historical; this is the current compiler and tsconfig policy.
 
 ## Ownership and installed resolution
 
-| Context                                     | Dependency owner                                                   | Required behavior                                                   |
-| ------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------- |
-| Application and shared-package typechecks   | Each workspace's pinned `typescript`                               | Native TypeScript 7; all product versions agree                     |
-| Root compiler fixtures                      | Root `@typescript/native` alias to the pinned `typescript` package | Root `tsc` and explicit Base UI fixture use the same native release |
-| AST/JSONC scripts and ESLint parser         | Root pinned full `typescript` package                              | Supported TypeScript 6 JavaScript API                               |
-| Legacy Next/editor language-service plugins | Root full `node_modules/typescript/lib` SDK                        | Existing `tsserver.js` remains available                            |
+| Context                                     | Dependency owner                                                   | Required behavior                                                  |
+| ------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Application and shared-package typechecks   | Root pinned `tsrs`, run by `tooling/quality/typecheck.mts`         | Ports the TypeScript release every workspace pins                  |
+| Next build checks and editors               | Each workspace's pinned `typescript`                               | Native TypeScript 7; all product versions agree                    |
+| Type tests and the root `tsc` command       | Root `@typescript/native` alias to the pinned `typescript` package | Microsoft's compiler at the release tsrs ports, checked separately |
+| AST/JSONC scripts and ESLint parser         | Root pinned full `typescript` package                              | Supported TypeScript 6 JavaScript API                              |
+| Legacy Next/editor language-service plugins | Root full `node_modules/typescript/lib` SDK                        | Existing `tsserver.js` remains available                           |
 
 Exact tested versions belong to manifests and `bun.lock`. The
 [toolchain verifier](../../scripts/verify/typescript-toolchain.mjs) checks
 installed identities, the root command, all workspace compiler declarations,
-the parser's physical API resolution and the editor SDK. It runs inside
+that tsrs ports the pinned release, that no manifest script runs a compiler
+except through the launcher, the parser's physical API resolution and the
+editor SDK. It runs inside
 `verify:workspace-contract` and therefore normal preflight and CI.
 [Compatibility tests](../../tests/unit/scripts/typescript-toolchain.test.ts)
 exercise JSONC aliases, TSX parsing and a real native compilation that accepts a
@@ -52,7 +56,7 @@ upstream parser or editor APIs change.
 The live presets under `tooling/typescript-config/` are authoritative.
 
 - All presets and workspace `lib` overrides include `ES2023.Intl` for `Intl.StringNumericLiteral`. This opts into library declarations without changing the emit target or bringing DOM types into Node-only packages.
-- Each Next app runs `next typegen` before `tsc --noEmit`. Include `.next/types/**/*.ts`: a declarations-only glob misses the generated route validator.
+- Each Next app runs `next typegen` before its type check (`node ../../tooling/quality/typecheck.mts --noEmit`). Include `.next/types/**/*.ts`: a declarations-only glob misses the generated route validator.
 
 - Next and bundled workspaces use `moduleResolution: "bundler"`. Node-first
   emitted packages may use NodeNext when that matches their runtime and exports.
@@ -81,8 +85,8 @@ generated `next-env.d.ts` out of version control.
 ## Programs outside the workspaces
 
 `bun run typecheck` runs each workspace's `typecheck` and the root
-`typecheck:programs` task, which compiles three programs with the root native
-compiler: `tsconfig.root.json` (root `*.ts` and `*.mts` configuration),
+`typecheck:programs` task, which type-checks three programs with tsrs through
+the launcher: `tsconfig.root.json` (root `*.ts` and `*.mts` configuration),
 `scripts/tsconfig.json` and `tooling/tsconfig.json` (`**/*.ts` and `**/*.mts`).
 They are Node programs: `types: ["node"]`, `lib` `ES2023` with `ES2023.Intl`, no
 DOM, `noEmit` with `allowImportingTsExtensions`. Keep include patterns literal:
@@ -123,11 +127,12 @@ warnings. Its include list and test scope are unchanged.
 
 Playwright remains configured separately. Scope test globals to their projects;
 Vitest's runtime transformation does not replace product compiler checking.
-The Base UI browser fixture explicitly dispatches the pinned native alias.
+The Base UI browser fixture is type-checked through the launcher before its
+Playwright run.
 
 ## Change verification
 
-To roll back the beta, return the workspace pins, root native alias, lockfile and verifier's expected native version to `7.0.2` together. Retain the Admin type annotations, explicit `lib` entries, route generation and compiler-family tests. Reinstall with `bun install --frozen-lockfile`, then run the verifier and typecheck the affected workspaces. Do not roll back the classic API or change the lint backend.
+To roll back the 19 December upgrade, restore the previous cohort together: `typescript@7.1.0-beta` in the workspace pins and the root native alias, `tsrs` `7.1.0-beta.tsrs7`, Oxlint `1.96.0`, the lockfile and `nativeVersion` in `scripts/verify/typescript-toolchain.mjs`. Keep the launcher, the type-check scripts, that upgrade's code repairs and lint adaptation, the Admin type annotations, explicit `lib` entries, route generation and compiler-family tests. The TSRS version test reads the root pin, so no test changes. Reinstall with `bun install --frozen-lockfile`, then run the verifier, typecheck the affected workspaces and lint. Do not roll back the classic API.
 
 For a new app, extend the existing Next preset, retain `@/*` paths and generated
 Next type includes, declare the same native compiler, and run the app typecheck
