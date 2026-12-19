@@ -4,7 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { z } from "zod";
-import { formatSource } from "../../../scripts/lib/format-source.mts";
+import {
+  SourceFormatError,
+  formatSource,
+} from "../../../scripts/lib/format-source.mts";
 
 test("uses only trusted options; managed content keeps its package order", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "managed-format-"));
@@ -38,9 +41,11 @@ test("uses only trusted options; managed content keeps its package order", async
     await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
 
     for (const profile of ["trusted", "managed"] as const) {
-      await expect(
-        formatSource("sample.ts", "export const =", profile),
-      ).rejects.toThrow(/sample.ts/);
+      const unparsed = formatSource("sample.ts", "export const =", profile);
+
+      await expect(unparsed).rejects.toThrow(/sample.ts/);
+      await expect(unparsed).rejects.toBeInstanceOf(SourceFormatError);
+      await expect(unparsed).rejects.toMatchObject({ kind: "source" });
     }
 
     await cp(
@@ -57,13 +62,16 @@ test("uses only trusted options; managed content keeps its package order", async
       [
         "--input-type=module",
         "-e",
-        'import {formatSource} from "./format-source.mts"; await formatSource("probe.js", "1", "trusted");',
+        'import {formatSource} from "./format-source.mts"; try { await formatSource("probe.js", "1", "trusted"); } catch (error) { console.error(error.name, error.kind, error.message); process.exitCode = 1; }',
       ],
       { cwd: root, encoding: "utf-8" },
     );
 
     expect(missing.status).toBe(1);
     expect(missing.stderr).toMatch(/oxfmt/i);
+    expect(missing.stderr).toMatch(
+      /^SourceFormatError formatter Oxfmt failed for probe\.js: /,
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -238,6 +238,9 @@ const STAGE_INPUT_SAMPLES = {
     "docs/guides/architecture/runtime-map.md",
     "vendor/react-pdf-packages/asym-pdf-editor/package.json",
     "docs/maintenance/modernization/pdf-owner-release.json",
+    "apps/donor/tsconfig.json",
+    "apps/admin/next.config.ts",
+    "tooling/typescript-config/nextjs.json",
   ],
 } satisfies Record<(typeof SCOPED_STAGE_IDS)[number], string[]>;
 

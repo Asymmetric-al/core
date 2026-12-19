@@ -46,6 +46,7 @@ const NEVER_PREFIXES = [
 
 const NEVER_FILES = new Set(["apps/admin/payload-types.ts"]);
 const SUMMARY_PROBLEMS = 8;
+const UNQUOTABLE = /['\u2018-\u201B\p{Cc}]/u;
 export const HOOK_BUDGET_MS = 100_000;
 const MIN_TOOL_MS = 5000;
 
@@ -318,8 +319,15 @@ export function summarizeOxlint(output, root) {
 
   for (const [file, problems] of byFile) {
     const count = problems.length;
+
+    const named = file.startsWith("-") ? `./${file}` : file;
+
+    const fix = UNQUOTABLE.test(file)
+      ? "bun run fix on it"
+      : `bun run fix -- '${named}'`;
+
     lines.push(
-      `${file}: ${count} Oxlint problem${count === 1 ? "" : "s"} (fix or run bun run fix -- ${file} before staging):`,
+      `${file}: ${count} Oxlint problem${count === 1 ? "" : "s"} (fix or run ${fix} before staging):`,
     );
 
     for (const problem of problems.slice(0, SUMMARY_PROBLEMS)) {
@@ -392,7 +400,7 @@ function notInstalled(root, command) {
   const check = command.tool === "oxlint" ? "lints" : "checks formatting";
 
   return [
-    `${didNot(root, command)}: ${name} is not installed in this checkout. Run bun install: until then this checkout has no Git hooks and only CI ${check}.`,
+    `${didNot(root, command)}: ${name} is not installed in this checkout. Run bun install; CI still ${check}.`,
   ];
 }
 

@@ -41,7 +41,7 @@ TypeScript 7 is already in use.
 - Use ECMAScript import attributes (`with`), not legacy import assertions.
 - Keep `stableTypeOrdering` out of normal/default configurations; it is a
   comparison diagnostic for the JavaScript compiler.
-- The product compiler is the exact `typescript@7.1.2` package, pinned in each compiled workspace and through the root `@typescript/native` alias. Every type-check gate runs the exact `tsrs` release that ports it (`7.1.0`) through `tooling/quality/typecheck.mts`. Do not substitute a tag, range, nightly, preview package or `tsgo`, and do not call a compiler directly from a manifest script. Keep the root classic API at `6.0.3`.
+- The product compiler is the exact `typescript@7.1.2` package, pinned in each compiled workspace and through the root `@typescript/native` alias. Every type-check gate runs the exact `tsrs` release that ports it (`7.1.0`) through `tooling/quality/typecheck.mts`. Do not substitute a tag, range, nightly, preview package or `tsgo`, and do not name `tsc` or `tsgo` in a manifest script: `bun run verify:typescript-toolchain` refuses the word, whatever runs it. Keep the root classic API at `6.0.3`.
 - Include `ES2023.Intl` wherever a preset or workspace sets `lib`. An override replaces the inherited list; keep Node-only workspaces free of DOM globals.
 - Do not use blanket `ignoreDeprecations` to conceal configuration problems.
 - Change compiler versions only within an explicitly authorized upgrade.

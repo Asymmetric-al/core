@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -10,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -36,30 +37,35 @@ function gitTree(
 ) {
   const root = mkdtempSync(path.join(tmpdir(), "module-mock-git-"));
 
-  for (const [file, source] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    writeFileSync(path.join(root, file), source);
-  }
+  try {
+    for (const [file, source] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), source);
+    }
 
-  for (const [link, target] of Object.entries(links)) {
-    mkdirSync(path.dirname(path.join(root, link)), { recursive: true });
-    symlinkSync(target, path.join(root, link));
-  }
+    for (const [link, target] of Object.entries(links)) {
+      mkdirSync(path.dirname(path.join(root, link)), { recursive: true });
+      symlinkSync(target, path.join(root, link));
+    }
 
-  execFileSync("git", ["init", "-q"], {
-    cwd: root,
-    env: gitEnvironment,
-    stdio: "ignore",
-  });
-  execFileSync(
-    "git",
-    ["add", "--force", "--", ...Object.keys(files), ...Object.keys(links)],
-    {
+    execFileSync("git", ["init", "-q"], {
       cwd: root,
       env: gitEnvironment,
       stdio: "ignore",
-    },
-  );
+    });
+    execFileSync(
+      "git",
+      ["add", "--force", "--", ...Object.keys(files), ...Object.keys(links)],
+      {
+        cwd: root,
+        env: gitEnvironment,
+        stdio: "ignore",
+      },
+    );
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
 
   return root;
 }
@@ -1366,6 +1372,31 @@ describe("module mock discovery", () => {
       expect(trackedTestFiles(root)).toEqual(["tests/unit/a.test.ts"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves no temporary folder of the git tree helper behind when its own setup fails", () => {
+    const parent = tmpdir();
+    const scratch = mkdtempSync(path.join(parent, "module-mock-scratch-"));
+
+    try {
+      vi.stubEnv("TMPDIR", scratch);
+      vi.stubEnv("TEMP", scratch);
+      vi.stubEnv("TMP", scratch);
+
+      expect(() =>
+        gitTree({
+          "tests/unit/a.test.ts": "export {};\n",
+          "tests/unit/a.test.ts/b.test.ts": "export {};\n",
+        }),
+      ).toThrow(/EEXIST/);
+      expect(readdirSync(scratch)).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+
+      if (path.dirname(scratch) === parent) {
+        rmSync(scratch, { recursive: true, force: true });
+      }
     }
   });
 

@@ -320,7 +320,7 @@ export async function runDeleteComments({
         ? { removed, formatted }
         : null;
     } catch (error_) {
-      if (error_ instanceof SourceFormatError) {
+      if (error_ instanceof SourceFormatError && error_.kind === "formatter") {
         throw error_;
       }
 

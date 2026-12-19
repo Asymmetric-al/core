@@ -1,5 +1,15 @@
-import { existsSync, globSync, readFileSync, realpathSync } from "node:fs";
+import {
+  existsSync,
+  globSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -8,8 +18,21 @@ const nativeVersion = "7.1.2";
 
 const launcher = "tooling/quality/typecheck.mts";
 
-const directCompiler =
-  /(?:^|&&|\|\||;)\s*(?:\w+=\S*\s+)*(?:(?:npx|bunx|pnpm exec|bun x)\s+(?:-[\w-]+(?:=\S+|\s+[^\s-]\S*)?\s+)*)?(?:\S*node_modules\/\.bin\/)?(?:tsc|tsgo)\b|typescript(?:\/native)?\/(?:lib\/tsc\.js|bin\/tsc)\b/;
+const namedCompiler = /\b(?:tsc|tsgo)\b/;
+const noInputs = 18_003;
+
+const generatedRouteTypes = ".next/types/**/*.ts";
+
+const generatedRouteFiles = [
+  ".next/types/routes.d.ts",
+  ".next/types/validator.ts",
+  ".next/types/cache-life.d.ts",
+  ".next/types/root-params.d.ts",
+];
+
+const nextConfigs = ["ts", "mts", "js", "mjs", "cjs"].map(
+  (extension) => `next.config.${extension}`,
+);
 
 export function validateCompilerToolchain(snapshot) {
   const { api, native, parser, tsrsTypescript, workspaces } = snapshot;
@@ -207,9 +230,9 @@ export function verifyTypecheckScripts(root, workspacePaths) {
         continue;
       }
 
-      if (directCompiler.test(script)) {
+      if (namedCompiler.test(script)) {
         throw new Error(
-          `${file}: script ${name} runs a TypeScript compiler directly; type checks run through ${launcher}`,
+          `${file}: script ${name} names a TypeScript compiler (tsc or tsgo); type checks run through ${launcher}`,
         );
       }
 
@@ -224,6 +247,113 @@ export function verifyTypecheckScripts(root, workspacePaths) {
   }
 
   return launched;
+}
+
+function unreadRouteTypes(api, root, config) {
+  const file = path.join(root, config);
+  const scratch = mkdtempSync(path.join(tmpdir(), "core-route-types-"));
+
+  try {
+    const standIn = path.join(scratch, path.relative(root, path.dirname(file)));
+
+    for (const generated of generatedRouteFiles) {
+      const probe = path.join(standIn, generated);
+      mkdirSync(path.dirname(probe), { recursive: true });
+      writeFileSync(probe, "");
+    }
+
+    const read = api.readConfigFile(file, api.sys.readFile);
+    const tree = root.replaceAll("\\", "/");
+    const mirror = scratch.replaceAll("\\", "/");
+
+    const inMirror = (specs) =>
+      specs?.map((spec) =>
+        spec === tree || spec.startsWith(`${tree}/`)
+          ? `${mirror}${spec.slice(tree.length)}`
+          : spec,
+      );
+
+    const host = {
+      useCaseSensitiveFileNames: api.sys.useCaseSensitiveFileNames,
+      fileExists: api.sys.fileExists,
+      readFile: api.sys.readFile,
+      readDirectory: (directory, extensions, excludes, includes, depth) =>
+        api.sys
+          .readDirectory(
+            standIn,
+            extensions,
+            inMirror(excludes),
+            inMirror(includes),
+            depth,
+          )
+          .map((found) => path.join(directory, path.relative(standIn, found))),
+    };
+
+    const parsed = read.error
+      ? { errors: [read.error], fileNames: [] }
+      : api.parseJsonConfigFileContent(read.config, host, path.dirname(file));
+
+    const refused = parsed.errors.filter(
+      (diagnostic) =>
+        diagnostic.category === api.DiagnosticCategory.Error &&
+        diagnostic.code !== noInputs,
+    );
+
+    if (refused.length > 0) {
+      throw new Error(
+        `${config}: ${refused
+          .map((diagnostic) =>
+            api.flattenDiagnosticMessageText(diagnostic.messageText, " "),
+          )
+          .join("; ")}`,
+      );
+    }
+
+    const members = new Set(
+      parsed.fileNames.map((member) =>
+        path.relative(path.dirname(file), member).replaceAll("\\", "/"),
+      ),
+    );
+
+    return generatedRouteFiles.filter((generated) => !members.has(generated));
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+export function verifyRouteTypes(root, workspacePaths) {
+  const api = createRequire(path.join(repoRoot, "package.json"))("typescript");
+
+  const apps = workspacePaths.filter((file) =>
+    nextConfigs.some((config) =>
+      existsSync(path.join(root, path.dirname(file), config)),
+    ),
+  );
+
+  for (const file of apps) {
+    const app = path.dirname(file);
+
+    const expected = `next typegen && node ${path
+      .relative(app, launcher)
+      .replaceAll("\\", "/")} --noEmit`;
+
+    if (readJson(path.join(root, file)).scripts?.typecheck !== expected) {
+      throw new Error(
+        `${file}: script typecheck must be exactly "${expected}", so that the routes are checked against the types Next generates and nothing replaces the result`,
+      );
+    }
+
+    const config = path.join(app, "tsconfig.json").replaceAll("\\", "/");
+    const unread = unreadRouteTypes(api, root, config);
+
+    if (unread.length > 0) {
+      throw new Error(
+        `${config}: the type check must read the route types Next generates (include ${generatedRouteTypes} and exclude none of it); this program would not read ${unread.join(", ")}`,
+      );
+    }
+  }
+
+  return apps.map((file) => file.replaceAll("\\", "/"));
 }
 
 export function verifyCompilerToolchain(root = repoRoot) {
@@ -281,6 +411,7 @@ export function verifyCompilerToolchain(root = repoRoot) {
     tsrsTypescript: readJson(path.join(root, "node_modules/tsrs/package.json"))
       .tsrs?.typescriptVersion,
     launchedScripts: verifyTypecheckScripts(root, workspacePaths),
+    routeTypedApps: verifyRouteTypes(root, workspacePaths),
     api: {
       declared: rootPackage.devDependencies.typescript,
       installed: api.version,
@@ -317,7 +448,7 @@ if (
   try {
     const snapshot = verifyCompilerToolchain();
     console.log(
-      `TypeScript ${snapshot.native.installed}: ${snapshot.workspaces.length} product workspaces; API/editor/parser ${snapshot.api.installed}; TSRS ${snapshot.tsrs} (TypeScript ${snapshot.tsrsTypescript}) checks ${snapshot.launchedScripts} scripts`,
+      `TypeScript ${snapshot.native.installed}: ${snapshot.workspaces.length} product workspaces; API/editor/parser ${snapshot.api.installed}; TSRS ${snapshot.tsrs} (TypeScript ${snapshot.tsrsTypescript}) checks ${snapshot.launchedScripts} scripts; ${snapshot.routeTypedApps.length} apps generate route types first`,
     );
   } catch (error) {
     console.error(error.message);

@@ -52,18 +52,18 @@ function readAtAliasTarget(tsconfigPath: string): string | undefined {
   // `tsconfig.json` is JSONC (comments and trailing commas are legal), so parse
   // it the way `tsc` does rather than with `JSON.parse`. TypeScript asserts
   // that the file name it is handed is already slash-normalized.
-  const { config, error } = ts.parseConfigFileTextToJson(
+  const result = ts.parseConfigFileTextToJson(
     tsconfigPath.replaceAll("\\", "/"),
     tsconfigText,
   );
 
-  if (error) {
+  if (result.error) {
     throw new Error(
-      `Cannot parse ${tsconfigPath} while discovering "@/*" path aliases for Vitest: ${diagnosticText(error)}`,
+      `Cannot parse ${tsconfigPath} while discovering "@/*" path aliases for Vitest: ${diagnosticText(result.error)}`,
     );
   }
 
-  const parsed = TsconfigAtAliasSchema.safeParse(config);
+  const parsed = TsconfigAtAliasSchema.safeParse(result.config);
 
   if (!parsed.success) {
     return undefined;
