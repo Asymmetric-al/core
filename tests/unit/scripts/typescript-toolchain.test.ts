@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -244,7 +245,7 @@ describe("route types before an app's type check", () => {
   const generated = ".next/types/**/*.ts";
   const included = ["next-env.d.ts", "**/*.ts", generated];
   const refusal = "apps/web/package.json: script typecheck must be exactly";
-  const unread = `apps/web/tsconfig.json: include must list ${generated}`;
+  const unread = "apps/web/tsconfig.json: the type check must read";
 
   it.each([
     [
@@ -369,6 +370,136 @@ describe("route types before an app's type check", () => {
       }
 
       expect(result).toEqual(expected);
+    } finally {
+      if (path.dirname(root) === parent) {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+});
+
+describe("generated route types in an app's program", () => {
+  const typecheck =
+    "next typegen && node ../../tooling/quality/typecheck.mts --noEmit";
+
+  const generated = ".next/types/**/*.ts";
+  const unread = "apps/web/tsconfig.json: the type check must read";
+  const read = ["apps/web/package.json"];
+
+  it.each([
+    [
+      "a config with a comment and a trailing comma",
+      {
+        "tsconfig.json": `{ // route types\n "include": ["**/*.ts", "${generated}",], }`,
+      },
+      read,
+    ],
+    [
+      "an include list inherited from the config it extends",
+      {
+        "tsconfig.json": JSON.stringify({ extends: "./tsconfig.base.json" }),
+        "tsconfig.base.json": JSON.stringify({ include: [generated] }),
+      },
+      read,
+    ],
+    [
+      "an exclude list that names other folders",
+      {
+        "tsconfig.json": JSON.stringify({
+          include: [generated],
+          exclude: ["node_modules", ".next/cache", ".next/dev"],
+        }),
+      },
+      read,
+    ],
+    [
+      "an exclude list that removes the generated folder",
+      {
+        "tsconfig.json": JSON.stringify({
+          include: [generated],
+          exclude: [".next/types/**"],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an exclude list that removes the build folder",
+      {
+        "tsconfig.json": JSON.stringify({
+          include: [generated],
+          exclude: ["node_modules", ".next"],
+        }),
+      },
+      unread,
+    ],
+    [
+      "an exclude list inherited from the config it extends",
+      {
+        "tsconfig.json": JSON.stringify({
+          extends: "./tsconfig.base.json",
+          include: [generated],
+        }),
+        "tsconfig.base.json": JSON.stringify({ exclude: ["**/types"] }),
+      },
+      unread,
+    ],
+    [
+      "a glob that reads only the generated declarations",
+      {
+        "tsconfig.json": JSON.stringify({ include: [".next/types/**/*.d.ts"] }),
+      },
+      unread,
+    ],
+    [
+      "a config that is not a configuration file",
+      { "tsconfig.json": "{ include: [" },
+      "apps/web/tsconfig.json: ']' expected.",
+    ],
+    [
+      "a config that extends a file that is not there",
+      {
+        "tsconfig.json": JSON.stringify({
+          extends: "./missing.json",
+          include: [generated],
+        }),
+      },
+      "apps/web/tsconfig.json: Cannot read file",
+    ],
+  ])("checks %s", (_variant, configs, expected) => {
+    const parent = os.tmpdir();
+    const root = mkdtempSync(path.join(parent, "quality-route-program-"));
+    const app = path.join(root, "apps/web");
+
+    try {
+      mkdirSync(app, { recursive: true });
+      writeFileSync(path.join(app, "next.config.ts"), "");
+      writeFileSync(
+        path.join(app, "package.json"),
+        JSON.stringify({ scripts: { typecheck } }),
+      );
+
+      for (const [file, text] of Object.entries(configs)) {
+        writeFileSync(path.join(app, file), text);
+      }
+
+      let result: string[] | string;
+
+      try {
+        result = z
+          .array(z.string())
+          .parse(verifyRouteTypes(root, ["apps/web/package.json"]));
+      } catch (error) {
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+
+        result = error.message.slice(0, expected.length);
+      }
+
+      expect(result).toEqual(expected);
+      expect(readdirSync(app).toSorted()).toEqual(
+        ["next.config.ts", "package.json", ...Object.keys(configs)].toSorted(),
+      );
     } finally {
       if (path.dirname(root) === parent) {
         rmSync(root, { recursive: true, force: true });

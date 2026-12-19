@@ -24,8 +24,10 @@ that tsrs ports the pinned release, that no manifest script names `tsc` or
 `tsgo` (behind a wrapper or not; a compiler started under another name, such
 as `tsrs` itself or a file of the `typescript` package, is not refused), that
 each Next app's `typecheck` script is exactly `next typegen && node
-../../tooling/quality/typecheck.mts --noEmit` and its `tsconfig.json` includes
-`.next/types/**/*.ts`, the parser's physical API resolution and the
+../../tooling/quality/typecheck.mts --noEmit` and the program its
+`tsconfig.json` resolves to reads the generated route types (the TypeScript
+API resolves `extends`, `include` and `exclude` over stand-in files under
+`.next/types/`), the parser's physical API resolution and the
 editor SDK. It runs inside
 `verify:workspace-contract` and therefore normal preflight and CI.
 [Compatibility tests](../../tests/unit/scripts/typescript-toolchain.test.ts)
@@ -60,7 +62,7 @@ upstream parser or editor APIs change.
 The live presets under `tooling/typescript-config/` are authoritative.
 
 - All presets and workspace `lib` overrides include `ES2023.Intl` for `Intl.StringNumericLiteral`. This opts into library declarations without changing the emit target or bringing DOM types into Node-only packages.
-- Each Next app runs `next typegen` before its type check (`node ../../tooling/quality/typecheck.mts --noEmit`); the toolchain verifier fails for a workspace with a `next.config.*` file whose `typecheck` script is not exactly `next typegen && node ../../tooling/quality/typecheck.mts --noEmit`, or whose `tsconfig.json` does not include `.next/types/**/*.ts`. Keep that glob as it is: a declarations-only glob misses the generated route validator.
+- Each Next app runs `next typegen` before its type check (`node ../../tooling/quality/typecheck.mts --noEmit`); the toolchain verifier fails for a workspace with a `next.config.*` file whose `typecheck` script is not exactly `next typegen && node ../../tooling/quality/typecheck.mts --noEmit`, or whose `tsconfig.json` resolves to a program that would not read the generated route types: an `include` without `.next/types/**/*.ts`, an `exclude` that removes them, here or in a config it extends. Keep that glob as it is: a declarations-only glob misses the generated route validator, and the verifier refuses it.
 
 - Next and bundled workspaces use `moduleResolution: "bundler"`. Node-first
   emitted packages may use NodeNext when that matches their runtime and exports.

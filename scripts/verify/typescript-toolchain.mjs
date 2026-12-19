@@ -1,5 +1,15 @@
-import { existsSync, globSync, readFileSync, realpathSync } from "node:fs";
+import {
+  existsSync,
+  globSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -9,8 +19,15 @@ const nativeVersion = "7.1.2";
 const launcher = "tooling/quality/typecheck.mts";
 
 const namedCompiler = /\b(?:tsc|tsgo)\b/;
+const noInputs = 18_003;
 
 const generatedRouteTypes = ".next/types/**/*.ts";
+
+const generatedRouteFiles = [
+  ".next/types/routes.d.ts",
+  ".next/types/validator.ts",
+  ".next/types/app/page.ts",
+];
 
 const nextConfigs = ["ts", "mts", "js", "mjs", "cjs"].map(
   (extension) => `next.config.${extension}`,
@@ -231,7 +248,64 @@ export function verifyTypecheckScripts(root, workspacePaths) {
   return launched;
 }
 
+function unreadRouteTypes(api, root, config) {
+  const file = path.join(root, config);
+  const scratch = mkdtempSync(path.join(tmpdir(), "core-route-types-"));
+
+  try {
+    for (const generated of generatedRouteFiles) {
+      const probe = path.join(scratch, generated);
+      mkdirSync(path.dirname(probe), { recursive: true });
+      writeFileSync(probe, "");
+    }
+
+    const read = api.readConfigFile(file, api.sys.readFile);
+
+    const host = {
+      useCaseSensitiveFileNames: api.sys.useCaseSensitiveFileNames,
+      fileExists: api.sys.fileExists,
+      readFile: api.sys.readFile,
+      readDirectory: (directory, extensions, excludes, includes, depth) =>
+        api.sys
+          .readDirectory(scratch, extensions, excludes, includes, depth)
+          .map((found) => path.join(directory, path.relative(scratch, found))),
+    };
+
+    const parsed = read.error
+      ? { errors: [read.error], fileNames: [] }
+      : api.parseJsonConfigFileContent(read.config, host, path.dirname(file));
+
+    const refused = parsed.errors.filter(
+      (diagnostic) =>
+        diagnostic.category === api.DiagnosticCategory.Error &&
+        diagnostic.code !== noInputs,
+    );
+
+    if (refused.length > 0) {
+      throw new Error(
+        `${config}: ${refused
+          .map((diagnostic) =>
+            api.flattenDiagnosticMessageText(diagnostic.messageText, " "),
+          )
+          .join("; ")}`,
+      );
+    }
+
+    const members = new Set(
+      parsed.fileNames.map((member) =>
+        path.relative(path.dirname(file), member).replaceAll("\\", "/"),
+      ),
+    );
+
+    return generatedRouteFiles.filter((generated) => !members.has(generated));
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 export function verifyRouteTypes(root, workspacePaths) {
+  const api = createRequire(path.join(repoRoot, "package.json"))("typescript");
+
   const apps = workspacePaths.filter((file) =>
     nextConfigs.some((config) =>
       existsSync(path.join(root, path.dirname(file), config)),
@@ -252,11 +326,11 @@ export function verifyRouteTypes(root, workspacePaths) {
     }
 
     const config = path.join(app, "tsconfig.json").replaceAll("\\", "/");
-    const { include } = readJson(path.join(root, config));
+    const unread = unreadRouteTypes(api, root, config);
 
-    if (!(Array.isArray(include) && include.includes(generatedRouteTypes))) {
+    if (unread.length > 0) {
       throw new Error(
-        `${config}: include must list ${generatedRouteTypes}, or the type check does not read the route types Next generates`,
+        `${config}: the type check must read the route types Next generates (include ${generatedRouteTypes} and exclude none of it); this program would not read ${unread.join(", ")}`,
       );
     }
   }
