@@ -78,7 +78,7 @@ concurrency:
   queue: max
 
 env:
-  BUN_VERSION: "1.4.3"
+  BUN_VERSION: "1.5.0"
   NODE_VERSION: "24.22.3"
 
 jobs:
