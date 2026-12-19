@@ -904,6 +904,61 @@ function blockingProblems(
   return problems;
 }
 
+function contextOf(id: string, job: WorkflowJob): string {
+  return isString(job.name) ? job.name : id;
+}
+
+function hasMatrix(job: WorkflowJob): boolean {
+  const strategy: unknown = job.strategy;
+
+  return isObject(strategy) && !Array.isArray(strategy) && "matrix" in strategy;
+}
+
+function contextProblems(workflows: Workflows): string[] {
+  const problems: string[] = [];
+  const guarded = new Map<string, string>();
+
+  for (const [file, required] of Object.entries(REQUIRED_CHECKS)) {
+    for (const id of required) {
+      guarded.set(id, file);
+      const job = workflows[file]?.jobs?.[id];
+
+      if (job === undefined) {
+        continue;
+      }
+
+      const context = contextOf(id, job);
+
+      if (context !== id) {
+        problems.push(
+          `${file} ${id}: reports the context ${JSON.stringify(context)}, not ${JSON.stringify(id)}`,
+        );
+      }
+
+      if (hasMatrix(job)) {
+        problems.push(
+          `${file} ${id}: has a strategy.matrix, so it reports one context per value, not ${JSON.stringify(id)}`,
+        );
+      }
+    }
+  }
+
+  for (const [file, doc] of Object.entries(workflows)) {
+    for (const [id, job] of Object.entries(doc.jobs ?? {})) {
+      const context = contextOf(id, job);
+      const owner = guarded.get(context);
+
+      if (owner !== undefined && !(owner === file && context === id)) {
+        problems.push(
+          `${file} ${id}: also reports the required context ${JSON.stringify(context)}`,
+        );
+      }
+    }
+  }
+
+  return problems;
+}
+
 /** Problems that would let a required check pass while its work failed. */
 export function requiredCheckProblems(workflows: Workflows): string[] {
   const problems: string[] = [];
@@ -932,6 +987,8 @@ export function requiredCheckProblems(workflows: Workflows): string[] {
       problems.push(...gateProblems(gate, gateId, job, jobs));
     }
   }
+
+  problems.push(...contextProblems(workflows));
 
   return problems;
 }

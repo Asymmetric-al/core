@@ -4,7 +4,7 @@
  * reads the workflow structure, so comments, reordering and new steps pass,
  * while making a required job non-blocking fails.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { assert, describe, expect, it } from "vitest";
@@ -1087,6 +1087,104 @@ describe("requiredCheckProblems (fixtures)", () => {
     });
   });
 
+  describe("a required context is reported by another job", () => {
+    const shadow = { steps: [{ run: "echo ok" }] };
+
+    it("api-contract renamed and a trivial job named api-contract (4c2)", () => {
+      const problems = problemsAfter((w) => {
+        const doc = w[API_CONTRACT];
+        assert.isDefined(doc?.jobs);
+        jobOf(w, API_CONTRACT, "api-contract").name = "api-contract-real";
+        doc.jobs["api-contract-shadow"] = { ...shadow, name: "api-contract" };
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /api-contract\.yml api-contract: reports the context "api-contract-real", not "api-contract"/,
+        ),
+        expect.stringMatching(
+          /api-contract\.yml api-contract-shadow: also reports the required context "api-contract"/,
+        ),
+      ]);
+    });
+
+    it("ci-gate renamed and a job after it named ci-gate (4c3)", () => {
+      const problems = problemsAfter((w) => {
+        const doc = w[CI];
+        assert.isDefined(doc?.jobs);
+        jobOf(w, CI, "ci-gate").name = "ci-gate-real";
+        doc.jobs["ci-gate-shadow"] = {
+          ...shadow,
+          name: "ci-gate",
+          needs: ["ci-gate"],
+          if: "always()",
+        };
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /ci\.yml ci-gate: reports the context "ci-gate-real", not "ci-gate"/,
+        ),
+        expect.stringMatching(
+          /ci\.yml ci-gate-shadow: also reports the required context "ci-gate"/,
+        ),
+      ]);
+    });
+
+    it("smoke renamed and a job smoke in another workflow file (4c4)", () => {
+      const problems = problemsAfter((w) => {
+        jobOf(w, CII, "smoke").name = "smoke-real";
+        w[".github/workflows/fake.yml"] = parseWorkflowSource(
+          "jobs:\n  smoke:\n    steps:\n      - run: echo ok\n",
+        );
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /ci-integration\.yml smoke: reports the context "smoke-real", not "smoke"/,
+        ),
+        expect.stringMatching(
+          /fake\.yml smoke: also reports the required context "smoke"/,
+        ),
+      ]);
+    });
+
+    it("a guarded job renamed by name:", () => {
+      const problems = problemsAfter((w) => {
+        jobOf(w, LOCAL_SUPABASE, "local-supabase-auth-mail-b").name =
+          "Auth mail B";
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /local-supabase-auth-mail-b: reports the context "Auth mail B", not "local-supabase-auth-mail-b"/,
+        ),
+      ]);
+    });
+
+    it("a guarded job with a matrix", () => {
+      const problems = problemsAfter((w) => {
+        Object.assign(jobOf(w, API_CONTRACT, "api-contract"), {
+          strategy: { matrix: { shard: [1] } },
+        });
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /api-contract: has a strategy\.matrix, so it reports one context per value/,
+        ),
+      ]);
+    });
+
+    it("a guarded job whose name is its id", () => {
+      const problems = problemsAfter((w) => {
+        jobOf(w, CII, "migrate").name = "migrate";
+      });
+
+      expect(problems).toEqual([]);
+    });
+  });
+
   describe("a required job id disappears", () => {
     it.each([
       [CII, "smoke"],
@@ -1125,32 +1223,55 @@ describe("requiredCheckProblems (fixtures)", () => {
   });
 });
 
-describe("the real workflows", () => {
-  it("every required check on develop stays blocking", () => {
-    const workflows: Workflows = {
-      [CI]: loadWorkflowDocument(CI),
-      [CII]: { ...loadWorkflowDocument(CII), jobs: loadWorkflowJobs(CII) },
-      [API_CONTRACT]: loadWorkflowDocument(API_CONTRACT),
-      [LOCAL_SUPABASE]: loadWorkflowDocument(LOCAL_SUPABASE),
-    };
+const WORKFLOW_DIR = ".github/workflows";
 
-    expect(requiredCheckProblems(workflows)).toEqual([]);
+const realWorkflows = (): Workflows =>
+  Object.fromEntries(
+    readdirSync(WORKFLOW_DIR)
+      .filter((file) => /\.ya?ml$/.test(file))
+      .map((file) => {
+        const at = `${WORKFLOW_DIR}/${file}`;
+        const doc = loadWorkflowDocument(at);
+
+        return [at, at === CII ? { ...doc, jobs: loadWorkflowJobs(CII) } : doc];
+      }),
+  );
+
+describe("the real workflows", () => {
+  it("reads every workflow file, the four that hold required checks among them", () => {
+    expect(Object.keys(realWorkflows())).toEqual(
+      expect.arrayContaining([CI, CII, API_CONTRACT, LOCAL_SUPABASE]),
+    );
+    expect(Object.keys(realWorkflows()).length).toBeGreaterThan(4);
+  });
+
+  it("every required check on develop stays blocking", () => {
+    expect(requiredCheckProblems(realWorkflows())).toEqual([]);
+  });
+
+  it("a job of another real workflow named after a required context", () => {
+    const workflows = realWorkflows();
+    const release = workflows[`${WORKFLOW_DIR}/release.yml`]?.jobs?.marker;
+    assert.isDefined(release);
+    release.name = "migrate";
+
+    expect(requiredCheckProblems(workflows)).toEqual([
+      expect.stringMatching(
+        /release\.yml marker: also reports the required context "migrate"/,
+      ),
+    ]);
   });
 
   it("the lint step of ci.yml scoped away from pull requests (#3309 item 13)", () => {
-    const ci = loadWorkflowDocument(CI);
-    const step = ci.jobs?.lint?.steps?.find((s) => s.run === "bun run lint");
+    const workflows = realWorkflows();
+    const lint = workflows[CI]?.jobs?.lint;
+
+    const step = lint?.steps?.find((s) => s.run === "bun run lint");
+
     assert.isDefined(step);
     step.if = "github.event_name != 'pull_request'";
 
-    expect(
-      requiredCheckProblems({
-        [CI]: ci,
-        [CII]: { ...loadWorkflowDocument(CII), jobs: loadWorkflowJobs(CII) },
-        [API_CONTRACT]: loadWorkflowDocument(API_CONTRACT),
-        [LOCAL_SUPABASE]: loadWorkflowDocument(LOCAL_SUPABASE),
-      }),
-    ).toEqual([
+    expect(requiredCheckProblems(workflows)).toEqual([
       expect.stringMatching(
         /ci\.yml lint: step .* is skipped on pull_request same-repo -> develop/,
       ),
