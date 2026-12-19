@@ -533,7 +533,7 @@ describe("edit hook reports", () => {
 
   it("summarizes lint errors in a few lines", () => {
     expect(summarizeOxlint(report, ROOT)).toEqual([
-      "apps/donor/app/page.tsx: 2 Oxlint problems (fix or run bun run fix -- apps/donor/app/page.tsx before staging):",
+      "apps/donor/app/page.tsx: 2 Oxlint problems (fix or run bun run fix -- 'apps/donor/app/page.tsx' before staging):",
       "  3:7 eslint(no-unused-vars) 'x' is defined but never used.",
       "  9:2 core(no-comments) Do not add comments to source files.",
     ]);
@@ -560,7 +560,7 @@ describe("edit hook reports", () => {
     });
 
     expect(summarizeOxlint(mixed, ROOT)).toEqual([
-      "packages/api/src/a.ts: 2 Oxlint problems (fix or run bun run fix -- packages/api/src/a.ts before staging):",
+      "packages/api/src/a.ts: 2 Oxlint problems (fix or run bun run fix -- 'packages/api/src/a.ts' before staging):",
       "  1:1 eslint(no-unused-vars) 'path' is defined but never used.",
       "  5:3 typescript(no-explicit-any) Unexpected any. Specify a different type.",
     ]);
@@ -579,6 +579,81 @@ describe("edit hook reports", () => {
     expect(lines.length).toBeLessThanOrEqual(10);
     expect(lines.at(-1)).toMatch(/22 more/);
   });
+
+  const oneProblem = (filename: string) =>
+    JSON.stringify({
+      diagnostics: [
+        {
+          filename,
+          severity: "error",
+          code: "eslint(no-undef)",
+          message: "x",
+          labels: [{ span: { line: 1, column: 1, offset: 0, length: 1 } }],
+        },
+      ],
+    });
+
+  it.each([
+    ["a route group", "apps/donor/app/(public)/page.tsx"],
+    ["a dynamic segment", "apps/admin/app/(app)/contacts/[id]/page.tsx"],
+  ])("quotes the path of %s in the fix command", (_case, file) => {
+    expect(summarizeOxlint(oneProblem(file), ROOT)[0]).toBe(
+      `${file}: 1 Oxlint problem (fix or run bun run fix -- '${file}' before staging):`,
+    );
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "prints a fix command that bash parses and that names exactly the file",
+    () => {
+      for (const file of [
+        "apps/donor/app/(public)/page.tsx",
+        "apps/admin/app/(app)/contacts/[id]/page.tsx",
+        "apps/donor/app/[...slug]/@modal/page.tsx",
+        'scripts/a b/$HOME/`id`/\\x/"q"/!1/*.ts',
+      ]) {
+        const [line] = summarizeOxlint(oneProblem(file), ROOT);
+
+        const command =
+          /\(fix or run (bun run fix -- .+) before staging\):$/u.exec(
+            line,
+          )?.[1];
+
+        expect(command).toBeDefined();
+        expect(
+          spawnSync("bash", ["-n", "-c", String(command)], {
+            encoding: "utf-8",
+          }).status,
+        ).toBe(0);
+
+        const words = spawnSync(
+          "bash",
+          ["-c", `bun() { printf '%s\\0' "$@"; }; ${command}`],
+          { encoding: "utf-8" },
+        );
+
+        expect(words.status).toBe(0);
+        expect(words.stdout.split("\0").slice(0, -1)).toEqual([
+          "run",
+          "fix",
+          "--",
+          file,
+        ]);
+      }
+    },
+  );
+
+  it.each([
+    ["a single quote", "apps/donor/app/it's/page.tsx"],
+    ["a typographic quote", "apps/donor/app/it\u2019s/page.tsx"],
+    ["a line break", "apps/donor/app/a\nb.tsx"],
+  ])(
+    "prints no fix command for a path with %s, which no one quoting serves bash, zsh and PowerShell",
+    (_case, file) => {
+      expect(summarizeOxlint(oneProblem(file), ROOT)[0]).toBe(
+        `${file}: 1 Oxlint problem (fix or run bun run fix on it before staging):`,
+      );
+    },
+  );
 
   it("reports nothing for a clean file or unreadable output", () => {
     expect(summarizeOxlint(JSON.stringify({ diagnostics: [] }), ROOT)).toEqual(
