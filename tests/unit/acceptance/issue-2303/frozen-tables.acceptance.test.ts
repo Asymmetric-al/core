@@ -214,21 +214,23 @@ describe("#2303 criterion 4: all five tables are wrapped by deepFreeze at declar
     },
   );
 
-  it("criterion 4: the capability files compile clean and Capability, BundleKey and GrantSubjectKey are unchanged", () => {
-    const union = (xs: string[]) =>
-      xs.map((x) => JSON.stringify(x)).join(" | ");
+  describe.each(H.COMPILERS)("under %s", (_compiler, typecheck) => {
+    it("criterion 4: the capability files compile clean and Capability, BundleKey and GrantSubjectKey are unchanged", () => {
+      const union = (xs: string[]) =>
+        xs.map((x) => JSON.stringify(x)).join(" | ");
 
-    const probe = [
-      'import type { Capability } from "./registry";',
-      'import type { BundleKey, GrantSubjectKey } from "./bundles";',
-      "type Eq<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;",
-      `export const c: Eq<Capability, ${union(H.ALL)}> = true;`,
-      `export const b: Eq<BundleKey, ${union(Object.keys(H.BUNDLES))}> = true;`,
-      `export const s: Eq<GrantSubjectKey, ${union(H.SUBJECTS)}> = true;`,
-    ].join("\n");
+      const probe = [
+        'import type { Capability } from "./registry";',
+        'import type { BundleKey, GrantSubjectKey } from "./bundles";',
+        "type Eq<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;",
+        `export const c: Eq<Capability, ${union(H.ALL)}> = true;`,
+        `export const b: Eq<BundleKey, ${union(Object.keys(H.BUNDLES))}> = true;`,
+        `export const s: Eq<GrantSubjectKey, ${union(H.SUBJECTS)}> = true;`,
+      ].join("\n");
 
-    const diags = H.typecheck({ "acc2303-types.ts": probe });
-    expect(diags.filter(H.inCapDir)).toEqual([]);
+      const diags = typecheck({ "acc2303-types.ts": probe });
+      expect(diags.filter(H.inCapDir)).toEqual([]);
+    });
   });
 });
 

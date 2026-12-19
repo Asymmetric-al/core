@@ -159,20 +159,33 @@ test("uses denied vi mock methods", async () => {
           .filter((row) => row.filename === file)
           .map((row) => row.code);
 
-      expect(byFile("tests/unit/mk1-evasion-alias.test.ts")).toEqual([
-        "core-testing(no-mock-evasion)",
-        "anti-slop(no-module-mocking)",
-        "core-testing(no-mock-evasion)",
-        "anti-slop(no-module-mocking)",
-        "core-testing(no-mock-evasion)",
-        "core-testing(no-mock-evasion)",
-        "core-testing(no-mock-evasion)",
-        "core-testing(no-mock-evasion)",
-        "core-testing(no-mock-evasion)",
-        "core-testing(no-mock-evasion)",
-        "core-testing(no-mock-evasion)",
-        "core-testing(no-mock-evasion)",
-        "core-testing(no-mock-evasion)",
+      const placedInFile = (file: string) =>
+        diagnostics
+          .filter((row) => row.filename === file)
+          .map((row) =>
+            [
+              ...row.labels.map(({ span }) => `${span.line}:${span.column}`),
+              row.code,
+            ].join(" "),
+          )
+          .toSorted((left, right) =>
+            left.localeCompare(right, "en", { numeric: true }),
+          );
+
+      expect(placedInFile("tests/unit/mk1-evasion-alias.test.ts")).toEqual([
+        "3:1 anti-slop(no-module-mocking)",
+        "3:1 core-testing(no-mock-evasion)",
+        "5:1 anti-slop(no-module-mocking)",
+        "5:1 core-testing(no-mock-evasion)",
+        "13:3 core-testing(no-mock-evasion)",
+        "21:3 core-testing(no-mock-evasion)",
+        "22:3 core-testing(no-mock-evasion)",
+        "23:3 core-testing(no-mock-evasion)",
+        "24:3 core-testing(no-mock-evasion)",
+        "25:3 core-testing(no-mock-evasion)",
+        "26:3 core-testing(no-mock-evasion)",
+        "27:3 core-testing(no-mock-evasion)",
+        "28:3 core-testing(no-mock-evasion)",
       ]);
 
       expect(byFile("tests/unit/mk1-evasion-vitest-ns.test.ts")).toEqual([

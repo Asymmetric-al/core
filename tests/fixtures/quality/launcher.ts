@@ -116,6 +116,13 @@ const reportSchema = z.object({
       code: z.string(),
       message: z.string(),
       help: z.string().nullish(),
+      labels: z
+        .array(
+          z.object({
+            span: z.object({ line: z.number(), column: z.number() }),
+          }),
+        )
+        .default([]),
     }),
   ),
 });

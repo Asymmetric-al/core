@@ -1,8 +1,12 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 
 import ts from "typescript";
+
+import {
+  inNativeScratch,
+  runNativeProject,
+} from "../../../setup/native-compiler";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
@@ -45,13 +49,6 @@ const NATIVE_COMPILER_OPTIONS = {
   types: [],
   paths: FIXTURE_PATHS,
 };
-
-const NATIVE_TSC = path.join(
-  REPO_ROOT,
-  "node_modules/@typescript/native/lib/tsc.js",
-);
-
-const LOCATED_ERROR = /^(.+)\((\d+),\d+\): error TS(\d+): (.*)$/;
 
 type FixtureDiagnostic = { code: number; line: number; message: string };
 
@@ -145,81 +142,29 @@ type NativeRun = {
   programFiles: ReadonlySet<string>;
 };
 
-export function inNativeScratch<T>(
-  folder: string,
-  work: (scratch: string) => T,
-): T {
-  const scratch = mkdtempSync(path.join(REPO_ROOT, folder, ".native-"));
-
-  try {
-    return work(scratch);
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
-}
-
 export function runNativeCompiler(
   scratch: string,
   files: readonly string[],
   paths: Readonly<Record<string, readonly string[]>> = FIXTURE_PATHS,
 ): NativeRun {
-  writeFileSync(
-    path.join(scratch, "tsconfig.json"),
-    JSON.stringify({
+  const { diagnostics, programFiles } = runNativeProject(
+    scratch,
+    {
       compilerOptions: { ...NATIVE_COMPILER_OPTIONS, paths },
       files: files.map((file) => path.relative(scratch, file)),
-    }),
+    },
+    files,
   );
 
-  const result = spawnSync(
-    process.execPath,
-    [NATIVE_TSC, "--pretty", "false", "--listFiles", "-p", scratch],
-    { cwd: REPO_ROOT, encoding: "utf-8", timeout: 60_000 },
-  );
-
-  if (result.error) {
-    throw result.error;
-  }
-
-  const output = `${result.stdout}${result.stderr}`;
-
-  if (result.status === null || ![0, 1, 2].includes(result.status)) {
-    throw new Error(`The native compiler failed:\n${output}`);
-  }
-
-  const diagnostics: NativeDiagnostic[] = [];
-  const programFiles = new Set<string>();
-
-  for (const line of output.split(/\r?\n/)) {
-    if (line.trim() === "" || /^\s/.test(line)) {
-      continue;
-    }
-
-    const match = LOCATED_ERROR.exec(line);
-
-    if (match) {
-      const [, file = "", lineNumber = "", code = "", message = ""] = match;
-
-      diagnostics.push({
-        file: path.resolve(REPO_ROOT, file),
-        code: Number(code),
-        line: Number(lineNumber),
-        message,
-      });
-    } else if (path.isAbsolute(line)) {
-      programFiles.add(path.resolve(line));
-    } else {
-      throw new Error(`Unexpected native compiler output: ${line}`);
-    }
-  }
-
-  const unloaded = files.filter((file) => !programFiles.has(file));
-
-  if (unloaded.length > 0) {
-    throw new Error(`The native compiler did not load ${unloaded.join(", ")}`);
-  }
-
-  return { diagnostics, programFiles };
+  return {
+    diagnostics: diagnostics.map(({ file, code, line, message }) => ({
+      file,
+      code,
+      line,
+      message,
+    })),
+    programFiles,
+  };
 }
 
 export function compileNativeFixture(
