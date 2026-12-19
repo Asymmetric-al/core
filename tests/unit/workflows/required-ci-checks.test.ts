@@ -1087,6 +1087,32 @@ describe("requiredCheckProblems (fixtures)", () => {
     });
   });
 
+  describe("a local action the guard does not read", () => {
+    it("lint's work moved into a local composite action (3a)", () => {
+      const problems = problemsAfter((w) => {
+        const steps = jobOf(w, CI, "lint").steps;
+        assert.isDefined(steps);
+        steps[0] = { uses: "./.github/actions/boundary" };
+      });
+
+      expect(problems).toEqual([
+        expect.stringMatching(
+          /ci\.yml lint: step "\.\/\.github\/actions\/boundary" uses a local action the guard does not read/,
+        ),
+      ]);
+    });
+
+    it("a published action is not a local one", () => {
+      const problems = problemsAfter((w) => {
+        jobOf(w, CII, "smoke").steps?.unshift({
+          uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        });
+      });
+
+      expect(problems).toEqual([]);
+    });
+  });
+
   describe("a required context is reported by another job", () => {
     const shadow = { steps: [{ run: "echo ok" }] };
 

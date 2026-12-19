@@ -874,6 +874,12 @@ function blockingProblems(
       problems.push(`${at}: step "${name}" sets continue-on-error`);
     }
 
+    if (isString(step.uses) && step.uses.startsWith("./")) {
+      problems.push(
+        `${at}: step "${name}" uses a local action the guard does not read`,
+      );
+    }
+
     if (onlyAfterFailure(step.if)) {
       continue;
     }
