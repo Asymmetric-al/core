@@ -111,7 +111,7 @@ library declarations stay unchanged. Compiling the central tests as a gate is
 the follow-up #2732.
 [Typed controls](../../tests/unit/scripts/typescript-lint-programs.test.ts)
 prove each one runs strict with working aliases. The
-[program inventory](../../openspec/changes/adopt-ultracite-quality-toolchain/program-inventory.json)
+[program inventory](../../tooling/quality/program-inventory.json)
 classes every tracked TypeScript file by actual program membership;
 `node scripts/verify/typescript-programs.mts --write` refreshes it and `--check`
 compares it with the tree.

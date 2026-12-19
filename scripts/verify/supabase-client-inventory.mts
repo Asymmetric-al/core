@@ -9,8 +9,7 @@ import { formatSource } from "../lib/format-source.mts";
 
 const repo = path.resolve(import.meta.dirname, "../..");
 
-const record =
-  "openspec/changes/adopt-ultracite-quality-toolchain/records/supabase-client-inventory.json";
+const record = "tooling/quality/supabase-client-inventory.json";
 
 type Database = "generated" | "untyped" | "other" | "structural";
 

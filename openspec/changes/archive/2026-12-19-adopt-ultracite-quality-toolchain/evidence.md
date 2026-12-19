@@ -3497,8 +3497,8 @@ the generated Payload types were checked. The local `bun run test:e2e:n2-on`
 run had **four passes and 19 failures**. The reserved-address and operations
 cases passed. The remaining cases assume session routes on
 `give-hope-demo.localhost`, which the donor proxy treats as an organization
-name. [Item 61](../adopt-tenant-owned-domains/proposal.md) and the
-[protected-link amendment](../../../packages/auth/docs/adr/0020-protected-links-on-the-organization-name.md)
+name. [Item 61](../../adopt-tenant-owned-domains/proposal.md) and the
+[protected-link amendment](../../../../packages/auth/docs/adr/0020-protected-links-on-the-organization-name.md)
 reserve those routes for Core. The old cases remain visible. The decision
 about removing dormant routing belongs to the tenant domains change.
 
@@ -5530,7 +5530,17 @@ count is 1,094 findings in 83 files, equal rule by rule to the ledger's 1,094 al
 `quality-typecheck.test.ts` (3 tests); typed lint of `apps/factory-console` reported nothing on 88 files with 730
 rules; `rpc-args-compiler.test.ts` passed (24 tests); and the ten type-test files passed (182 tests). **Not run on Windows:** the owner's PC did not answer from 07:08Z to at least 07:37Z on 19 December 2026, so the run delegated to it at 07:08Z could not start.
 
-**The CI half.** @@CI-HALF@@
+**The CI half.** The merge pushed `bf93351cd5` to develop and started these runs, each a success at its first
+attempt (event `push`): CI [50457771854](https://github.com/Asymmetric-al/core/actions/runs/50457771854) (`lint`, `typecheck`,
+`format`, `integrity`, `compilation-plan`, `acceptance-tests`, the three unit shards, the two Shadscan report jobs and
+`ci-gate` succeeded; `build` and `ci-gate-comment` were skipped), CI Integration
+[50457771924](https://github.com/Asymmetric-al/core/actions/runs/50457771924) (`migrate`, `migrate-release`, the three
+`migrate-program` jobs, `smoke`, `test-e2e-smoke`, `e2e-smoke-gate`, `integration-gate` and `test-e2e` succeeded;
+`instant-nav` and `e2e-gate` were skipped; it finished at 07:37:56Z), API Contract
+[50457771876](https://github.com/Asymmetric-al/core/actions/runs/50457771876), Local Supabase Stack
+[50457771915](https://github.com/Asymmetric-al/core/actions/runs/50457771915) (its three jobs) and Oracles
+[50457771861](https://github.com/Asymmetric-al/core/actions/runs/50457771861) (`gaps`; `explore` was skipped). The
+full `ci:preflight` was not run locally as one command, on a shared machine; its `build` stage ran alone, above.
 
 **OpenSpec Verify.** Two passes of the openspec-verify-change skill, each by a Claude Opus 5.5 sub-agent of the
 coordinator on the Jethro 002 seat, read-only. The first read these records and #3320's head `8771b53409` before it
@@ -5567,9 +5577,17 @@ matched any message holding "TypeScript", and `design-system-workspace.test.ts` 
 with `lint:ui` dropped from the script, three cases failed, and the old assertions passed both; restored, the two files
 pass 69 tests. The three records that live checks read move to `tooling/quality/`, their readers and
 tests are repointed, and `quality-policy-reasons.test.ts` reads `design.md`, `tasks.md` and `pause-handoff.md` at the
-archive path: @@PR-RECORDS@@
+archive path: `supabase-client-inventory.mts --check` exits 0 (2,207 entries across 6,314
+sources), `verify:module-mocks` exits 0 (333 module mocks, none of a Core module), and the 27 test files that this pull
+request changes or that name a file it changes pass (814 tests, 4 skipped).
 The program and mock records were stale before the move, and no gate runs their `--check`: at `bf93351cd5`
 `typescript-programs.mts --check` fails because the record counts 6,107 tracked files where the tree has 6,109, and
 `module-mock-inventory.mts --check` because one mock line moved by a line. They move unchanged, as dated records;
 #3309 names their refresh and a gate for their `--check`. Then the change is
-archived: @@PR-ARCHIVE@@
+archived: before the sync, on `0b55fadca7`, `verify:openspec-deltas` exited 0; the new main spec
+`openspec/specs/code-quality-toolchain/spec.md` is the delta's Purpose and its 12 requirements with their 31 scenarios,
+word for word; the folder moved to `openspec/changes/archive/2026-12-19-adopt-ultracite-quality-toolchain/`, and two
+relative links of `evidence.md` gained one `../`. Then `openspec:validate` passed 112 items, `validate --specs
+--strict` 35 and `openspec:audit-archive` 55, this change among them; `skills:verify` and `verify:typescript-toolchain`
+exited 0, `tests/unit/docs` passed (29 files, 366 tests), `format:check` exited 0 on 9,798 files, and no path outside
+the archive names the old folder.

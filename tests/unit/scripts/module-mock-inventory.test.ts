@@ -442,9 +442,7 @@ describe("MK-1 module mock inventory", () => {
 
   it("commits a valid inventory record with zero namespace spies", () => {
     const raw = readFileSync(
-      path.resolve(
-        "openspec/changes/adopt-ultracite-quality-toolchain/records/module-mock-inventory.json",
-      ),
+      path.resolve("tooling/quality/module-mock-inventory.json"),
       "utf-8",
     );
 

@@ -11,7 +11,7 @@ import config, {
 } from "../../../oxlint.config.mts";
 
 const change = new URL(
-  "../../../openspec/changes/adopt-ultracite-quality-toolchain/",
+  "../../../openspec/changes/archive/2026-12-19-adopt-ultracite-quality-toolchain/",
   import.meta.url,
 );
 
