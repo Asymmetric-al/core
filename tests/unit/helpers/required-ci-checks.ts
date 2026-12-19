@@ -25,6 +25,7 @@ import { isObject, isString } from "./workflow-values";
 import { SMOKE_GATE_NEEDS } from "./migrate-jobs";
 import {
   EVENT_SCENARIOS,
+  FORK_FAIL_MESSAGE,
   evaluateIfCondition,
   gateEnforcementProblems,
   ifExpression,
@@ -303,16 +304,19 @@ function developSkip(job: WorkflowJob, index: number): string | undefined {
   return undefined;
 }
 
+const FORK_REJECT_BODY = [`echo "${FORK_FAIL_MESSAGE}"`, "exit 1"];
+
 function rejectsForks(step: WorkflowStep): boolean {
   const lines = (step.run ?? "")
+    .trim()
     .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+    .map((line) => line.trim());
 
   return (
     step.uses === undefined &&
     isPinnedForkRejectIf(step.if) &&
-    lines.at(-1) === "exit 1"
+    lines.length === FORK_REJECT_BODY.length &&
+    lines.every((line, i) => line === FORK_REJECT_BODY[i])
   );
 }
 

@@ -19,6 +19,7 @@ import {
 } from "../helpers/required-ci-checks";
 import type { Workflows } from "../helpers/required-ci-checks";
 import {
+  FORK_FAIL_MESSAGE,
   FORK_REJECT_IF,
   loadWorkflowDocument,
   loadWorkflowJobs,
@@ -650,6 +651,44 @@ describe("requiredCheckProblems (fixtures)", () => {
             /migrate: step "Reject fork pull requests" is skipped on pull_request same-repo -> develop/,
           ),
         ]);
+      });
+
+      it.each([
+        [
+          "work before exit 1",
+          `echo "${FORK_FAIL_MESSAGE}"\nbun x vitest run tests/unit/a.realstack.test.ts\nexit 1`,
+        ],
+        [
+          "work in place of the message",
+          "node scripts/github/run-local-stack-suites.mjs\nexit 1",
+        ],
+        ["exit 0 before exit 1", `echo "${FORK_FAIL_MESSAGE}"\nexit 0\nexit 1`],
+        ["another message", 'echo "forks are welcome"\nexit 1'],
+      ])(
+        "a reject step whose body is not the pinned two lines: %s",
+        (_label, run) => {
+          const problems = problemsAfter((w) => {
+            const step = jobOf(w, CII, "migrate").steps?.[0];
+            assert.isDefined(step);
+            step.run = run;
+          });
+
+          expect(problems).toEqual([
+            expect.stringMatching(
+              /migrate: step "Reject fork pull requests" is skipped on pull_request same-repo -> develop/,
+            ),
+          ]);
+        },
+      );
+
+      it("the pinned two lines, with or without a trailing newline", () => {
+        const problems = problemsAfter((w) => {
+          const step = jobOf(w, CII, "migrate").steps?.[0];
+          assert.isDefined(step);
+          step.run = `echo "${FORK_FAIL_MESSAGE}"\nexit 1`;
+        });
+
+        expect(problems).toEqual([]);
       });
     });
   });
