@@ -510,8 +510,9 @@ branches and both worktrees were removed. One branch is kept, `chore/AL-2728-sup
   read `4a373bbfc4`, the final revision of that day, and the coordinator ran the experiments they listed. R1b H1 was
   rated blocking and confirmed (decision D9); A1 was refuted (decision D8); the other findings were fixed in #3308,
   corrected in this record or named in #3309. This review is one provider and does not meet section 1 item 9. Since the
-  owner's lift of 18 December it is one of the two parts of item 9's review, and its important finding R3 C1, eight type
-  tests that compile only on the classic compiler, is not fixed (#3309 item 11; decision D12).
+  owner's lift of 18 December it is one of the two parts of item 9's review. Its important finding R3 C1, eight type
+  tests that compiled their fixtures only on the classic compiler, is fixed since #3318 by decision D12's measure
+  (section 2, row 9; E138; #3309 item 11).
 - **The fix round** (#3308, E134): tooling and tests only, under decision D8; merged on 17 December as `9fefef5d2e`
   (E135). Claude Opus 5.5 built it in three lanes; Claude Fable 5.2 and a fresh Claude Opus 5.5 session read its first
   head, a fresh Claude Opus 5.5 session confirmed the fix round on the head that merged, and CodeRabbit reviewed both

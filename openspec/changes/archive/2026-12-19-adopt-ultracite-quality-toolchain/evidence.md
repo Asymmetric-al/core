@@ -5584,7 +5584,8 @@ pass 69 tests. The three records that live checks read move to `tooling/quality/
 tests are repointed, and `quality-policy-reasons.test.ts` reads `design.md`, `tasks.md` and `pause-handoff.md` at the
 archive path: `supabase-client-inventory.mts --check` exits 0 (2,207 entries across 6,314
 sources), `verify:module-mocks` exits 0 (333 module mocks, none of a Core module), and the 27 test files that this pull
-request changes or that name a file it changes pass (815 tests, 4 skipped).
+request changes or that name a file it changes, `quality-policy-reasons.test.ts` among them, pass on its head
+(815 tests, 4 skipped), as they did on `e2b05182db`, the archive commit (814 tests, 4 skipped).
 The program and mock records were stale before the move, and no gate runs their `--check`: at `bf93351cd5`
 `typescript-programs.mts --check` fails because the record counts 6,107 tracked files where the tree has 6,109, and
 `module-mock-inventory.mts --check` because one mock line moved by a line. They move unchanged, as dated records;
