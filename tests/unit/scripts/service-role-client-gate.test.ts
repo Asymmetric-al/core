@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -1118,6 +1119,7 @@ describe("ceiling growth against the base (D-18: AL-2671 ruling-pin-tax Q1)", ()
 });
 
 const GATE_FILE = "scripts/verify/service-role-client-gate.mjs";
+const INVOKED_DIRECTLY = "scripts/lib/invoked-directly.mjs";
 
 const IDENTITY = [
   "-c",
@@ -1158,7 +1160,9 @@ const gateRepo = () => {
   const root = mkdtempSync(path.join(tmpdir(), "ceiling-gate-"));
   ceilingRepos.push(root);
   mkdirSync(path.join(root, "scripts/verify"), { recursive: true });
+  mkdirSync(path.join(root, "scripts/lib"), { recursive: true });
   mkdirSync(path.join(root, "docs/security"), { recursive: true });
+  copyFileSync(INVOKED_DIRECTLY, path.join(root, INVOKED_DIRECTLY));
   writeFileSync(
     path.join(root, GATE_FILE),
     readFileSync(GATE_FILE, "utf-8").replace(

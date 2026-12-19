@@ -15,9 +15,10 @@
 // entry and its five field_policies rows in the same change; one that drops a
 // column deletes both. See docs/security/field-policies/README.md.
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { isLoopbackDatabaseUrl, runPsqlQuery } from "../lib/psql.mjs";
 
 export const MANIFEST_PATH = "docs/security/field-policies/manifest.json";
@@ -604,19 +605,7 @@ export function runFieldPolicyGate({
   return { ok: true, problems, lines };
 }
 
-const invokedDirectly = () => {
-  if (!process.argv[1]) {
-    return false;
-  }
-
-  try {
-    return realpathSync(process.argv[1]) === realpathSync(import.meta.filename);
-  } catch {
-    return false;
-  }
-};
-
-if (invokedDirectly()) {
+if (invokedDirectly(import.meta.url)) {
   let result;
 
   try {

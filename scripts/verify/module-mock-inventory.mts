@@ -7,6 +7,7 @@ import ts from "typescript";
 import { z } from "zod";
 
 import { formatSource } from "../lib/format-source.mts";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repo = path.resolve(import.meta.dirname, "../..");
 
@@ -596,7 +597,7 @@ export function moduleMockLinkFailure(links: readonly TrackedLink[]) {
   ];
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   const mode = process.argv[2] ?? "--check";
 
   if (

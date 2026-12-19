@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { runPsqlQuery } from "../lib/psql.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const EXPECTATIONS_PATH = "supabase/seed-expectations.json";
 const TABLE = /^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/;
@@ -165,6 +166,6 @@ export function main({
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
+if (invokedDirectly(import.meta.url)) {
   process.exitCode = main();
 }

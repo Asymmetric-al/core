@@ -13,6 +13,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
+
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
 const LIBRARY_ENTRIES = [
@@ -787,7 +789,7 @@ export async function loadServerEntries({
   }
 }
 
-if (import.meta.main) {
+if (invokedDirectly(import.meta.url)) {
   const result = await loadServerEntries({
     node: process.env.NODE_BINARY || "node",
   });

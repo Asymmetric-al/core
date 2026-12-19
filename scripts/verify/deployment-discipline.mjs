@@ -7,6 +7,7 @@ import {
   isBranchDeploymentEnabled,
   parseVercelProjectDetails,
 } from "./vercel-production-readiness.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const DEFAULT_REPO = "Asymmetric-al/core";
 const DEFAULT_SCOPE = "asymmetric-al";
@@ -456,7 +457,7 @@ async function main() {
   }
 }
 
-const isDirectRun = process.argv[1] && import.meta.filename === process.argv[1];
+const isDirectRun = invokedDirectly(import.meta.url);
 
 if (isDirectRun) {
   await main();

@@ -24,6 +24,7 @@ const FAIL = T('it("fails", () => expect(1).toBe(2));');
 const SKIP = T('it.skip("skipped", () => {});\nit.todo("todo");');
 const P1 = `${ACC}/issue-1/pass.test.ts`;
 const RUNNER = "scripts/verify/acceptance-tests.mjs";
+const HELPER = "scripts/lib/invoked-directly.mjs";
 const OTHER = "tests/unit/other/pass.test.ts";
 
 type Summary = "none" | "corrupt" | "valid";
@@ -79,6 +80,7 @@ function fixture(files: Record<string, string>, modules: Modules) {
   const to = (rel: string) => path.join(dir, rel);
   const opts = { recursive: true };
   fs.cpSync(path.join(ROOT, "scripts/verify"), to("scripts/verify"), opts);
+  fs.cpSync(path.join(ROOT, HELPER), to(HELPER));
   fs.cpSync(path.join(ROOT, "package.json"), to("package.json"));
   const include = '["tests/unit/**/*.test.ts"]';
   const config = `export default { cacheDir: ".vite", test: { include: ${include} } };`;

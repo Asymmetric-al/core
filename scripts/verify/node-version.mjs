@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const pinPath = new URL("../../.node-version", import.meta.url);
 
@@ -27,10 +27,7 @@ export function validateNodeVersion(version, approved) {
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     const approved = readFileSync(fileURLToPath(pinPath), "utf-8").trim();
     validateNodeVersion(process.versions.node, approved);

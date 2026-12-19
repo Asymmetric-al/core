@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { transactionTracker } from "../lib/migration-lock-state.mjs";
 import {
@@ -28,6 +27,7 @@ import {
   normalizeQualifiedName,
   splitTopLevelCommas,
 } from "../lib/sql-signature.mjs";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const __dirname = import.meta.dirname;
 const defaultRepoRoot = path.resolve(__dirname, "..", "..");
@@ -1739,10 +1739,7 @@ function parseCliArgs(argv) {
   return { base, againstProduction, requireBase, files };
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     const options = parseCliArgs(process.argv.slice(2));
     const result = verifyMigrationExpandOnly(options);

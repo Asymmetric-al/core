@@ -1,7 +1,8 @@
 import { existsSync, globSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const nativeVersion = "7.1.2";
@@ -310,10 +311,7 @@ export function verifyCompilerToolchain(root = repoRoot) {
   });
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     const snapshot = verifyCompilerToolchain();
     console.log(
