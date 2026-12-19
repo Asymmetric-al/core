@@ -336,9 +336,14 @@ describe("product compiler and JavaScript API boundary", () => {
       snapshot.tsrsTypescript = `${snapshot.native.installed}-other`;
     }
 
+    const refusal =
+      failure === "stale workspace pin" || failure === "missing workspace pin"
+        ? `${first.path} must use the pinned TypeScript 7 product compiler`
+        : /TypeScript/;
+
     expect(() => {
       validateCompilerToolchain(snapshot);
-    }).toThrow(/TypeScript/);
+    }).toThrow(refusal);
   });
 
   it.each(["api", "eve-runtime"])(
