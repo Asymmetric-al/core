@@ -32,8 +32,8 @@ otherwise. Evidence E85 to E88 records what the resumption found.
 
 **Owner decisions of 19 December 2026.** Decision 6.21 (`pause-handoff.md` section 6; E139) moves the cohort of
 decision 6.16 to TSRS 7.1.0, TypeScript 7.1.2 and Oxlint 1.98.0, runs every type check on TSRS and moves Bun to 1.5.0;
-the qualification of L1 ran in full. The same day the owner waived the three VR-10 cells of section 1 item 7 that are
-not met; they stay recorded as not met. The amendments of 19 December 2026 below (section 1, L1, L3, L8 and section 9)
+the qualification of L1 ran on Ubuntu, and its native Windows half gave no result and is recorded as not run (E139).
+The same day the owner waived the three VR-10 cells of section 1 item 7 that are not met; they stay recorded as not met. The amendments of 19 December 2026 below (section 1, L1, L3, L8 and section 9)
 record both.
 
 **Evidence.** `evidence.md` records the checks and their revisions. Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
@@ -1041,7 +1041,8 @@ required. Decision 6.1 removed that requirement (E87). The owner closed decision
   this change retires, while the Oxlint policy already carries the native `jsx-a11y` rules; and whether the research
   handoff and the assignment are added to this public repository. Added on 18 December 2026: one item open for the owner
   does block the definition of done, the Cursor native observation of VR-10, which needs the owner's own Cursor profile
-  and window (tasks 5.6 and 8.2; final handoff section 6). Also open, and not blocking: whether the Admin CRM detail
+  and window (tasks 5.6 and 8.2; final handoff section 6). On 19 December 2026 the owner waived it with the two other
+  unmet VR-10 cells (section 1, item 7; E139): it no longer blocks, and it stays recorded as not met. Also open, and not blocking: whether the Admin CRM detail
   drawer shows a `$0` gift amount, the product follow-up the council left open (`council-record.md` sections 9 and 10),
   filed as #3317 on 18 December 2026 for the product owner.
 

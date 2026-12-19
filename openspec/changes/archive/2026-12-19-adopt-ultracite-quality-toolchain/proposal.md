@@ -69,7 +69,8 @@ baselined pass, and for the simplest setup that does it.
   of every type-check gate through a small launcher. Microsoft's compiler 7.1.2
   stays for the Next builds, editors and type tests; Ultracite 8.3.2 and Oxfmt
   0.81.0 stay. Bun moves from 1.4.3 to 1.5.0. The cohort qualification of design
-  L1 ran in full (design, amendments of 19 December 2026; evidence E139).
+  L1 ran on Ubuntu; its native Windows half gave no result and is recorded as not run
+  (design, amendments of 19 December 2026; evidence E139).
 
 ## Non-goals
 

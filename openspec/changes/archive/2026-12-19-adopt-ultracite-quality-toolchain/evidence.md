@@ -5567,8 +5567,13 @@ cases of `typescript-toolchain.test.ts` failed before the change and pass after 
 `./node_modules/.bin/tsc --noEmit` and `../../node_modules/.bin/tsgo -p tsconfig.json`, for CodeRabbit's point on #3320
 (`29d246def6`; 3 failed and 6 passed before), and `npx -p typescript tsc --noEmit` and
 `NODE_OPTIONS=--max-old-space-size=8192 tsc --noEmit`, for the second OpenSpec Verify (`bdac6bd102`; 2 failed and 9
-passed before). The file passes 43 tests, and the verifier still exits 0 on the tree, checking 25 scripts. The pattern
-only gained optional parts, so it refuses every script it refused before. It still does not see a compiler behind a
+passed before). CodeRabbit then found, on this pull request, that the option part `--?[\w-]+` read a long option two
+ways, so a script with many long options before a command that is not a compiler made the check backtrack
+exponentially: with 28 options `--yes` before `eslint .`, `verifyTypecheckScripts` took 17,238 ms. `-[\w-]+` matches the
+same options one way (`aafde5bcba`): a new case of `typescript-toolchain.test.ts` with those 28 options, which asserts
+under 1,000 ms, failed before and passes after, and 20,000 options take about 1 ms. The file passes 44 tests, and the
+verifier still exits 0 on the tree, checking 25 scripts. The pattern only gained optional parts, and the option part
+matches the same text as before, so it refuses every script it refused before. It still does not see a compiler behind a
 wrapper such as `env`, `cross-env` or `sh -c`, or after a pipe; no manifest script runs one, and #3309 names the
 limit. Two tests assert more, after the first OpenSpec Verify above: the drift case of
 `typescript-toolchain.test.ts` expects the refusal that names the workspace of a stale or missing pin, where it
@@ -5579,7 +5584,7 @@ pass 69 tests. The three records that live checks read move to `tooling/quality/
 tests are repointed, and `quality-policy-reasons.test.ts` reads `design.md`, `tasks.md` and `pause-handoff.md` at the
 archive path: `supabase-client-inventory.mts --check` exits 0 (2,207 entries across 6,314
 sources), `verify:module-mocks` exits 0 (333 module mocks, none of a Core module), and the 27 test files that this pull
-request changes or that name a file it changes pass (814 tests, 4 skipped).
+request changes or that name a file it changes pass (815 tests, 4 skipped).
 The program and mock records were stale before the move, and no gate runs their `--check`: at `bf93351cd5`
 `typescript-programs.mts --check` fails because the record counts 6,107 tracked files where the tree has 6,109, and
 `module-mock-inventory.mts --check` because one mock line moved by a line. They move unchanged, as dated records;
