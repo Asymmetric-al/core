@@ -317,9 +317,13 @@ describe("#2303 criterion 8: the fixture fails on both drifts", () => {
     const argType = checker.getTypeAtLocation(argument);
     const decl = argType.getSymbol()?.declarations?.[0];
     expect(argType.getSymbol()?.name).toBe("AuthenticatedContext");
-    expect(decl && path.relative(".", decl.getSourceFile().fileName)).toBe(
-      CONTEXT,
-    );
+    expect(
+      decl &&
+        path
+          .relative(".", decl.getSourceFile().fileName)
+          .split(path.sep)
+          .join("/"),
+    ).toBe(CONTEXT);
   });
 
   it("criterion 8: a runtime AuthenticatedContext accepted by requireAuth is rejected by the resolver with missing_context", async () => {
