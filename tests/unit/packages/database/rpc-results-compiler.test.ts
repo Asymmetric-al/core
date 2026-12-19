@@ -102,14 +102,26 @@ export const successData: Same<
 > = true;
 export const fromAdmin: RpcClient = admin;
 export const fromServer: RpcClient = server;
+export const viewShape: Same<
+  RpcClient["rpc"],
+  <F extends RpcFunctionName>(
+    fn: F,
+    args: Fns[F]["Args"],
+  ) => PromiseLike<RpcResponse<F>>
+> = true;
 `;
+
+const VIEW = `  rpc: <FnName extends RpcFunctionName>(
+    fn: FnName,
+    args: PublicFunctions[FnName]["Args"],
+  ) => PromiseLike<RpcResponse<FnName>>;`;
 
 describe("the result types of the generic RPC wrappers", () => {
   describe.each([
     ["the classic compiler", compileVirtualFiles],
     ["the native compiler", compileNativeFiles],
   ])("under %s", (_compiler, compile) => {
-    it("gives each function's own Returns on success, exactly as supabase-js types the call for that function, for every function, and takes the admin and server clients", () => {
+    it("gives each function's own Returns on success, as supabase-js types a call with that function's whole Args, for every function, takes the admin and server clients, and keeps RpcClient's rpc to exactly that generic signature", () => {
       expect(compile({ [PROBE]: agreement })).toEqual([]);
     });
 
@@ -133,7 +145,45 @@ describe("the result types of the generic RPC wrappers", () => {
       ]);
     });
 
-    it("compiles the three wrappers as written, and refuses each when its result is declared as another function's Returns", () => {
+    it.each([
+      [
+        "a function name not tied to the result",
+        VIEW.replace("    fn: FnName,", "    fn: RpcFunctionName,"),
+      ],
+      [
+        "a response without the failure branch, whose data is never null",
+        VIEW.replace(
+          "  ) => PromiseLike<RpcResponse<FnName>>;",
+          '  ) => PromiseLike<{ data: (PublicFunctions[FnName]["Returns"]); error: PostgrestError | null }>;',
+        ),
+      ],
+      [
+        "arguments widened to object",
+        VIEW.replace(
+          '    args: PublicFunctions[FnName]["Args"],',
+          "    args?: object,",
+        ),
+      ],
+    ])(
+      "fails the shape pin when RpcClient's rpc takes %s",
+      (_edit, widened) => {
+        const original = repositoryText(RPC);
+
+        expect(original.split(VIEW)).toHaveLength(2);
+        expect(widened).not.toBe(VIEW);
+
+        const errors = compile({
+          [PROBE]: agreement,
+          [RPC]: original.replace(VIEW, widened),
+        });
+
+        expect(errors.map(({ file, line }) => ({ file, line }))).toEqual([
+          { file: PROBE, line: lineOf(agreement, "export const viewShape") },
+        ]);
+      },
+    );
+
+    it("refuses each of the three wrappers whose declared result is another function's Returns, and compiles them as written; it does not check which value a wrapper returns", () => {
       const texts = WRAPPERS.map(([file, name]) => wrapperText(file, name));
 
       expect(texts.every((text) => text.split(DECLARED).length === 2)).toBe(
