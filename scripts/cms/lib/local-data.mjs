@@ -1,12 +1,86 @@
-export const LOCAL_SUPABASE_URL = "http://127.0.0.1:54321";
+import { isLoopbackDatabaseUrl } from "../../../packages/env/src/database-url.mjs";
 
-export const LOCAL_DATABASE_URL =
-  "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
+const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+function trimmedText(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export function loopbackHttpUrl(value, fallback) {
+  const candidate = trimmedText(value);
+  const otherwise = String(fallback);
+
+  if (!candidate) {
+    return otherwise;
+  }
+
+  try {
+    const url = new URL(candidate);
+
+    return ["http:", "https:"].includes(url.protocol) &&
+      LOOPBACK_HOSTNAMES.has(url.hostname)
+      ? candidate
+      : otherwise;
+  } catch {
+    return otherwise;
+  }
+}
+
+export function loopbackDatabaseUrl(value, fallback) {
+  const candidate = trimmedText(value);
+
+  return candidate && isLoopbackDatabaseUrl(candidate)
+    ? candidate
+    : String(fallback);
+}
+
+export const LOCAL_SUPABASE_URL = loopbackHttpUrl(
+  process.env.NEXT_PUBLIC_SUPABASE_URL,
+  "http://127.0.0.1:54321",
+);
+
+export const LOCAL_DATABASE_URL = loopbackDatabaseUrl(
+  process.env.SUPABASE_DB_URL,
+  "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+);
 
 export const LOCAL_ADMIN_URL = "http://127.0.0.1:3030";
 export const LOCAL_DONOR_URL = "http://127.0.0.1:3000";
-export const LOCAL_PLAYWRIGHT_DONOR_URL = "http://127.0.0.1:3005";
-export const LOCAL_PLAYWRIGHT_ADMIN_URL = "http://127.0.0.1:3030";
+
+export const LOCAL_PLAYWRIGHT_DONOR_URL = loopbackHttpUrl(
+  process.env.PLAYWRIGHT_BASE_URL,
+  "http://127.0.0.1:3005",
+);
+
+export const LOCAL_PLAYWRIGHT_ADMIN_URL = loopbackHttpUrl(
+  process.env.PLAYWRIGHT_ADMIN_BASE_URL,
+  "http://127.0.0.1:3030",
+);
+
+function portOr(value, fallback) {
+  const candidate = trimmedText(value);
+
+  return /^[1-9]\d*$/.test(candidate) && Number(candidate) <= 65_535
+    ? candidate
+    : String(fallback);
+}
+
+export function strictLocalE2eUrls(env = process.env) {
+  return {
+    admin: loopbackHttpUrl(
+      env.PLAYWRIGHT_ADMIN_BASE_URL,
+      `http://localhost:${portOr(env.PLAYWRIGHT_ADMIN_PORT, "3030")}`,
+    ),
+    donor: loopbackHttpUrl(
+      env.PLAYWRIGHT_BASE_URL,
+      loopbackHttpUrl(
+        env.PLAYWRIGHT_DONOR_BASE_URL,
+        `http://localhost:${portOr(env.PLAYWRIGHT_PORT, "3005")}`,
+      ),
+    ),
+  };
+}
+
 export const LOCAL_PAYLOAD_SECRET = "payload-local-dev-secret";
 
 export const DEMO_PUBLIC_TENANT_ID = "00000000-0000-0000-0000-000000000001";

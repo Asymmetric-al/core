@@ -12,6 +12,7 @@ import {
   getWorkerCount,
   isLocalHostname,
   normalizeLocalBaseUrl,
+  reuseExistingServerFor,
   shouldReuseExistingServer,
 } from "./tests/e2e/playwright-shared";
 
@@ -175,8 +176,6 @@ const supabaseURL =
 const supabaseAnonKey =
   resolvedEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON_KEY;
 
-const reuseExistingServer = shouldReuseExistingServer(process.env);
-
 const isRemoteBaseUrl = (() => {
   const envBase = resolveDonorBaseUrlEnv();
 
@@ -192,6 +191,11 @@ const isRemoteBaseUrl = (() => {
     return false;
   }
 })();
+
+const includeAdminServer =
+  !isRemoteBaseUrl && process.env.PLAYWRIGHT_INCLUDE_ADMIN !== "0";
+
+const includeDonorServer = process.env.PLAYWRIGHT_INCLUDE_DONOR !== "0";
 
 /** First-run Turbopack compiles for donor + admin can exceed 3 minutes in CI/sandboxes. */
 const PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS = Number(
@@ -217,7 +221,15 @@ const donorServer = {
     DEMO_PASSWORD: resolvedEnv.DEMO_PASSWORD || "",
   },
   url: nextDevReadyURL(baseURL),
-  reuseExistingServer,
+  reuseExistingServer:
+    includeDonorServer && !isRemoteBaseUrl
+      ? reuseExistingServerFor({
+          app: "donor",
+          port,
+          hostname: DEFAULT_LOCAL_HOSTNAME,
+          settings: "PLAYWRIGHT_PORT, or PLAYWRIGHT_BASE_URL",
+        })
+      : shouldReuseExistingServer(process.env),
   timeout: PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS,
 } as const;
 
@@ -237,12 +249,16 @@ const adminServer = {
     DEMO_PASSWORD: resolvedEnv.DEMO_PASSWORD || "",
   },
   url: nextDevReadyURL(adminBaseURL),
-  reuseExistingServer,
+  reuseExistingServer: includeAdminServer
+    ? reuseExistingServerFor({
+        app: "admin",
+        port: Number(new URL(adminBaseURL).port) || adminPort,
+        hostname: DEFAULT_LOCAL_HOSTNAME,
+        settings: "PLAYWRIGHT_ADMIN_PORT and PLAYWRIGHT_ADMIN_BASE_URL",
+      })
+    : shouldReuseExistingServer(process.env),
   timeout: PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS,
 } as const;
-
-const includeAdminServer =
-  !isRemoteBaseUrl && process.env.PLAYWRIGHT_INCLUDE_ADMIN !== "0";
 
 const defaultProjectTestIgnore =
   getDefaultProjectTestIgnore(includeAdminServer);
@@ -275,12 +291,15 @@ const missionaryServer =
         // which holds no SELECT on profiles on a migrated stack, and answers
         // 503 there, which Playwright never counts as ready.
         url: `${missionaryBaseURL.replace(/\/$/, "")}/login`,
-        reuseExistingServer,
+        reuseExistingServer: reuseExistingServerFor({
+          app: "missionary",
+          port: Number(new URL(missionaryBaseURL).port || 4000),
+          hostname: DEFAULT_LOCAL_HOSTNAME,
+          settings: "PLAYWRIGHT_MISSIONARY_BASE_URL",
+        }),
         timeout: PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS,
       } as const)
     : null;
-
-const includeDonorServer = process.env.PLAYWRIGHT_INCLUDE_DONOR !== "0";
 
 const localServers = [
   ...(includeDonorServer ? [donorServer] : []),

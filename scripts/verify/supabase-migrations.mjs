@@ -6,7 +6,11 @@ import { pathToFileURL } from "node:url";
 
 import { INVALID_INDEX_PROBE } from "../lib/invalid-indexes.mjs";
 import { buildPostgresUpgradeProbe } from "../lib/postgres-upgrade-preflight.mjs";
-import { isLoopbackDatabaseUrl, spawnPsql } from "../lib/psql.mjs";
+import {
+  isLoopbackDatabaseUrl,
+  runPsqlQuery,
+  spawnPsql,
+} from "../lib/psql.mjs";
 import {
   AUTHENTICATED_DEFINERS,
   POSTED_IMMUTABILITY_SCAN_LIMIT,
@@ -40,6 +44,25 @@ const HOSTED_REASSIGN_BEFORE = new Set([
 ]);
 
 const ALLOWED_ARGS = new Set(["--hosted-defaults", "--nosuperuser"]);
+
+export const EMPTY_TARGET_PROBE = [
+  "-- migration-target-empty-probe:v1",
+  "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname = 'public');",
+].join("\n");
+
+export function nonEmptyTargetProblem(answer) {
+  const value = answer.trim();
+
+  if (value === "f") {
+    return null;
+  }
+
+  if (value === "t") {
+    return "Refusing to run migration verification: the target database already has tables in its public schema. The verifier replays every migration from an empty database, so on this one it would fail part-way or change data you use (the shared local Supabase stack at 127.0.0.1:54322 is such a database). Point DATABASE_URL at a new, empty database.";
+  }
+
+  return `Could not tell whether the target database is empty: the probe answered ${JSON.stringify(value.slice(0, 80))}.`;
+}
 
 export function buildHostedRoleUrl(baseUrl, role, password) {
   const url = new URL(baseUrl instanceof URL ? baseUrl.href : baseUrl);
@@ -254,6 +277,26 @@ function main() {
     if (result.status !== 0) {
       process.exit(result.status ?? 1);
     }
+  }
+
+  let emptinessProblem;
+
+  try {
+    emptinessProblem = nonEmptyTargetProblem(
+      runPsqlQuery({
+        databaseUrl,
+        sql: EMPTY_TARGET_PROBE,
+        psqlBin,
+        cwd: repoRoot,
+      }),
+    );
+  } catch (error) {
+    emptinessProblem = `Could not check that the target database is empty: ${error instanceof Error ? error.message : error}`;
+  }
+
+  if (emptinessProblem) {
+    console.error(`error: ${emptinessProblem}`);
+    process.exit(1);
   }
 
   const bootstrapPath = path.join(

@@ -12,6 +12,12 @@ import {
 } from "../../../scripts/copy-maplibre-worker-assets.mjs";
 
 const fixtureDirectory = fileURLToPath(new URL(".", import.meta.url));
+const port = Number(process.argv[2] || 5198);
+
+if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+  throw new Error(`The fixture port must be 1-65535, not ${process.argv[2]}`);
+}
+
 const repositoryRoot = path.resolve(fixtureDirectory, "../../..");
 
 // Stub ids use forward slashes so a stub aliased from a workspace import and the
@@ -350,10 +356,10 @@ const server = await preview({
   envDir: false,
   root: fixtureDirectory,
   build: { outDir: buildDirectory },
-  preview: { host: "127.0.0.1", port: 5198, strictPort: true },
+  preview: { host: "127.0.0.1", port, strictPort: true },
 });
 
-console.log("Base UI compliance fixture: http://127.0.0.1:5198");
+console.log(`Base UI compliance fixture: http://127.0.0.1:${port}`);
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, async () => {

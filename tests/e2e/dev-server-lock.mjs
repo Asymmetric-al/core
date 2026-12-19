@@ -125,9 +125,95 @@ export async function checkDevServerLock(
   return 1;
 }
 
+export async function serverOnPort({
+  app,
+  port,
+  hostname,
+  root = REPO_ROOT,
+  readFile = readFileSync,
+  isAlive = processIsAlive,
+  isListening = portIsListening,
+}) {
+  if (!(await isListening(port, hostname))) {
+    return { kind: "free", server: null };
+  }
+
+  const server = await runningDevServer({
+    app,
+    root,
+    readFile,
+    isAlive,
+    isListening,
+  });
+
+  return { kind: server?.port === port ? "ours" : "foreign", server };
+}
+
+export function foreignServerMessage({
+  app,
+  port,
+  hostname,
+  settings,
+  server,
+  root = REPO_ROOT,
+}) {
+  return [
+    `Playwright would reuse the server already listening on ${hostname}:${port}, but it is not the apps/${app} dev server of this checkout (${path.resolve(root)}), so the tests could run against another worktree's code.`,
+    server
+      ? `  This checkout's apps/${app} dev server listens on port ${server.port} (PID ${server.pid}).`
+      : `  This checkout's apps/${app}/.next/dev/lock names no running dev server.`,
+    "To continue, either:",
+    `  - give this checkout its own port (${settings}) and rerun, or`,
+    `  - stop the server on ${hostname}:${port} and rerun; Playwright then starts this checkout's own, or`,
+    "  - set PLAYWRIGHT_REUSE_EXISTING_SERVER=1 to reuse it anyway, if you started it from this checkout (a production server keeps no dev lock).",
+  ].join("\n");
+}
+
+export async function checkReusableServer(
+  [app, port, hostname, settings],
+  { error = console.error, ...options } = {},
+) {
+  if (!app || !port || !hostname) {
+    error(
+      "usage: dev-server-lock.mjs --reuse <app> <port> <hostname> [settings]",
+    );
+
+    return 2;
+  }
+
+  const { kind, server } = await serverOnPort({
+    app,
+    port: Number(port),
+    hostname,
+    ...options,
+  });
+
+  if (kind !== "foreign") {
+    return 0;
+  }
+
+  error(
+    foreignServerMessage({
+      app,
+      port,
+      hostname,
+      settings: settings || "its PLAYWRIGHT_* port settings",
+      server,
+      root: options.root,
+    }),
+  );
+
+  return 1;
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  process.exitCode = await checkDevServerLock(process.argv.slice(2));
+  const [first, ...rest] = process.argv.slice(2);
+
+  process.exitCode =
+    first === "--reuse"
+      ? await checkReusableServer(rest)
+      : await checkDevServerLock(process.argv.slice(2));
 }

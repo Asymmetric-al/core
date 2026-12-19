@@ -13,6 +13,14 @@ export async function requireBoundingBox(locator: Locator) {
   return box;
 }
 
+export function requireBaseUrl(baseURL: string | undefined) {
+  if (baseURL === undefined) {
+    throw new Error("Expected the fixture's Playwright baseURL");
+  }
+
+  return baseURL;
+}
+
 export async function taskActionCounts(locator: Locator) {
   const text = await locator.textContent();
 
@@ -28,7 +36,8 @@ type Fixture = {
 export const test = base.extend<{ runtimeErrors: string[]; fixture: Fixture }>({
   fixture: [{ path: "/", heading: "Base UI contracts" }, { option: true }],
   runtimeErrors: [
-    async ({ page, fixture }, use, testInfo) => {
+    async ({ page, fixture, baseURL }, use, testInfo) => {
+      const fixtureOrigin = new URL(requireBaseUrl(baseURL)).origin;
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
@@ -45,11 +54,7 @@ export const test = base.extend<{ runtimeErrors: string[]; fixture: Fixture }>({
       await page.route("**/*", async (route) => {
         const url = new URL(route.request().url());
 
-        if (
-          url.hostname === "127.0.0.1" &&
-          url.port === "5198" &&
-          !url.pathname.startsWith("/api/")
-        ) {
+        if (url.origin === fixtureOrigin && !url.pathname.startsWith("/api/")) {
           await route.continue();
         } else {
           errors.push(

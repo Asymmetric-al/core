@@ -12,10 +12,12 @@ import { afterEach, assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
+  POSTGRES_IMAGE,
   assertLoopbackDatabaseUrl,
   containerAction,
   defaultStateFile,
   planRemoval,
+  postgresRunArgs,
   postgrestBinding,
   postgrestEnvironment,
   readApiSettings,
@@ -487,3 +489,120 @@ describe("postgrestBinding", () => {
     });
   });
 });
+
+describe.skipIf(process.platform === "win32")(
+  "docker calls leave no volume behind",
+  () => {
+    const roots: string[] = [];
+    afterEach(() => {
+      for (const dir of roots.splice(0)) {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    const PG_ID = "c".repeat(64);
+    const NET_ID = "d".repeat(64);
+    const prefix = "contract-volume-test";
+
+    function runWithFakeDocker(command: "up" | "down") {
+      const dir = mkdtempSync(
+        path.join(os.tmpdir(), "core-api-contract-docker-"),
+      );
+
+      roots.push(dir);
+      const log = path.join(dir, "docker.jsonl");
+      const stateFile = path.join(dir, "state.json");
+      writeFileSync(log, "");
+      writeFileSync(
+        stateFile,
+        JSON.stringify({
+          containers: [{ name: `${prefix}-pg`, id: PG_ID }],
+          networks: [{ name: `${prefix}-net`, id: NET_ID }],
+        }),
+      );
+      writeFileSync(
+        path.join(dir, "docker"),
+        `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
+const name = args.at(-1);
+if (args[0] === "image") process.exit(0);
+if (args[1] === "inspect") {
+  if (name === "${prefix}-pg") console.log(${JSON.stringify(PG_ID)});
+  else if (name === "${prefix}-net") console.log(${JSON.stringify(NET_ID)});
+  else process.exit(1);
+  process.exit(0);
+}
+if (args[0] === "run") { console.error("fake docker refuses to run"); process.exit(1); }
+process.exit(0);
+`,
+        { mode: 0o755 },
+      );
+
+      const result = spawnSync(
+        process.execPath,
+        ["scripts/api-contract/stack.mjs", command],
+        {
+          encoding: "utf-8",
+          timeout: 10_000,
+          env: {
+            ...process.env,
+            PATH: `${dir}${path.delimiter}${process.env.PATH ?? ""}`,
+            API_CONTRACT_NAME: prefix,
+            API_CONTRACT_PG_PORT: "54999",
+            API_CONTRACT_STATE_FILE: stateFile,
+          },
+        },
+      );
+
+      const calls = readFileSync(log, "utf-8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => z.array(z.string()).parse(JSON.parse(line)));
+
+      return { result, calls };
+    }
+
+    it("up replaces its recorded Postgres with its volumes and starts the new one on a tmpfs, durability off", () => {
+      const { result, calls } = runWithFakeDocker("up");
+      expect(result.stderr).toContain("fake docker refuses to run");
+      expect(calls).toContainEqual(["rm", "-f", "-v", PG_ID]);
+
+      const run = calls.find((args) => args[0] === "run");
+      assert.isDefined(run);
+      expect(run).toEqual(
+        postgresRunArgs({
+          name: `${prefix}-pg`,
+          network: `${prefix}-net`,
+          pgPort: 54_999,
+          database: "asymmetrical_test",
+        }),
+      );
+      expect(
+        run.slice(run.indexOf("--tmpfs"), run.indexOf("--tmpfs") + 2),
+      ).toEqual(["--tmpfs", "/var/lib/postgresql/data"]);
+      expect(run.slice(run.indexOf(POSTGRES_IMAGE) + 1)).toEqual([
+        "-c",
+        "fsync=off",
+        "-c",
+        "synchronous_commit=off",
+        "-c",
+        "full_page_writes=off",
+      ]);
+      expect(run).not.toContain("-v");
+      expect(run.join(" ")).not.toMatch(/POSTGRES_PASSWORD=/);
+    });
+
+    it("down removes each recorded container with its volumes, by id", () => {
+      const { result, calls } = runWithFakeDocker("down");
+      expect(result.status, result.stderr).toBe(0);
+      expect(calls).toContainEqual(["rm", "-f", "-v", PG_ID]);
+      expect(calls).toContainEqual(["network", "rm", NET_ID]);
+      expect(calls.filter((args) => args[0] === "rm")).toEqual([
+        ["rm", "-f", "-v", PG_ID],
+      ]);
+    });
+  },
+);

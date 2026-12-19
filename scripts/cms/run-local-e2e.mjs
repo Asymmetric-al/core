@@ -11,7 +11,7 @@ if (process.argv.includes("--phase24-contract-check")) {
     { default: nextEnv },
     { repoRoot },
     { runCommand },
-    { DEMO_ADMIN_EMAIL, DEMO_ADMIN_PASSWORD },
+    { DEMO_ADMIN_EMAIL, DEMO_ADMIN_PASSWORD, strictLocalE2eUrls },
   ] = await Promise.all([
     import("@next/env"),
     import("./lib/paths.mjs"),
@@ -28,6 +28,8 @@ if (process.argv.includes("--phase24-contract-check")) {
   // with them.
   process.env.DEMO_ADMIN_EMAIL ||= DEMO_ADMIN_EMAIL;
   process.env.DEMO_PASSWORD ||= DEMO_ADMIN_PASSWORD;
+
+  const { admin, donor } = strictLocalE2eUrls(process.env);
 
   runCommand(
     "verify local CMS before strict E2E",
@@ -53,14 +55,14 @@ if (process.argv.includes("--phase24-contract-check")) {
       env: {
         ...process.env,
         ALLOW_DEMO_ACCOUNTS: process.env.ALLOW_DEMO_ACCOUNTS || "true",
-        CMS_BASE_URL: "http://localhost:3030",
+        CMS_BASE_URL: admin,
         CMS_LOCAL_STRICT: "1",
-        DONOR_APP_URL: "http://localhost:3005",
+        DONOR_APP_URL: donor,
         E2E_AUTH_BYPASS: "false",
-        NEXT_PUBLIC_DONOR_URL: "http://localhost:3005",
-        PLAYWRIGHT_ADMIN_BASE_URL: "http://localhost:3030",
-        PLAYWRIGHT_BASE_URL: "http://localhost:3005",
-        PLAYWRIGHT_DONOR_URL: "http://localhost:3005",
+        NEXT_PUBLIC_DONOR_URL: donor,
+        PLAYWRIGHT_ADMIN_BASE_URL: admin,
+        PLAYWRIGHT_BASE_URL: donor,
+        PLAYWRIGHT_DONOR_URL: donor,
         PLAYWRIGHT_INCLUDE_ADMIN: "1",
         // The bodyless-delete case needs the missionary app; Playwright
         // starts it in strict local mode (playwright.config.ts).

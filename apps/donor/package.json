@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "next dev --port 3000",
+    "dev": "node ../../scripts/dev/next-dev.mjs donor 3000",
     "dev:playwright": "next dev",
     "build": "next build",
     "start": "next start",
