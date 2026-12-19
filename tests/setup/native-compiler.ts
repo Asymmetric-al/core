@@ -80,7 +80,21 @@ export function inNativeScratch<T>(
   folder: string,
   work: (scratch: string) => T,
 ): T {
-  const scratch = mkdtempSync(path.join(REPO_ROOT, folder, ".native-"));
+  const parent = path.resolve(REPO_ROOT, folder);
+  const inRepository = path.relative(REPO_ROOT, parent);
+
+  if (
+    inRepository !== ".." &&
+    !inRepository.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(inRepository) &&
+    !inRepository.split(path.sep).includes("node_modules")
+  ) {
+    throw new Error(
+      `A native scratch folder in ${folder} would sit in the tracked tree, where a killed run leaves it: use the system temporary folder or a node_modules folder`,
+    );
+  }
+
+  const scratch = mkdtempSync(path.join(parent, ".native-"));
 
   try {
     return work(scratch);

@@ -17,7 +17,6 @@ import {
   sameProgram,
   stripComments,
 } from "../../../scripts/delete-comments.mjs";
-import { SourceFormatError } from "../../../scripts/lib/format-source.mts";
 
 const repositories: string[] = [];
 
@@ -325,17 +324,25 @@ describe("the delete-comments command", () => {
     expect(read(root, "packages/api/src/b.ts")).toBe("export const b = 2;\n");
   });
 
-  it("stops with the formatter's own message when the formatter fails", async () => {
-    const source = "// note\nexport const a: number = 1;\n";
-    const root = repository({ "scripts/a.mjs": source });
+  it("names a file the formatter cannot parse and still strips the files after it, on every run", async () => {
+    const unformattable = "// note\nexport const a: number = 1;\n";
 
-    const failure = run(root, "strip", "scripts");
+    const root = repository({
+      "scripts/a.mjs": unformattable,
+      "scripts/b.mjs": "// gone\nexport const b = 2;\n",
+    });
 
-    await expect(failure).rejects.toBeInstanceOf(SourceFormatError);
-    await expect(failure).rejects.toThrow(
-      /^Oxfmt failed for scripts\/a\.mjs: /,
-    );
-    expect(read(root, "scripts/a.mjs")).toBe(source);
+    const first = await run(root, "strip", "scripts");
+    expect(first.status).toBe(1);
+    expect(first.output).toContain("removed 1 comments from 1 file(s).");
+    expect(first.output).toContain("scripts/a.mjs");
+    expect(read(root, "scripts/a.mjs")).toBe(unformattable);
+    expect(read(root, "scripts/b.mjs")).toBe("export const b = 2;\n");
+
+    const second = await run(root, "strip", "scripts");
+    expect(second.status).toBe(1);
+    expect(second.output).toContain("removed 0 comments from 0 file(s).");
+    expect(second.output).toContain("scripts/a.mjs");
   });
 
   it("refuses a path that matches no source file", async () => {
