@@ -706,7 +706,7 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
     const result = lint(targets, json ? "json" : "default", fix);
     result.print();
 
-    if (paths.length === 0 && result.files === 0) {
+    if ((paths.length === 0 || paths.includes(".")) && result.files === 0) {
       throw new Error("The root lint run matched no file");
     }
 
