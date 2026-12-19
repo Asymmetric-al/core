@@ -129,6 +129,14 @@ describe("type-check scripts", () => {
     ],
     ["a compiler through bunx", "bunx tsc --noEmit"],
     ["a compiler after a runner flag", "npx --no-install tsc --noEmit"],
+    [
+      "a compiler after a runner flag and its value",
+      "npx -p typescript tsc --noEmit",
+    ],
+    [
+      "a compiler after an environment assignment",
+      "NODE_OPTIONS=--max-old-space-size=8192 tsc --noEmit",
+    ],
     ["a compiler by its bin path", "./node_modules/.bin/tsc --noEmit"],
     [
       "the native compiler by a workspace bin path",
