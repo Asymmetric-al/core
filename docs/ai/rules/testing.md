@@ -477,8 +477,11 @@ npx playwright show-report
   without `pipefail`, `|| exit 00`, `if ! cmd`, `trap 'exit 0' EXIT`, a
   trailing `&` and `|| true` inside a quoted command substitution; it
   accepts work placed under exactly `failure()`, which never runs on a green
-  job; and it reads a step id inside an expanded composite action as a step
-  of the job.
+  job; it reads a step id inside an expanded composite action as a step
+  of the job; it compares a job's `name:` as written, so a name that an
+  expression or a matrix value builds on another job is not matched; and it
+  reads workflow files only, so it cannot see a commit status that a step
+  posts under a required check's name.
   A workflow that needs more than this gets its own assertion that reads the
   workflow (`tests/docs/adr/0005-pins-read-their-source.md`). The step
   positions, commands and job conditions that
