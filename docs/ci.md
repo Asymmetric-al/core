@@ -274,17 +274,21 @@ without the network:
 3. `verify:phase25-spec`, `verify:phase27-spec`, `verify:phase28-spec`
    (scoped)
 4. `openspec:validate`, `verify:openspec-deltas`, `verify:oracles` (scoped)
-5. `verify:module-mocks`
-6. Repository lint (`bun run lint`, uncached from the root, as pull-request CI runs it)
-7. `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
+5. `verify:down-sql-ownership`, `verify:migration-expand-only` (scoped)
+6. `verify:module-mocks`
+7. `lint`, the repository lint (`bun run lint`, uncached from the root, as
+   pull-request CI runs it)
+8. `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
    `verify:cms-public-sole-entry`, `verify:cms-override-inventory`, `verify:workspace-contract` (scoped);
    `verify:bun-lock-drift`, `verify:shadcn-config`
-8. Typecheck of the affected workspaces (`turbo run typecheck --affected`)
+9. `typecheck` of the affected workspaces (`turbo run typecheck --affected`)
 
 The scoped verifiers' input lists are in `scripts/verify/ci-preflight.mjs`
 (`STAGE_INPUTS`, taken from a trace of the files each one reads, plus shared
 inputs such as `bun.lock` and any `package.json`). Each also runs in the
-required `integrity` or `lint` job.
+required `integrity` or `lint` job. `tests/unit/scripts/ci-preflight.contract.test.ts`
+fails unless the list above names each fast stage by its script, in the
+profile's order.
 
 It leaves out the stages that are slow. Required CI covers each of them on
 every pull request:
@@ -1042,8 +1046,9 @@ native branch protection control repository writes and merges.
 
 ## Turborepo cache
 
-- **Remote cache (preferred):** All `ci.yml` jobs set `TURBO_TOKEN` (secret) and `TURBO_TEAM` (variable). When both are present, Turborepo uses Vercel's remote cache — unchanged tasks are skipped entirely. To verify: look for `"Remote cache hit"` in the CI job logs.
-- **Local fallback:** Each `ci.yml` job also caches `.turbo/` via `actions/cache@v4`, keyed on `turbo-${{ runner.os }}-${{ github.sha }}` with a restore prefix of `turbo-${{ runner.os }}-`. Remote cache hits still skip work when `TURBO_TOKEN` and `TURBO_TEAM` are configured.
+- **Remote cache (preferred):** Five `ci.yml` jobs set `TURBO_TOKEN` (secret) and `TURBO_TEAM` (variable): `format`, `lint`, `typecheck`, `build` and `test-unit`. `compilation-plan`, `integrity`, `acceptance-tests`, `ci-gate` and `ci-gate-comment` set neither. When both are present, Turborepo uses Vercel's remote cache — unchanged tasks are skipped entirely. To verify: look for `"Remote cache hit"` in the CI job logs.
+- **Local fallback:** The same five jobs restore and save `.turbo/` with `actions/cache` (pinned to the v6.1.0 commit), keyed on `turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-${{ github.sha }}` with a restore prefix of `turbo-${{ runner.os }}-bun-${{ env.BUN_VERSION }}-`. Remote cache hits still skip work when `TURBO_TOKEN` and `TURBO_TEAM` are configured.
+- **Where a cache is used:** only `typecheck` (`turbo run typecheck`) and `build` (`scripts/verify/ci-build.mjs`, which runs `turbo run build`) run a Turbo task that Turbo caches. `format` runs Oxfmt and `test-unit` runs Vitest, neither through Turbo; `lint` runs Turbo only for `lint:query`, which the root `turbo.json` marks `cache: false` as it does `lint`. So in `format`, `lint` and `test-unit` the `.turbo/` cache step and the two remote-cache variables serve no Turbo task today: the step still restores and saves the directory, and nothing reads it. They are left in place: removing them changes the workflow and saves only a cache restore and save per job. For the same reason the `inputs` list of the `lint` task in `tooling/eslint-config/turbo.json` decides no cache hit; it stays as the record of what that task reads.
 - **See also:** `file:.github/SECRETS.md` for how to configure `TURBO_TOKEN` and `TURBO_TEAM`.
 
 ### Workspace package resolution in unit tests
