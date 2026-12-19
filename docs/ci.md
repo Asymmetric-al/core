@@ -1000,6 +1000,20 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   failed covers each of them. A change to `develop`'s protection updates
   this list, its date and that helper together; the test does not call
   GitHub, so only a new readback shows that the list is still the live set.
+  GitHub names a check by its job's `name:` when one is set and accepts a
+  required context from any Actions job, so the guard reads every file under
+  `.github/workflows/`: each of these jobs must report exactly its context
+  (no other `name:`, no matrix), and no other job may report one. Within
+  each required job and the jobs it needs, a step must run on every
+  `develop` pull request, push and merge-queue run once nothing before it
+  failed: an earlier step counts as `success` or `skipped` as it would on
+  that event, a condition may read only what that event fixes (the event
+  name, the repository, the base ref, a pull request's head repository, the
+  ref only on a push), and only the exact two-line fork reject, `failure()`
+  diagnostics and the named affected/full typecheck pair may be skipped by
+  design. `docs/ai/rules/testing.md` lists the rules and the guard's known
+  limits (its run-line scan is a denylist, and work under exactly
+  `failure()` is accepted).
 - `production` uses strict status checks and requires `ci-gate`, `e2e-gate`,
   `e2e-smoke-gate`, `migrate`, `release-source-gate`, and `smoke`.
 - Both branches enforce administrators and disable force pushes and deletion.

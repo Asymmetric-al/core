@@ -12,14 +12,28 @@
  *
  * A step of a required job, or of a job it needs, must run on every develop
  * event (a pull request into develop, a push to develop, the merge queue)
- * when every job it needs and every step before it succeeded: its `steps`
- * context holds each earlier step id with outcome and conclusion `success`
- * and no outputs, and a condition the model cannot evaluate is reported.
- * Three kinds of step are by design and pass: one whose condition is exactly
- * `failure()`; the fork reject (the pinned fork-only condition and a body that
- * ends in `exit 1`); and the steps {@link EVENT_ALTERNATIVES} names, each
- * scoped to some events, of which at least one must run on every develop
- * event. Step ids inside an expanded composite action are read as job steps.
+ * when every job it needs succeeded. Its `steps` context holds each earlier
+ * step id with the outcome that step has on that event in a healthy job
+ * (`success` where its own condition holds, `skipped` where it does not, and
+ * absent where its condition cannot be judged), and its `github` context holds
+ * only {@link FIXED_MEMBERS}, what one develop event fixes; any other read
+ * (a head ref, a pull request number, the actor, a variable) is reported, and
+ * required jobs' own conditions get the same contexts. Three kinds of step
+ * are by design and pass: one whose condition is exactly `failure()`; the
+ * fork reject (the pinned fork-only condition and exactly the two pinned
+ * lines); and the steps {@link EVENT_ALTERNATIVES} names, each carried by
+ * one step, of which at least one must run on every develop event. A step
+ * that uses a local action is reported unless the loader expanded it; step
+ * ids inside an expanded action are read as job steps. Every workflow file
+ * is read for the context rule: a guarded job reports exactly its required
+ * context (no `name:` other than its id, no matrix), and no other job
+ * reports one.
+ *
+ * Known limits, older than these rules: the run-line scan is a denylist and
+ * misses, among others, a pipe without `pipefail`, `|| exit 00`, `if ! cmd`,
+ * `trap 'exit 0' EXIT`, a trailing `&`, and `|| true` inside a quoted
+ * command substitution; and work placed under exactly `failure()` is
+ * accepted, although it never runs on a green job.
  */
 import type { ExprValue } from "./github-expression";
 import { isObject, isString } from "./workflow-values";

@@ -447,21 +447,37 @@ npx playwright show-report
   that never runs, or a call to a reusable workflow), when a required job
   other than a gate has a job `if` that can skip it on a `develop` pull
   request, push or merge-queue run, when a step of a required job or of a job
-  it needs is skipped on one of those events although every job it needs and
-  every step before it succeeded, when a gate stops needing or reading a job
+  it needs is skipped on one of those events although every job it needs
+  succeeded and no step before it failed, when a gate stops needing or reading a job
   it gates or is not `if: always()`, when `e2e-smoke-gate`'s script, run once
   per outcome, passes although a job it gates did not succeed, when a required
   job id disappears, or when the helper's `REQUIRED_CHECKS` and that dated
-  list in `docs/ci.md` differ. Three kinds of step may be skipped by design:
-  a step whose condition is exactly `failure()`, the fork reject (the pinned
-  fork-only condition and a body that ends in `exit 1`), and the steps the
-  helper's `EVENT_ALTERNATIVES` names (today the affected typecheck on pull
-  requests and the full typecheck on pushes and in the merge queue), of which
-  one must run on every `develop` event; a new pair is added there by name. A
-  step condition the model cannot evaluate (a step output, `env`, a variable
-  other than `CI_RUNNER_FALLBACK`, a step id that does not come before it)
-  fails. It is a heuristic with known limits. It reads other run scripts as
-  text, and it reads a step id inside an expanded composite action as a step
+  list in `docs/ci.md` differ. A step reads, for each earlier step id, the
+  outcome that step has on that event in a healthy job (`success` where its
+  own condition holds, `skipped` where it does not), so a step that waits on
+  a skipped one is reported. A step or required job condition may read only
+  what one develop event fixes (the helper's `FIXED_MEMBERS`: the event name,
+  the repository, the base ref, the head repository of a pull request, and
+  the ref only on a push), plus status functions, `needs.<job>.result` and
+  earlier steps' outcomes; a read of anything else (a head ref, a pull
+  request number, the actor, a variable, a step output) is reported as
+  "reads <member>". Three kinds of step may be skipped by design: a step
+  whose condition is exactly `failure()`, the fork reject (the pinned
+  fork-only condition and exactly the two lines `echo "fork PRs need a
+  maintainer to run CI"` and `exit 1`), and the steps the helper's
+  `EVENT_ALTERNATIVES` names (today the affected typecheck on pull requests
+  and the full typecheck on pushes and in the merge queue), each carried by
+  exactly one step, of which one must run on every `develop` event; a new
+  pair is added there by name. A step that uses a local action the loader
+  does not expand is reported. Every file under `.github/workflows/` is read
+  for one more rule: each guarded job reports exactly its required context
+  (no `name:` other than its id, no matrix), and no other job in any
+  workflow reports a required context. It is a heuristic with known limits.
+  It reads other run scripts as text, against a denylist that misses a pipe
+  without `pipefail`, `|| exit 00`, `if ! cmd`, `trap 'exit 0' EXIT`, a
+  trailing `&` and `|| true` inside a quoted command substitution; it
+  accepts work placed under exactly `failure()`, which never runs on a green
+  job; and it reads a step id inside an expanded composite action as a step
   of the job.
   A workflow that needs more than this gets its own assertion that reads the
   workflow (`tests/docs/adr/0005-pins-read-their-source.md`). The step
