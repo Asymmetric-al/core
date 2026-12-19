@@ -7,10 +7,12 @@ import { describe, expect, it } from "vitest";
 import {
   checkProgramCoverage,
   classify,
+  classifyFile,
   discoverPrograms,
   listMembers,
   listRoots,
   noProgramRules,
+  programPolicyProblems,
   programsScriptConfigs,
   rollUp,
   root,
@@ -129,6 +131,181 @@ describe("program inventory", () => {
   });
 });
 
+describe("file classes", () => {
+  it("classes a pack file that only central tests import as in no program, because lint ignores the pack", () => {
+    expect(
+      classifyFile("scripts/archon-factory/pack/deliver/scripts/claim.ts", [
+        "lint-context",
+      ]),
+    ).toEqual({ class: "none", kind: "factory-release" });
+  });
+
+  it("keeps the lint-context class of a file whose rule does not outrank it", () => {
+    expect(
+      classifyFile("tests/fixtures/base-ui-compliance/main.tsx", [
+        "lint-context",
+      ]),
+    ).toEqual({ class: "lint-context", kind: "fixture" });
+    expect(classifyFile("apps/admin/lib/orphan.ts", ["lint-context"])).toEqual({
+      class: "lint-context",
+      kind: "",
+    });
+  });
+
+  it("names the rule of a file that a gate does not compile, and none for a compiled one", () => {
+    expect(
+      classifyFile("docs/qa/admin-workspaces-hillclimb/fixtures/probe.ts", [
+        "evidence",
+      ]),
+    ).toEqual({ class: "evidence", kind: "evidence" });
+    expect(
+      classifyFile("docs/qa/admin-workspaces-hillclimb/fixtures/probe.ts", [
+        "evidence",
+        "typecheck",
+      ]),
+    ).toEqual({ class: "compiled", kind: "" });
+    expect(classifyFile("vendor/pkg/index.ts", [])).toEqual({
+      class: "none",
+      kind: "vendored",
+    });
+    expect(classifyFile("apps/admin/lib/lost.ts", [])).toEqual({
+      class: "none",
+      kind: "",
+    });
+  });
+});
+
+describe("program record policy", () => {
+  const scope = (
+    scopePath: string,
+    scopeClass: FileEntry["class"] = "compiled",
+    kind = "",
+  ) => ({ path: scopePath, class: scopeClass, kind });
+
+  const file = (
+    filePath: string,
+    fileClass: FileEntry["class"] = "compiled",
+    kind = "",
+  ): FileEntry => ({ file: filePath, class: fileClass, roots: "", kind });
+
+  const record = [
+    scope("**"),
+    scope("tests/**", "lint-context"),
+    scope("vendor/**", "none", "vendored"),
+  ];
+
+  it("accepts a record whose scopes describe every file with its class and kind, whatever the counts", () => {
+    expect(
+      programPolicyProblems(record, [
+        file("apps/admin/page.tsx"),
+        file("apps/admin/new-page.tsx"),
+        file("tests/unit/a.test.ts", "lint-context"),
+        file("vendor/pkg/index.ts", "none", "vendored"),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("refuses a file that no scope describes", () => {
+    expect(
+      programPolicyProblems(
+        [scope("apps/**"), scope("tests/**", "lint-context")],
+        [
+          file("apps/admin/page.tsx"),
+          file("tests/unit/a.test.ts", "lint-context"),
+          file("packages/new/index.ts"),
+        ],
+      ),
+    ).toEqual([
+      "packages/new/index.ts: no scope of tooling/quality/program-inventory.json describes it",
+    ]);
+  });
+
+  it("refuses a scope that describes no file", () => {
+    expect(
+      programPolicyProblems(
+        [...record, scope("packages/gone/**"), scope("apps/old.ts")],
+        [
+          file("apps/admin/page.tsx"),
+          file("tests/unit/a.test.ts", "lint-context"),
+          file("vendor/pkg/index.ts", "none", "vendored"),
+        ],
+      ),
+    ).toEqual([
+      "packages/gone/**: describes no tracked TypeScript file",
+      "apps/old.ts: describes no tracked TypeScript file",
+    ]);
+  });
+
+  it("refuses a scope listed twice", () => {
+    expect(
+      programPolicyProblems(
+        [...record, scope("tests/**", "lint-context")],
+        [
+          file("apps/admin/page.tsx"),
+          file("tests/unit/a.test.ts", "lint-context"),
+          file("vendor/pkg/index.ts", "none", "vendored"),
+        ],
+      ),
+    ).toEqual(["tests/**: listed twice"]);
+  });
+
+  it("refuses a file whose class or kind disagrees with its scope", () => {
+    expect(
+      programPolicyProblems(record, [
+        file("apps/admin/page.tsx"),
+        file("tests/unit/a.test.ts"),
+        file("vendor/pkg/index.ts", "none", "managed-copy"),
+      ]),
+    ).toEqual([
+      "tests/unit/a.test.ts: tests/** says lint-context, the programs say compiled",
+      "vendor/pkg/index.ts: vendor/** says none (vendored), the programs say none (managed-copy)",
+    ]);
+  });
+
+  it("refuses a product file that only a lint-context program holds, even when its scope says so", () => {
+    expect(
+      programPolicyProblems(
+        [...record, scope("apps/admin/lib/orphan.ts", "lint-context")],
+        [
+          file("apps/admin/page.tsx"),
+          file("apps/admin/lib/orphan.ts", "lint-context"),
+          file("tests/unit/a.test.ts", "lint-context"),
+          file("vendor/pkg/index.ts", "none", "vendored"),
+        ],
+      ),
+    ).toEqual([
+      "apps/admin/lib/orphan.ts: outside tests/ it is in no typecheck program (lint-context) and no rule names why",
+    ]);
+  });
+
+  const uncompiled: FileEntry["class"][] = [
+    "negative-fixture",
+    "evidence",
+    "compiled-elsewhere",
+  ];
+
+  it.each(uncompiled)(
+    "refuses a product file that only a %s program holds",
+    (fileClass) => {
+      expect(
+        programPolicyProblems(
+          [scope("**", fileClass)],
+          [file("packages/api/src/lost.ts", fileClass)],
+        ),
+      ).toEqual([
+        `packages/api/src/lost.ts: outside tests/ it is in no typecheck program (${fileClass}) and no rule names why`,
+      ]);
+    },
+  );
+
+  it("refuses a tree with no TypeScript file", () => {
+    expect(programPolicyProblems([scope("**")], [])).toEqual([
+      "**: describes no tracked TypeScript file",
+      "The program policy read no tracked TypeScript file, so it cannot show that every file is classed.",
+    ]);
+  });
+});
+
 describe("root, scripts and tooling programs", () => {
   const tracked = execFileSync(
     "git",
@@ -147,7 +324,7 @@ describe("root, scripts and tooling programs", () => {
       scripts: {
         typecheck: "turbo run typecheck",
         "typecheck:programs":
-          "node tooling/quality/typecheck.mts -p tsconfig.root.json && node tooling/quality/typecheck.mts -p scripts/tsconfig.json && node tooling/quality/typecheck.mts -p tooling/tsconfig.json",
+          "node tooling/quality/typecheck.mts -p tsconfig.root.json && node tooling/quality/typecheck.mts -p scripts/tsconfig.json && node tooling/quality/typecheck.mts -p tooling/tsconfig.json && node tooling/quality/typecheck.mts -p tests/fixtures/base-ui-compliance/tsconfig.json",
       },
     });
 
@@ -173,6 +350,20 @@ describe("root, scripts and tooling programs", () => {
 
     // The same-repository unit matrix also covers changes that select no workspace.
     expect(workflow).toContain("run: bunx turbo run typecheck --affected");
+  });
+
+  it("compiles the Base UI browser fixture program in bun run typecheck, not only before its Playwright run", () => {
+    expect(
+      discoverPrograms().filter(
+        ({ config }) =>
+          config === "tests/fixtures/base-ui-compliance/tsconfig.json",
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        role: "typecheck",
+        gate: "bun run typecheck (typecheck:programs)",
+      }),
+    ]);
   });
 
   it("lists every tracked tsconfig as a program or a named non-program", () => {
