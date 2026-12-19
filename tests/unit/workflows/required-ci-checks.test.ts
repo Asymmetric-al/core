@@ -4,12 +4,17 @@
  * reads the workflow structure, so comments, reordering and new steps pass,
  * while making a required job non-blocking fails.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { assert, describe, expect, it } from "vitest";
 
 import {
   API_CONTRACT,
   CI,
   CII,
+  LOCAL_SUPABASE,
+  REQUIRED_CHECKS,
   requiredCheckProblems,
 } from "../helpers/required-ci-checks";
 import type { Workflows } from "../helpers/required-ci-checks";
@@ -133,10 +138,55 @@ jobs:
         run: docker logs core-api-contract-rest || true
 `;
 
+const LOCAL_SUPABASE_FIXTURE = `
+jobs:
+  local-supabase:
+    steps:
+      - name: Reject fork pull requests
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "fork PRs need a maintainer to run CI"
+          exit 1
+      - name: Start the local Supabase stack
+        id: stack
+        run: bun run supabase -- start
+      - name: Install PostgreSQL client
+        id: psql
+        run: bash scripts/github/install-postgresql-client.sh
+      - name: Verify the local stack suites
+        if: \${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}
+        run: node scripts/github/run-local-stack-suites.mjs
+      - name: Show Auth logs on failure
+        if: failure()
+        run: docker logs supabase_auth || true
+  local-supabase-auth-mail-a:
+    steps:
+      - name: Start the local Supabase stack
+        id: stack
+        run: bun run supabase -- start
+      - name: Install Playwright Chromium
+        id: chromium
+        if: \${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: bash scripts/github/install-chromium.sh
+      - name: Run the auth email round trips
+        if: \${{ !cancelled() && steps.stack.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        run: bun run test:e2e:auth-mail a.spec.ts
+  local-supabase-auth-mail-b:
+    steps:
+      - name: Start the local Supabase stack
+        id: stack
+        run: bun run supabase -- start
+      - name: Run the auth email round trips
+        run: bun run test:e2e:auth-mail b.spec.ts
+`;
+
 const fixture = (): Workflows => ({
   [CI]: parseWorkflowSource(CI_FIXTURE),
   [CII]: parseWorkflowSource(CII_FIXTURE),
   [API_CONTRACT]: parseWorkflowSource(API_CONTRACT_FIXTURE),
+  [LOCAL_SUPABASE]: parseWorkflowSource(LOCAL_SUPABASE_FIXTURE),
 });
 
 const jobOf = (w: Workflows, file: string, id: string): WorkflowJob => {
@@ -177,6 +227,9 @@ describe("requiredCheckProblems (fixtures)", () => {
       [CI, "ci-gate"],
       [CI, "lint"],
       [API_CONTRACT, "api-contract"],
+      [LOCAL_SUPABASE, "local-supabase"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-a"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-b"],
     ])("%s %s with continue-on-error: true", (file, id) => {
       const problems = problemsAfter((w) => {
         jobOf(w, file, id)["continue-on-error"] = true;
@@ -515,6 +568,9 @@ describe("requiredCheckProblems (fixtures)", () => {
       [CI, "ci-gate"],
       [CII, "e2e-smoke-gate"],
       [API_CONTRACT, "api-contract"],
+      [LOCAL_SUPABASE, "local-supabase"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-a"],
+      [LOCAL_SUPABASE, "local-supabase-auth-mail-b"],
     ])("%s loses %s", (file, id) => {
       const problems = problemsAfter((w) => {
         const doc = w[file];
@@ -549,8 +605,63 @@ describe("the real workflows", () => {
       [CI]: loadWorkflowDocument(CI),
       [CII]: { ...loadWorkflowDocument(CII), jobs: loadWorkflowJobs(CII) },
       [API_CONTRACT]: loadWorkflowDocument(API_CONTRACT),
+      [LOCAL_SUPABASE]: loadWorkflowDocument(LOCAL_SUPABASE),
     };
 
     expect(requiredCheckProblems(workflows)).toEqual([]);
+  });
+});
+
+const CI_DOC = "docs/ci.md";
+
+const LIVE_REQUIRED_HEADING = /^### Live required checks\s*$/m;
+
+const READBACK_LINE =
+  /^Verified through the GitHub branch-protection API on (\d{4}-\d{2}-\d{2}):$/m;
+
+const DEVELOP_SENTENCE =
+  /^- `develop` uses strict status checks and requires (.*?)\.(?:\s|$)/m;
+
+const byName = (a: string, b: string) => a.localeCompare(b);
+
+const liveRequiredSection = () => {
+  const text = readFileSync(path.resolve(CI_DOC), "utf-8");
+  const start = text.search(LIVE_REQUIRED_HEADING);
+
+  assert.isAtLeast(start, 0, `${CI_DOC} has no "### Live required checks"`);
+
+  const rest = text.slice(text.indexOf("\n", start));
+  const next = rest.search(/^#{1,3} /m);
+  const body = next === -1 ? rest : rest.slice(0, next);
+
+  return body.replaceAll(/\n[ \t]+/g, " ");
+};
+
+const recordedDevelopChecks = () => {
+  const section = liveRequiredSection();
+  const sentence = DEVELOP_SENTENCE.exec(section)?.[1] ?? "";
+
+  return {
+    readOn: READBACK_LINE.exec(section)?.[1],
+    contexts: [...sentence.matchAll(/`([^`]+)`/g)].flatMap((m) =>
+      m[1] === undefined ? [] : [m[1]],
+    ),
+  };
+};
+
+describe("the record of develop's required checks", () => {
+  it("names a dated read of branch protection", () => {
+    expect(recordedDevelopChecks().readOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("REQUIRED_CHECKS guards exactly the contexts docs/ci.md records for develop", () => {
+    const recorded = recordedDevelopChecks().contexts;
+    const guarded = Object.values(REQUIRED_CHECKS).flat();
+
+    expect(
+      recorded.length,
+      `${CI_DOC} records no develop context`,
+    ).toBeGreaterThan(0);
+    expect(guarded.toSorted(byName)).toEqual(recorded.toSorted(byName));
   });
 });

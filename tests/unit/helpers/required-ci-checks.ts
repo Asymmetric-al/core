@@ -33,6 +33,7 @@ import type {
 export const CI = ".github/workflows/ci.yml";
 export const CII = ".github/workflows/ci-integration.yml";
 export const API_CONTRACT = ".github/workflows/api-contract.yml";
+export const LOCAL_SUPABASE = ".github/workflows/local-supabase.yml";
 
 /** Workflow documents keyed by repository path. */
 export type Workflows = Record<string, WorkflowDocument>;
@@ -46,6 +47,11 @@ export const REQUIRED_CHECKS = {
   [CI]: ["ci-gate"],
   [CII]: ["e2e-smoke-gate", "migrate", "smoke"],
   [API_CONTRACT]: ["api-contract"],
+  [LOCAL_SUPABASE]: [
+    "local-supabase",
+    "local-supabase-auth-mail-a",
+    "local-supabase-auth-mail-b",
+  ],
 } as const;
 
 type Gate = {

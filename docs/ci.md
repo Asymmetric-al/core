@@ -28,7 +28,8 @@ Current workflow semantics:
 - `instant-nav` compiles donor and Mission Control for production PRs/pushes and explicit manual integration QA. On same-repository PRs into `develop` it compiles donor only when the change can affect donor or the `instant()` guards, and Mission Control only when it can affect Mission Control, an app's proxy or the shared session code the staff idle limit spec guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. Required migration, smoke, and development smoke gates continue running.
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
-- `api-contract.yml` runs on all PR bases with no path filter, on pushes to `develop` and on `merge_group`. Its one job, `api-contract`, is a planned required check on `develop` in its own right, not through a gate; see [API Contract workflow](#api-contract-workflow-api-contractyml).
+- `api-contract.yml` runs on all PR bases with no path filter, on pushes to `develop` and on `merge_group`. Its one job, `api-contract`, is a required check on `develop` in its own right, not through a gate; see [API Contract workflow](#api-contract-workflow-api-contractyml).
+- `local-supabase.yml` runs on all PR bases with no path filter, on pushes to `develop` and on `merge_group`. Its three jobs, `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b`, are required checks on `develop` in their own right, not through a gate; see [Local Supabase stack workflow](#local-supabase-stack-workflow-local-supabaseyml).
 - `shadscan-report` calls the reusable `.github/workflows/shadscan.yml`, which runs the locked workspace Shadscan audit once on the submitted head commit, uploads the raw report and its JSON summary from a read-only job, then publishes advisory scores from a separate job. It is not required: `ci-gate` does not need it, and no score, finding or scan failure blocks a merge. See [Shadscan](guides/development/shadscan.md) for reading and triaging the report.
 - `e2e-smoke-gate` needs all five database jobs, `smoke`, and `test-e2e-smoke` and passes
   only when all seven succeeded; `integration-gate` summarizes `migrate`,
@@ -55,8 +56,9 @@ Current workflow semantics:
   `test-e2e` alone would not skip it. Required checks `ci-gate`,
   `migrate`, `smoke`, and `e2e-smoke-gate` still run and report on
   merge-group commits; `e2e-smoke-gate` still needs all five database jobs, `smoke`, and
-  `test-e2e-smoke` to succeed (fails closed). The planned required `api-contract`
-  check, from its own workflow, also runs and reports there.
+  `test-e2e-smoke` to succeed (fails closed). The required `api-contract`
+  check and the three required `local-supabase*` checks, each from its own
+  workflow, also run and report there.
 - The canonical repository has no `main` branch. Legacy deny-only configuration
   may still mention it.
 
@@ -785,13 +787,9 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 
 ## API Contract workflow (`api-contract.yml`)
 
-Its job, `api-contract`, is a planned required check on `develop` (owner
-ruling of 2026-12-03). A repository admin adds it to branch protection once
-the change that makes this workflow report on every pull request and in the
-merge queue has merged; until then it reports but is not required (see
-[Branch protection](#branch-protection)). Because it will be required, the
-workflow runs
-on every pull request, with no path filter, in the merge queue
+Its job, `api-contract`, is a required check on `develop` (owner ruling of
+2026-12-03; see [Branch protection](#branch-protection)). Because it is
+required, the workflow runs on every pull request, with no path filter, in the merge queue
 (`merge_group`), on pushes to `develop` and on manual dispatch: a required
 check that a path filter skips never reports, and the pull request waits for
 it. It starts PostgREST on a fresh Postgres service after applying the same
@@ -893,7 +891,7 @@ the secrets it needs by name and the owner's steps to switch it on, is
 
 ## Local Supabase stack workflow (`local-supabase.yml`)
 
-The workflow runs on every pull request, every push to `develop`, every merge group and manual dispatch, with no path filter (AL-2671), so its three jobs, `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b`, report on every change and can be required checks on `develop`. A newer push to a pull request cancels its older run; a run on `develop` or in a merge group is never cancelled.
+The workflow runs on every pull request, every push to `develop`, every merge group and manual dispatch, with no path filter (AL-2671), so its three jobs, `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b`, report on every change and are required checks on `develop` (see [Branch protection](#branch-protection)). A newer push to a pull request cancels its older run; a run on `develop` or in a merge group is never cancelled.
 
 Three jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. `local-supabase-auth-mail-a` runs eight files (including the seeded CMS journey) and `local-supabase-auth-mail-b` runs seven files from the auth-mail Playwright config with one worker and zero retries. A failed job records its own artifacts.
 
@@ -982,13 +980,22 @@ required. Those two sets must not be conflated.
 
 ### Live required checks
 
-Verified through the GitHub branch-protection API on 2026-09-23:
+Verified through the GitHub branch-protection API on 2026-12-19:
 
-- `develop` uses strict status checks and requires `ci-gate`,
-  `e2e-smoke-gate`, `migrate`, and `smoke`. `api-contract` joins them by the
-  owner's ruling of 2026-12-03: a repository admin adds it once the change
-  that makes `api-contract.yml` report on every pull request and in the merge
-  queue has merged, so it is not part of the 2026-09-23 readback.
+- `develop` uses strict status checks and requires eight contexts:
+  `ci-gate`, `e2e-smoke-gate`, `migrate`, `smoke`, `local-supabase`,
+  `local-supabase-auth-mail-a`, `local-supabase-auth-mail-b` and
+  `api-contract`. `ci-gate` comes from `ci.yml`; `e2e-smoke-gate`, `migrate`
+  and `smoke` from `ci-integration.yml`; the three `local-supabase*` contexts
+  from `local-supabase.yml`; and `api-contract`, required by the owner's
+  ruling of 2026-12-03, from `api-contract.yml`.
+  `tests/unit/workflows/required-ci-checks.test.ts` reads the first sentence
+  of this bullet and fails unless `REQUIRED_CHECKS` in
+  `tests/unit/helpers/required-ci-checks.ts` names exactly these contexts,
+  so the guard that proves a required check cannot pass while its work
+  failed covers each of them. A change to `develop`'s protection updates
+  this list, its date and that helper together; the test does not call
+  GitHub, so only a new readback shows that the list is still the live set.
 - `production` uses strict status checks and requires `ci-gate`, `e2e-gate`,
   `e2e-smoke-gate`, `migrate`, `release-source-gate`, and `smoke`.
 - Both branches enforce administrators and disable force pushes and deletion.
