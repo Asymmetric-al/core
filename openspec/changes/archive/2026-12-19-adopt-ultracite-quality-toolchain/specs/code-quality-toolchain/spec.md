@@ -74,11 +74,12 @@ backend is installed.
 
 ### Requirement: Compiler Roles Stay Separate
 
-Core SHALL compile its workspaces with the pinned native TypeScript compiler
-and SHALL keep the pinned classic TypeScript package for tools that need the
-compiler API, the parser or the editor service. Every authored TypeScript scope
-SHALL be recorded as a compiled program, a lint-context-only program with its
-reason, generated output, or an intentional negative fixture.
+Core SHALL pin one native TypeScript release for its workspaces, used by the
+framework builds, the editors and the type tests, and SHALL keep the pinned
+classic TypeScript package for tools that need the compiler API, the parser or
+the editor service. Every authored TypeScript scope SHALL be recorded as a
+compiled program, a lint-context-only program with its reason, generated
+output, or an intentional negative fixture.
 
 #### Scenario: A workspace pin drifts
 
@@ -94,6 +95,27 @@ reason, generated output, or an intentional negative fixture.
 
 - **WHEN** a route's exports are incompatible with the framework's generated route types
 - **THEN** the public typecheck command fails
+
+### Requirement: Type Checks Run On A Matching Port
+
+The type-check gates SHALL run TSRS through one launcher that the inherited
+environment cannot redirect, and the toolchain verification SHALL fail when the
+pinned TSRS does not port exactly the pinned native TypeScript release.
+
+#### Scenario: The type checker ports another release
+
+- **WHEN** the pinned TSRS declares that it ports a TypeScript release other than the native compiler's pin
+- **THEN** the toolchain verification fails
+
+#### Scenario: The environment names another type checker
+
+- **WHEN** the type-check launcher inherits a variable that would select another TSRS binary or mode
+- **THEN** the launcher drops it and checks in reference mode
+
+#### Scenario: A type error reaches a gate
+
+- **WHEN** a program checked through the launcher has a type error
+- **THEN** the launcher reports the diagnostic and exits non-zero
 
 ### Requirement: Formatting Never Rewrites Protected Content
 

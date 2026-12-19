@@ -45,7 +45,7 @@ const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 const INVENTORY_PATH = path.join(
   REPO_ROOT,
-  "openspec/changes/adopt-ultracite-quality-toolchain/records/supabase-client-inventory.json",
+  "tooling/quality/supabase-client-inventory.json",
 );
 
 const inventorySiteSchema = z.object({

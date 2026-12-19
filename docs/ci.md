@@ -454,9 +454,8 @@ bun run openspec:validate
   `bun run verify:migration-expand-only -- --require-base`,
   `bun run verify:supabase-client-inventory` (every Supabase client factory,
   wrapper and call site in `apps/`, `packages/`, `scripts/` and `tests/`
-  matches
-  `openspec/changes/adopt-ultracite-quality-toolchain/records/supabase-client-inventory.json`;
-  regenerate it with `node scripts/verify/supabase-client-inventory.mts --write`
+  matches `tooling/quality/supabase-client-inventory.json`; regenerate it with
+  `node scripts/verify/supabase-client-inventory.mts --write`
   and review the diff) and `bun run verify:module-mocks` (design L6). On a
   pull request and in the merge queue the `verify:oracles` step sets
   `ORACLE_REVIEW_BASE`, and the check prints a notice on

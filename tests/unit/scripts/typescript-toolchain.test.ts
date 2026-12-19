@@ -128,6 +128,20 @@ describe("type-check scripts", () => {
       "node node_modules/typescript/lib/tsc.js --noEmit",
     ],
     ["a compiler through bunx", "bunx tsc --noEmit"],
+    ["a compiler after a runner flag", "npx --no-install tsc --noEmit"],
+    [
+      "a compiler after a runner flag and its value",
+      "npx -p typescript tsc --noEmit",
+    ],
+    [
+      "a compiler after an environment assignment",
+      "NODE_OPTIONS=--max-old-space-size=8192 tsc --noEmit",
+    ],
+    ["a compiler by its bin path", "./node_modules/.bin/tsc --noEmit"],
+    [
+      "the native compiler by a workspace bin path",
+      "../../node_modules/.bin/tsgo -p tsconfig.json",
+    ],
   ])("checks %s", (variant, typecheck) => {
     const parent = os.tmpdir();
     const root = mkdtempSync(path.join(parent, "quality-typecheck-scripts-"));
@@ -172,6 +186,44 @@ describe("type-check scripts", () => {
       expect(result).toEqual(
         variant === "the launcher" ? ["returned", 2] : refusal,
       );
+    } finally {
+      if (path.dirname(root) === parent) {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("reads a long run of runner options in linear time", () => {
+    const parent = os.tmpdir();
+    const root = mkdtempSync(path.join(parent, "quality-typecheck-scripts-"));
+
+    const manifests = {
+      "package.json": {
+        scripts: {
+          "typecheck:programs":
+            "node tooling/quality/typecheck.mts -p tsconfig.root.json",
+        },
+      },
+      "packages/lib/package.json": {
+        scripts: { lint: `npx ${"--yes ".repeat(28)}eslint .` },
+      },
+    };
+
+    try {
+      for (const [file, manifest] of Object.entries(manifests)) {
+        const destination = path.join(root, file);
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, JSON.stringify(manifest));
+      }
+
+      const started = performance.now();
+
+      const launcherScripts = verifyTypecheckScripts(root, [
+        "packages/lib/package.json",
+      ]);
+
+      expect(launcherScripts).toBe(1);
+      expect(performance.now() - started).toBeLessThan(1000);
     } finally {
       if (path.dirname(root) === parent) {
         rmSync(root, { recursive: true, force: true });
@@ -330,9 +382,14 @@ describe("product compiler and JavaScript API boundary", () => {
       snapshot.tsrsTypescript = `${snapshot.native.installed}-other`;
     }
 
+    const refusal =
+      failure === "stale workspace pin" || failure === "missing workspace pin"
+        ? `${first.path} must use the pinned TypeScript 7 product compiler`
+        : /TypeScript/;
+
     expect(() => {
       validateCompilerToolchain(snapshot);
-    }).toThrow(/TypeScript/);
+    }).toThrow(refusal);
   });
 
   it.each(["api", "eve-runtime"])(

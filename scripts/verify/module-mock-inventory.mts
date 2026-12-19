@@ -10,8 +10,7 @@ import { formatSource } from "../lib/format-source.mts";
 
 const repo = path.resolve(import.meta.dirname, "../..");
 
-const record =
-  "openspec/changes/adopt-ultracite-quality-toolchain/records/module-mock-inventory.json";
+const record = "tooling/quality/module-mock-inventory.json";
 
 export type MockCategory = "core-internal" | "external-boundary" | "dynamic";
 
@@ -579,7 +578,7 @@ export function moduleMockPolicyFailure(offenders: MockEntry[]) {
       (entry) =>
         `${printable(entry.file)}:${entry.line}:${entry.column} ${entry.method} ${printable(entry.specifier)} ${entry.category}`,
     ),
-    "Design L6 of openspec/changes/adopt-ultracite-quality-toolchain/design.md lets a test mock only a real external boundary, so repair each mock of a Core-owned module, each mock whose target cannot be read and each namespace spy listed above (section 4.5).",
+    "Design L6 of openspec/changes/archive/2026-12-19-adopt-ultracite-quality-toolchain/design.md lets a test mock only a real external boundary, so repair each mock of a Core-owned module, each mock whose target cannot be read and each namespace spy listed above (section 4.5).",
   ];
 }
 

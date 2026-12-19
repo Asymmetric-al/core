@@ -25,6 +25,13 @@ instance and record the change. Select its actual `providerInstanceId` through t
 on a fresh task. Before reassigning work, stop or cancel the superseded task and confirm that it no longer owns
 overlapping paths. Keep its partial work, and have the replacement inspect that work before finishing it.
 
+**Amendment of 18 December 2026 (the owner).** The owner wrote: "Don't worry about using the exact model seats anymore.
+just get it done. Just use whatever models are available with Claude code." For the rest of this change the list of
+models above no longer binds, and the sentence "Builder and reviewer come from different model families; when no other
+family is reachable, product code waits for one or for the owner's review" is lifted (design L13, amendment of 18
+December 2026). It was lifted, not met. Fresh Claude sessions read in its place, Claude Fable 5.2, Claude Opus 5.5 and
+Claude Sonnet 5.5 (`evidence.md` E136).
+
 If the coordinator itself is blocked, use only a continuation or switch that T3 actually exposes. If a person must
 select the replacement, leave the exact T3 action and a checkpoint that names the next task. Never copy credentials,
 log out another session, change global account directories, call private switching APIs or move to paid API billing.
@@ -40,21 +47,29 @@ and the next step, so another agent can resume.
 
 Each of these has cost a full gate run before.
 
-1. **Windows cannot pass the pre-push gate** (develop has Windows-only unit failures). Edit and run focused checks in
-   a Windows worktree; commit and push from a standalone clone in WSL.
+1. **Commit and push from a standalone clone in WSL.** Edit and run focused checks in a Windows worktree. The rule was
+   written for the full gate, whose unit stage failed on Windows. A push that does not target `production` now runs the
+   fast profile, which has no unit stage (`scripts/verify/ci-preflight.mjs`, `FAST_EXCLUDED`).
 2. **One pre-push gate at a time.** Take the shared lock in the shell that pushes and hold it until the hook ends:
-   `exec 9>/tmp/core-prepush-gate.lock; flock 9 || exit 1`. `flock` waits while another push holds the lock, and
-   an error from it stops the push. The lock is released when that shell and every process it started have
-   exited. If the shell stays open after the push, close the descriptor with `exec 9>&-`, or the next push waits
-   on it (E99). The full gate takes 25 to 40 minutes and prints nothing until it ends; the fast profile takes a
-   few minutes.
-3. **Do not run a gate while delegates are testing.** A loaded machine turns the unit stage into timeouts. Export
-   `VITEST_MAX_WORKERS=4` for the push.
+   `exec 9>/tmp/core-prepush-gate.lock; flock 9 || exit 1`. `flock` waits while another push holds the lock, and an
+   error from it stops the push. The lock is released when that shell and every process it started have exited. If the
+   shell stays open after the push, close the descriptor with `exec 9>&-`, or the next push waits on it (E99). The
+   coordinator's push script takes a second lock first, `/tmp/core-heavy-run.lock`, and waits for it; it then tries this
+   one without waiting, and if this one is held it releases both and tries again after 20 seconds. E133, E135 and E137
+   call the two the shared push locks. Both are this machine's convention between agents: no script, hook or workflow in
+   the repository takes them, and only documents name them. The full profile takes 25 to 40 minutes. Both profiles print
+   `==> CI preflight: <stage>` before each stage and that stage's output as it runs. The fast profile, which `git push`
+   runs, takes a few minutes.
+3. **Do not run a gate while delegates are testing.** A loaded machine turns the full profile's unit stage into
+   timeouts. The fast profile that `git push` runs has no unit stage, so `VITEST_MAX_WORKERS=4` matters only where the
+   full profile runs.
 4. **Never kill by process name in WSL.** Sessions share one distro and user.
 5. **Push with** `-c http.version=HTTP/1.1`, `GIT_TERMINAL_PROMPT=0`, and private `TMPDIR`, `TEMP`, `TMP` and
    `BUN_INSTALL_CACHE_DIR`, each exported in its own statement.
 6. **Never `git add -A`**, never a bare `git stash`, never `--no-verify`.
-7. **A new worktree needs `bun install --frozen-lockfile`** before any check.
+7. **A new worktree needs `bun install --frozen-lockfile`** before any check. On this machine's native Windows add
+   `--backend=copyfile`: the plain form failed at `4a373bbfc4` because the Bun cache had reached the NTFS hard-link
+   limit (E133).
 8. **Line endings.** Normalize a file written on Windows with `tr -d '\r'` before it goes to the WSL clone. Run
    `skills:sync` on Linux only.
 9. **`verify:shadcn-diff` contacts `ui.shadcn.com`**, which rate-limits this machine. Wait and retry later; a skipped
@@ -90,7 +105,10 @@ Each of these has cost a full gate run before.
 5. The reviewer, from a different model family, reads the diff against the forbidden repairs, reads every changed test
    file, every new type guard and helper, and every new disable directive, whose text after `--` states the invariant
    and an AL issue (decision 6.1; no `SAFETY:` comments), and compares the test names (and the Playwright list, for
-   changed specs) before and after on one platform.
+   changed specs) before and after on one platform. Amendment of 18 December 2026: for the rest of this change the
+   reviewer need not be of another model family, only a model other than the author (design section 4.5); the owner
+   lifted the family condition, and it was lifted, not met (section 1, the amendment of 18 December 2026 after
+   **Models**).
 
 ## 4a. A mechanical commit
 
@@ -105,7 +123,7 @@ the message lists may differ. A second pass must change nothing. Then typecheck 
 |---|---|
 | The launcher exits 2 | A tool failure, not findings: read the message. A plugin crash on valid code is a defect to reproduce and report |
 | TSRS will not run, or the proof fails | Stop. Do not fall back silently. The fallback of design L4 is a recorded, reviewed decision |
-| A compiler regression blocks a gate after remedies | The rollback of design L8, in one reviewed commit |
+| A compiler regression blocks a gate after remedies | The rollback of design L8 as amended on 19 December 2026, in one reviewed commit: the native compiler, TSRS and Oxlint move back together |
 | A pinned acceptance test fails after formatting | Re-check what the pin protects; keep the check, and give the reason in the commit message, not a comment (design L12) |
 | A hook or workflow file conflicts with develop | Keep applicable edits from develop, every lower pull request and this change; never take either side wholesale |
 | `verify:comments` reports growth | Remove the new comment; reasons go in config data, commit messages, pull request text or `evidence.md` |

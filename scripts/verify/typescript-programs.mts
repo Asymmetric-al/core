@@ -14,8 +14,7 @@ import ts from "typescript";
 
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 
-export const inventoryFile =
-  "openspec/changes/adopt-ultracite-quality-toolchain/program-inventory.json";
+export const inventoryFile = "tooling/quality/program-inventory.json";
 
 const nativeCompiler = path.join(
   root,
