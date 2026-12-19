@@ -132,7 +132,7 @@ Playwright run.
 
 ## Change verification
 
-To roll back the 19 December upgrade, restore the previous cohort together: `typescript@7.1.0-beta` in the workspace pins and the root native alias, `tsrs` `7.1.0-beta.tsrs7`, Oxlint `1.96.0`, the lockfile and the verifier's expected versions. Keep the launcher, the type-check scripts, the Admin type annotations, explicit `lib` entries, route generation and compiler-family tests. Reinstall with `bun install --frozen-lockfile`, then run the verifier, typecheck the affected workspaces and lint. Do not roll back the classic API.
+To roll back the 19 December upgrade, restore the previous cohort together: `typescript@7.1.0-beta` in the workspace pins and the root native alias, `tsrs` `7.1.0-beta.tsrs7`, Oxlint `1.96.0`, the lockfile and `nativeVersion` in `scripts/verify/typescript-toolchain.mjs`. Keep the launcher, the type-check scripts, that upgrade's code repairs and lint adaptation, the Admin type annotations, explicit `lib` entries, route generation and compiler-family tests. The TSRS version test reads the root pin, so no test changes. Reinstall with `bun install --frozen-lockfile`, then run the verifier, typecheck the affected workspaces and lint. Do not roll back the classic API.
 
 For a new app, extend the existing Next preset, retain `@/*` paths and generated
 Next type includes, declare the same native compiler, and run the app typecheck

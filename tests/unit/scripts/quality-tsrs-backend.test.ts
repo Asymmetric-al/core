@@ -27,6 +27,11 @@ import { toolFailure } from "../../../tooling/quality/lint.mts";
 const realBackend = path.join(root, "node_modules/.bin", bin("tsrs-lint"));
 const rule = "typescript(no-floating-promises)";
 const lintReport = z.looseObject({ diagnostics: z.array(z.unknown()) });
+
+const rootManifest = z.object({
+  devDependencies: z.object({ tsrs: z.string() }),
+});
+
 let directory: string;
 let source: string;
 let recorder: string;
@@ -461,6 +466,10 @@ test("does not match a backend message quoted in a source snippet", () => {
 });
 
 test("runs the pinned TSRS version", { timeout }, () => {
+  const pinned = rootManifest.parse(
+    JSON.parse(readFileSync(path.join(root, "package.json"), "utf-8")),
+  ).devDependencies.tsrs;
+
   const result = spawnSync(
     path.join(root, "node_modules/.bin", bin("tsrs")),
     ["--version"],
@@ -468,7 +477,7 @@ test("runs the pinned TSRS version", { timeout }, () => {
   );
 
   expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toMatch(/\(tsrs 7\.1\.0, microsoft\/TypeScript@/);
+  expect(result.stdout).toContain(`(tsrs ${pinned}, microsoft/TypeScript@`);
 });
 
 test("has no alternate type-aware backend installed", { timeout }, () => {

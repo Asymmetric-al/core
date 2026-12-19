@@ -327,7 +327,7 @@ describe("product compiler and JavaScript API boundary", () => {
     }
 
     if (failure === "tsrs on another TypeScript") {
-      snapshot.tsrsTypescript = "7.1.0-beta";
+      snapshot.tsrsTypescript = `${snapshot.native.installed}-other`;
     }
 
     expect(() => {
