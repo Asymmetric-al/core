@@ -1,9 +1,11 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -343,6 +345,49 @@ describe("the delete-comments command", () => {
     expect(second.status).toBe(1);
     expect(second.output).toContain("removed 0 comments from 0 file(s).");
     expect(second.output).toContain("scripts/a.mjs");
+  });
+
+  it("stops with exit code 2, and writes nothing, when the formatter cannot run", () => {
+    const source = "// note\nexport const a = 1;\n";
+    const root = repository({ "scripts/probe.mjs": source });
+
+    for (const file of [
+      "scripts/delete-comments.mjs",
+      "scripts/lib/format-source.mts",
+      "scripts/lib/format-options.mts",
+      "scripts/lib/source-comments.mjs",
+      "tooling/eslint-config/no-comments.mjs",
+      "tooling/eslint-config/reui-data-grid-exceptions.mjs",
+      "tooling/eslint-config/ui-workspaces.mjs",
+    ]) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      copyFileSync(file, path.join(root, file));
+    }
+
+    writeFileSync(
+      path.join(root, "oxfmt.config.mts"),
+      'export default { ignorePatterns: ["vendor/**"] };\n',
+    );
+    mkdirSync(path.join(root, "node_modules/@typescript-eslint"), {
+      recursive: true,
+    });
+    symlinkSync(
+      path.resolve("node_modules/@typescript-eslint/parser"),
+      path.join(root, "node_modules/@typescript-eslint/parser"),
+      "junction",
+    );
+
+    const stopped = spawnSync(
+      process.execPath,
+      ["scripts/delete-comments.mjs", "strip", "scripts/probe.mjs"],
+      { cwd: root, encoding: "utf-8", shell: false },
+    );
+
+    expect(stopped.stderr).toContain(
+      "delete-comments: Oxfmt failed for scripts/probe.mjs",
+    );
+    expect(stopped.status).toBe(2);
+    expect(read(root, "scripts/probe.mjs")).toBe(source);
   });
 
   it("refuses a path that matches no source file", async () => {
