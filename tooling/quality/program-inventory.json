@@ -17,8 +17,8 @@
   },
   "trackedFiles": 6109,
   "counts": {
-    "compiled": 2852,
-    "compiled-elsewhere": 31,
+    "compiled": 2883,
+    "compiled-elsewhere": 0,
     "negative-fixture": 4,
     "evidence": 3,
     "lint-context": 3095,
@@ -163,11 +163,11 @@
     },
     {
       "config": "tests/fixtures/base-ui-compliance/tsconfig.json",
-      "role": "other-gate",
-      "gate": "bun run test:e2e:base-ui",
+      "role": "typecheck",
+      "gate": "bun run typecheck (typecheck:programs)",
       "trackedMembers": 356,
       "importedOnly": 325,
-      "reason": "Base UI browser fixture, compiled before its Playwright run."
+      "reason": "Base UI browser fixture program (R3 C2): compiled here so a gate runs it, and again before its Playwright run (bun run test:e2e:base-ui)."
     },
     {
       "config": "tests/fixtures/capability-registry/tsconfig.json",
@@ -508,9 +508,9 @@
     {
       "path": "tests/fixtures/base-ui-compliance/**",
       "files": 31,
-      "class": "compiled-elsewhere",
+      "class": "compiled",
       "roots": "tests/fixtures/base-ui-compliance/tsconfig.json",
-      "kind": "fixture"
+      "kind": ""
     },
     {
       "path": "tests/fixtures/base-ui-compliance/admin-availability-main.tsx",

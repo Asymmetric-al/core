@@ -192,7 +192,7 @@ describe("root, scripts and tooling programs", () => {
       scripts: {
         typecheck: "turbo run typecheck",
         "typecheck:programs":
-          "node tooling/quality/typecheck.mts -p tsconfig.root.json && node tooling/quality/typecheck.mts -p scripts/tsconfig.json && node tooling/quality/typecheck.mts -p tooling/tsconfig.json",
+          "node tooling/quality/typecheck.mts -p tsconfig.root.json && node tooling/quality/typecheck.mts -p scripts/tsconfig.json && node tooling/quality/typecheck.mts -p tooling/tsconfig.json && node tooling/quality/typecheck.mts -p tests/fixtures/base-ui-compliance/tsconfig.json",
       },
     });
 
@@ -218,6 +218,20 @@ describe("root, scripts and tooling programs", () => {
 
     // The same-repository unit matrix also covers changes that select no workspace.
     expect(workflow).toContain("run: bunx turbo run typecheck --affected");
+  });
+
+  it("compiles the Base UI browser fixture program in bun run typecheck, not only before its Playwright run", () => {
+    expect(
+      discoverPrograms().filter(
+        ({ config }) =>
+          config === "tests/fixtures/base-ui-compliance/tsconfig.json",
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        role: "typecheck",
+        gate: "bun run typecheck (typecheck:programs)",
+      }),
+    ]);
   });
 
   it("lists every tracked tsconfig as a program or a named non-program", () => {

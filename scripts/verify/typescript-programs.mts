@@ -57,12 +57,6 @@ const lintOnly = `Lint context only (L9): typed lint checks it strictly; it is n
 // Programs that are neither a workspace `typecheck` nor part of `typecheck:programs`.
 export const listedPrograms: readonly Program[] = [
   {
-    config: "tests/fixtures/base-ui-compliance/tsconfig.json",
-    role: "other-gate",
-    gate: "bun run test:e2e:base-ui",
-    reason: "Base UI browser fixture, compiled before its Playwright run.",
-  },
-  {
     config: "tests/fixtures/capability-registry/tsconfig.json",
     role: "negative-fixture",
     gate: "tests/unit/auth/capabilities/fixtures.test.ts",
@@ -259,6 +253,13 @@ export function programsScriptConfigs(script: string) {
   return configs;
 }
 
+const rootProgramReasons = new Map([
+  [
+    "tests/fixtures/base-ui-compliance/tsconfig.json",
+    "Base UI browser fixture program (R3 C2): compiled here so a gate runs it, and again before its Playwright run (bun run test:e2e:base-ui).",
+  ],
+]);
+
 /** Every program: workspace typechecks, the root programs, then the listed ones. */
 export function discoverPrograms(): Program[] {
   const scripts = manifestScripts("package.json");
@@ -307,7 +308,9 @@ export function discoverPrograms(): Program[] {
     config,
     role: "typecheck",
     gate: "bun run typecheck (typecheck:programs)",
-    reason: "Root configuration, scripts or tooling program (L9).",
+    reason:
+      rootProgramReasons.get(config) ??
+      "Root configuration, scripts or tooling program (L9).",
   }));
 
   return [...workspaces, ...rootPrograms, ...listedPrograms];

@@ -44,7 +44,7 @@
     "ci:preflight": "node scripts/verify/ci-preflight.mjs",
     "release:production": "node scripts/release/production.mjs",
     "typecheck": "turbo run typecheck",
-    "typecheck:programs": "node tooling/quality/typecheck.mts -p tsconfig.root.json && node tooling/quality/typecheck.mts -p scripts/tsconfig.json && node tooling/quality/typecheck.mts -p tooling/tsconfig.json",
+    "typecheck:programs": "node tooling/quality/typecheck.mts -p tsconfig.root.json && node tooling/quality/typecheck.mts -p scripts/tsconfig.json && node tooling/quality/typecheck.mts -p tooling/tsconfig.json && node tooling/quality/typecheck.mts -p tests/fixtures/base-ui-compliance/tsconfig.json",
     "typecheck:admin": "turbo run typecheck --filter=@asym/admin",
     "typecheck:missionary": "turbo run typecheck --filter=@asym/missionary-app",
     "typecheck:donor": "turbo run typecheck --filter=@asym/donor",
