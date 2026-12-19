@@ -115,17 +115,27 @@ the follow-up #2732.
 prove each one runs strict with working aliases. The
 [program inventory](../../tooling/quality/program-inventory.json)
 classes every tracked TypeScript file by actual program membership. A file
-in no program that `bun run typecheck` compiles carries the kind of the
-no-program rule (`noProgramRules`) that names why. The factory pack's rule
+outside `tests/` that no program of `bun run typecheck` compiles must carry
+the kind of the no-program rule (`noProgramRules`) that names why; a central
+test under `tests/` needs none. The factory pack's rule
 outranks lint context: central tests import some of its scripts, but lint
 ignores the pack, so those files are classed in no program.
 `bun run verify:typescript-programs` (`--policy`, in the required `integrity`
 job and both preflight profiles) fails unless every file has the class and
 kind of the scope that describes it, every scope describes a file, and every
-file outside `tests/` is compiled or has a kind. It compares no count. The
+file outside `tests/` is compiled or has a kind. Only a workspace whose
+`typecheck` script is exactly the launcher form (with `next typegen && ` in
+front for a Next app) and the configs of `typecheck:programs` count as
+type-check programs, and none may set `noCheck`. It compares one kind of
+count: the files of each scope outside `tests/` that is not compiled, so a
+new file that no compiler reads needs a reviewed record change. The other
 counts are a dated record: `node scripts/verify/typescript-programs.mts --write`
 refreshes the whole record and `--check`, which no gate runs, compares it
-with the tree.
+with the tree. Two limits remain. A new no-program rule, which classes a
+whole folder as uncompiled, is caught by review of the gate script, not by a
+test. A declaration file counts as compiled, although `skipLibCheck` skips
+its body; pull request #3321 adds a test that compiles the six hand-written
+declaration files, and a new one is not covered.
 
 ## Tests and aliases
 

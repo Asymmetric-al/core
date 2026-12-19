@@ -251,7 +251,8 @@ describe("program record policy", () => {
     scopePath: string,
     scopeClass: FileEntry["class"] = "compiled",
     kind = "",
-  ) => ({ path: scopePath, class: scopeClass, kind });
+    files = 1,
+  ) => ({ path: scopePath, class: scopeClass, kind, files });
 
   const file = (
     filePath: string,
@@ -368,6 +369,47 @@ describe("program record policy", () => {
       ]);
     },
   );
+
+  it("refuses an uncompiled scope outside tests/ whose file count differs from the tree", () => {
+    expect(
+      programPolicyProblems(record, [
+        file("apps/admin/page.tsx"),
+        file("tests/unit/a.test.ts", "lint-context"),
+        file("vendor/pkg/index.ts", "none", "vendored"),
+        file("vendor/pkg/new.ts", "none", "vendored"),
+      ]),
+    ).toEqual([
+      "vendor/**: the record counts 1 file in this uncompiled scope, the tree has 2. Run node scripts/verify/typescript-programs.mts --write and have the reason for each new file, none (vendored), reviewed.",
+    ]);
+    expect(
+      programPolicyProblems(
+        [scope("**"), scope("vendor/**", "none", "vendored", 2)],
+        [
+          file("apps/admin/page.tsx"),
+          file("vendor/pkg/index.ts", "none", "vendored"),
+        ],
+      ),
+    ).toEqual([
+      "vendor/**: the record counts 2 files in this uncompiled scope, the tree has 1. Run node scripts/verify/typescript-programs.mts --write and have the reason for each new file, none (vendored), reviewed.",
+    ]);
+  });
+
+  it("does not compare the count of a compiled scope or of a scope under tests/", () => {
+    expect(
+      programPolicyProblems(
+        [
+          scope("**", "compiled", "", 9),
+          scope("tests/**", "lint-context", "", 9),
+          scope("tests/fixtures/x/**", "none", "fixture", 9),
+        ],
+        [
+          file("apps/admin/page.tsx"),
+          file("tests/unit/a.test.ts", "lint-context"),
+          file("tests/fixtures/x/a.ts", "none", "fixture"),
+        ],
+      ),
+    ).toEqual([]);
+  });
 
   it("refuses a tree with no TypeScript file", () => {
     expect(programPolicyProblems([scope("**")], [])).toEqual([

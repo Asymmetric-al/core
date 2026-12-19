@@ -864,7 +864,7 @@ export async function buildInventory() {
 
   return {
     description:
-      "Tracked TypeScript by actual program membership (TS-3, design L9). A file is described by the most specific scope matching it: its own path, else the nearest dir/**. `bun run verify:typescript-programs` (`--policy`, required CI) fails unless every file has the class and kind of the scope that describes it, every scope describes a file, and every file outside tests/ is compiled or has a kind. The counts are a dated record that no gate compares: regenerate the whole record with `node scripts/verify/typescript-programs.mts --write`; `--check` compares it with the tree.",
+      "Tracked TypeScript by actual program membership (TS-3, design L9). A file is described by the most specific scope matching it: its own path, else the nearest dir/**. `bun run verify:typescript-programs` (`--policy`, required CI) fails unless every file has the class and kind of the scope that describes it, every scope describes a file, every file outside tests/ is compiled or has a kind, and every scope outside tests/ that is not compiled still counts the files it describes, so a new uncompiled file there needs a reviewed record change. The other counts are a dated record that no gate compares: regenerate the whole record with `node scripts/verify/typescript-programs.mts --write`; `--check` compares it with the tree.",
     classes: {
       compiled: "In a program that `bun run typecheck` compiles.",
       "compiled-elsewhere": "In a program another gate compiles.",
@@ -884,7 +884,7 @@ export async function buildInventory() {
   };
 }
 
-export type ScopeClass = Pick<Scope, "path" | "class" | "kind">;
+export type ScopeClass = Pick<Scope, "path" | "class" | "kind" | "files">;
 
 function describingScope(
   file: string,
@@ -962,6 +962,14 @@ export function programPolicyProblems(
 
     if (count === 0) {
       problems.push(`${scope.path}: describes no tracked TypeScript file`);
+    } else if (
+      scope.class !== "compiled" &&
+      !scope.path.startsWith("tests/") &&
+      scope.files !== count
+    ) {
+      problems.push(
+        `${scope.path}: the record counts ${scope.files} ${scope.files === 1 ? "file" : "files"} in this uncompiled scope, the tree has ${count}. Run node scripts/verify/typescript-programs.mts --write and have the reason for each new file, ${label(scope)}, reviewed.`,
+      );
     }
   }
 
@@ -978,6 +986,7 @@ const recordScopes = z.object({
   scopes: z.array(
     z.object({
       path: z.string(),
+      files: z.number().int().nonnegative(),
       class: z.enum([
         "compiled",
         "compiled-elsewhere",
@@ -1005,7 +1014,7 @@ async function checkPolicy() {
     console.error(
       [
         ...problems,
-        `Each line names a file whose programs disagree with ${inventoryFile}, or a scope the tree no longer has. A product file belongs in its workspace's program: fix the tsconfig or the import. When the new class is intended, run node scripts/verify/typescript-programs.mts --write and review the record's diff; a file outside tests/ that no typecheck program compiles needs a rule in noProgramRules that names why.`,
+        `Each line names a file whose programs disagree with ${inventoryFile}, a scope the tree no longer has, or an uncompiled scope outside tests/ whose file count changed. A product file belongs in its workspace's program: fix the tsconfig or the import. When the new class is intended, run node scripts/verify/typescript-programs.mts --write and review the record's diff; a file outside tests/ that no typecheck program compiles needs a rule in noProgramRules that names why.`,
       ].join("\n"),
     );
 

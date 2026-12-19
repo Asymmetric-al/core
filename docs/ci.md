@@ -231,7 +231,7 @@ production-targeting push always select full mode:
 11. `verify:migration-expand-only`
 12. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
 13. `verify:module-mocks` (design L6). It reads every direct `vi`, `vitest` and `jest` module mock (`mock`, `doMock`, `unstable_mockModule`), and every direct `spyOn` on a name declared by `import * as` or by a declaration whose value is `await import(...)`, in every tracked JavaScript or TypeScript file under `tests/`, under each app's and package's `tests/` folder and under any `__mocks__/` folder, and in `packages/auth/**/*.test.ts`, and fails on every module mock that is not a mock of an external boundary and on every such spy, whatever the module. The external-boundary exception is for module mocks only: `vi.spyOn(fs, "readFileSync")` after `import * as fs from "node:fs"` fails too. A call is direct when it is written on the name `vi`, `vitest` or `jest` itself and on the method name itself; parentheses and type-only syntax around the receiver, the callee, the first argument or the awaited import (`!`, `as`, `<T>`, `satisfies`, type arguments) do not hide it, and neither does an escaped letter. A call written with `new` is read as a call. It also fails on a tracked link or submodule at or under `tests/`, `apps/`, `packages/` or a `__mocks__/` folder, without reading through it, because Vitest could run a test file behind it that the gate cannot list, and it fails when it reads no file at all. It classifies a specifier by its name, not through Vitest's alias table: `server-only` and `@tiptap/react/menus`, which `vitest.config.mts` points at shims under `tests/mocks/`, stay external boundaries, and `@payload-config`, which it points at `apps/admin/payload.config.ts`, is Core-owned. `core-testing/no-mock-evasion` refuses the aliased and computed forms it models in the same files, except under a path Oxlint ignores: today `tests/fixtures/skills/` and `tests/fixtures/capability-registry/`, and any folder named `dist`, `build`, `out` or `coverage`, among others. `verify:eslint` refuses any `oxlint-disable` directive that names it or `vitest/no-restricted-vi-methods`, except under a folder it skips: a root folder such as `vendor/` or `.codex/`, or any folder named `dist`, `build`, `out` or `coverage`, among others. Both run in the `lint` job. Neither the gate nor the rule reads a mock or a spy reached through another value, for example: a module namespace held in an object, an array or a function result, passed as an argument, or re-exported by name, and then spied on; `vi` reached through a function result, an object property, an array element, a conditional or logical expression, a parameter, or a helper that re-exports it under another name; an awaited `vi`; or a mock method read as a value, as in `(vi.mock ?? vi.doMock)(…)` or `Reflect.apply(vi.mock, …)`. Those are ways around mock detection, which `docs/ai/rules/code-quality.md` forbids, and a review refuses them.
-14. `verify:typescript-programs` (design L9). It reads each program's members from the native compiler and fails unless every tracked TypeScript file has the class and kind of the scope of `tooling/quality/program-inventory.json` that describes it (its own path, else the nearest `dir/**`), every scope describes a file, every tracked `tsconfig` is a program or a named non-program, and every file outside `tests/` is in a program that `bun run typecheck` compiles or under a no-program rule whose kind names why. A product file that only a central test's lint-context program holds fails, even when the record says so. It compares no count: the record's counts are dated, `node scripts/verify/typescript-programs.mts --write` refreshes the whole record, and its `--check`, which compares every count, runs in no gate.
+14. `verify:typescript-programs` (design L9). It reads each program's members from the native compiler and fails unless every tracked TypeScript file has the class and kind of the scope of `tooling/quality/program-inventory.json` that describes it (its own path, else the nearest `dir/**`), every scope describes a file, every tracked `tsconfig` is a program or a named non-program, and every file outside `tests/` is in a program that `bun run typecheck` compiles or under a no-program rule whose kind names why. A product file that only a central test's lint-context program holds fails, even when the record says so. A type-check program is only a workspace whose `typecheck` script is exactly `node ../../tooling/quality/typecheck.mts --noEmit` (with `next typegen && ` in front for a workspace with a `next.config` file) or a config of `typecheck:programs`, and it fails when such a program sets `noCheck`. The one count it compares is the file count of each scope outside `tests/` that is not compiled, so that a new file in `docs/`, `vendor/`, a skill mirror or the factory pack, which no compiler reads, needs a record change that a reviewer sees. Every other count is dated: `node scripts/verify/typescript-programs.mts --write` refreshes the whole record, and its `--check`, which compares every count, runs in no gate.
 15. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
 16. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
 17. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
@@ -509,12 +509,23 @@ bun run openspec:validate
   every tracked `tsconfig` is a program or a named non-program, and every file
   outside `tests/` is in a program that `bun run typecheck` compiles or under a
   no-program rule whose kind names why. A product file that only a central
-  test's lint-context program holds fails, even when the record says so. It
-  compares no count, so a pull request that adds or removes a file in a scope
-  of the same class needs no record change. When it fails, fix the program, or
-  run `node scripts/verify/typescript-programs.mts --write` when the new class
-  is intended and review the record's diff; that also refreshes the record's
-  dated counts, which `--check` compares and no gate runs.
+  test's lint-context program holds fails, even when the record says so. A
+  type-check program is only a workspace whose `typecheck` script is exactly
+  `node ../../tooling/quality/typecheck.mts --noEmit` (with `next typegen && `
+  in front for a workspace with a `next.config` file) or a config of
+  `typecheck:programs`; a listed program cannot take that role, and a
+  type-check program that sets `noCheck` fails. The one count it compares is
+  the file count of each scope outside `tests/` that is not compiled
+  (`docs/`, `vendor/`, the skill mirrors and the factory pack today): a file
+  added there is read by no compiler, so the record change shows a reviewer
+  the new file and the reason its kind gives. Other counts are not compared,
+  so a pull request that adds a file to a compiled scope or a scope under
+  `tests/`, or removes one of several files from such a scope, needs no
+  record change; removing the last file of a scope does, since a scope must
+  describe a file. When it fails, fix the program, or run
+  `node scripts/verify/typescript-programs.mts --write` when the new class or
+  file is intended and review the record's diff; that also refreshes the
+  record's dated counts, which `--check` compares and no gate runs.
 - _Why it exists:_ Prevents mirror and specification drift under its own check
   name. `ci-gate` requires it alongside format, lint, typecheck, build, and unit
   tests.
