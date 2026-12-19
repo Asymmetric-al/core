@@ -164,6 +164,46 @@ test.each(["default", "json"])(
 );
 
 test.each([
+  ["default", "."],
+  ["json", "."],
+  ["default", "./"],
+  ["json", "./"],
+])(
+  "fails a %s run that names the root as %s and matches no file",
+  { timeout },
+  (format, name) => {
+    config(
+      'export default { ignorePatterns: ["**/*"], rules: { "no-debugger": "error" } };',
+    );
+
+    const result = run(
+      ...(format === "json" ? ["--format", "json"] : []),
+      name,
+    );
+
+    expect(result.status, result.output).toBe(2);
+    expect(result.stderr).toContain("The root lint run matched no file");
+  },
+);
+
+test(
+  "fails a run that names the root by its absolute path and matches no file",
+  {
+    timeout,
+  },
+  () => {
+    config(
+      'export default { ignorePatterns: ["**/*"], rules: { "no-debugger": "error" } };',
+    );
+
+    const result = run(repo);
+
+    expect(result.status, result.output).toBe(2);
+    expect(result.stderr).toContain("The root lint run matched no file");
+  },
+);
+
+test.each([
   ["default", [], "Finished in 1ms on 0 files using 1 thread.\n"],
   [
     "json",
