@@ -596,21 +596,29 @@ describe("edit hook reports", () => {
   it.each([
     ["a route group", "apps/donor/app/(public)/page.tsx"],
     ["a dynamic segment", "apps/admin/app/(app)/contacts/[id]/page.tsx"],
+    ["a file whose name starts with a dot", ".config/x.ts"],
   ])("quotes the path of %s in the fix command", (_case, file) => {
     expect(summarizeOxlint(oneProblem(file), ROOT)[0]).toBe(
       `${file}: 1 Oxlint problem (fix or run bun run fix -- '${file}' before staging):`,
     );
   });
 
+  it("names a path that starts with a hyphen from the current folder, so the fix command does not read it as an option", () => {
+    expect(summarizeOxlint(oneProblem("-probe.ts"), ROOT)[0]).toBe(
+      "-probe.ts: 1 Oxlint problem (fix or run bun run fix -- './-probe.ts' before staging):",
+    );
+  });
+
   it.skipIf(process.platform === "win32")(
     "prints a fix command that bash parses and that names exactly the file",
     () => {
-      for (const file of [
-        "apps/donor/app/(public)/page.tsx",
-        "apps/admin/app/(app)/contacts/[id]/page.tsx",
-        "apps/donor/app/[...slug]/@modal/page.tsx",
-        'scripts/a b/$HOME/`id`/\\x/"q"/!1/*.ts',
-      ]) {
+      for (const [file, named] of [
+        ["apps/donor/app/(public)/page.tsx"],
+        ["apps/admin/app/(app)/contacts/[id]/page.tsx"],
+        ["apps/donor/app/[...slug]/@modal/page.tsx"],
+        ['scripts/a b/$HOME/`id`/\\x/"q"/!1/*.ts'],
+        ["-probe.ts", "./-probe.ts"],
+      ] as const) {
         const [line] = summarizeOxlint(oneProblem(file), ROOT);
 
         const command =
@@ -636,7 +644,7 @@ describe("edit hook reports", () => {
           "run",
           "fix",
           "--",
-          file,
+          named ?? file,
         ]);
       }
     },
@@ -644,8 +652,14 @@ describe("edit hook reports", () => {
 
   it.each([
     ["a single quote", "apps/donor/app/it's/page.tsx"],
-    ["a typographic quote", "apps/donor/app/it\u2019s/page.tsx"],
+    ["a left typographic quote", "apps/donor/app/\u2018x/page.tsx"],
+    ["a right typographic quote", "apps/donor/app/it\u2019s/page.tsx"],
+    ["a low typographic quote", "apps/donor/app/\u201Ax/page.tsx"],
+    ["a reversed typographic quote", "apps/donor/app/\u201Bx/page.tsx"],
     ["a line break", "apps/donor/app/a\nb.tsx"],
+    ["a carriage return", "apps/donor/app/a\rb.tsx"],
+    ["a tab", "apps/donor/app/a\tb.tsx"],
+    ["an escape character", "apps/donor/app/a\u001Bb.tsx"],
   ])(
     "prints no fix command for a path with %s, which no one quoting serves bash, zsh and PowerShell",
     (_case, file) => {

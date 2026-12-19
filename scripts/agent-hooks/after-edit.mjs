@@ -320,9 +320,11 @@ export function summarizeOxlint(output, root) {
   for (const [file, problems] of byFile) {
     const count = problems.length;
 
+    const named = file.startsWith("-") ? `./${file}` : file;
+
     const fix = UNQUOTABLE.test(file)
       ? "bun run fix on it"
-      : `bun run fix -- '${file}'`;
+      : `bun run fix -- '${named}'`;
 
     lines.push(
       `${file}: ${count} Oxlint problem${count === 1 ? "" : "s"} (fix or run ${fix} before staging):`,
