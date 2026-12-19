@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
+import { z } from "zod";
 
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -774,7 +775,7 @@ export async function buildInventory() {
 
   return {
     description:
-      "Tracked TypeScript by actual program membership (TS-3, design L9). A file is described by the most specific scope matching it: its own path, else the nearest dir/**. Regenerate with `node scripts/verify/typescript-programs.mts --write`; check with `--check`.",
+      "Tracked TypeScript by actual program membership (TS-3, design L9). A file is described by the most specific scope matching it: its own path, else the nearest dir/**. `bun run verify:typescript-programs` (`--policy`, required CI) fails unless every file has the class and kind of the scope that describes it, every scope describes a file, and every file outside tests/ is compiled or has a kind. The counts are a dated record that no gate compares: regenerate the whole record with `node scripts/verify/typescript-programs.mts --write`; `--check` compares it with the tree.",
     classes: {
       compiled: "In a program that `bun run typecheck` compiles.",
       "compiled-elsewhere": "In a program another gate compiles.",
@@ -794,6 +795,139 @@ export async function buildInventory() {
   };
 }
 
+export type ScopeClass = Pick<Scope, "path" | "class" | "kind">;
+
+function describingScope(
+  file: string,
+  scopes: ReadonlyMap<string, ScopeClass>,
+) {
+  const own = scopes.get(file);
+
+  if (own) {
+    return own;
+  }
+
+  let directory = path.posix.dirname(file);
+
+  while (directory !== ".") {
+    const scope = scopes.get(`${directory}/**`);
+
+    if (scope) {
+      return scope;
+    }
+
+    directory = path.posix.dirname(directory);
+  }
+
+  return scopes.get("**");
+}
+
+const label = ({ class: value, kind }: FileClass) =>
+  kind ? `${value} (${kind})` : value;
+
+export function programPolicyProblems(
+  scopes: readonly ScopeClass[],
+  entries: readonly FileEntry[],
+) {
+  const problems: string[] = [];
+  const byPath = new Map<string, ScopeClass>();
+
+  for (const scope of scopes) {
+    if (byPath.has(scope.path)) {
+      problems.push(`${scope.path}: listed twice`);
+    } else {
+      byPath.set(scope.path, scope);
+    }
+  }
+
+  const described = new Set<string>();
+
+  for (const entry of entries) {
+    const scope = describingScope(entry.file, byPath);
+
+    if (scope) {
+      described.add(scope.path);
+
+      if (scope.class !== entry.class || scope.kind !== entry.kind) {
+        problems.push(
+          `${entry.file}: ${scope.path} says ${label(scope)}, the programs say ${label(entry)}`,
+        );
+      }
+    } else {
+      problems.push(`${entry.file}: no scope of ${inventoryFile} describes it`);
+    }
+
+    if (
+      !entry.file.startsWith("tests/") &&
+      entry.class !== "compiled" &&
+      entry.kind === ""
+    ) {
+      problems.push(
+        `${entry.file}: outside tests/ it is in no typecheck program (${entry.class}) and no rule names why`,
+      );
+    }
+  }
+
+  for (const scope of byPath.values()) {
+    if (!described.has(scope.path)) {
+      problems.push(`${scope.path}: describes no tracked TypeScript file`);
+    }
+  }
+
+  if (!entries.length) {
+    problems.push(
+      "The program policy read no tracked TypeScript file, so it cannot show that every file is classed.",
+    );
+  }
+
+  return problems;
+}
+
+const recordScopes = z.object({
+  scopes: z.array(
+    z.object({
+      path: z.string(),
+      class: z.enum([
+        "compiled",
+        "compiled-elsewhere",
+        "negative-fixture",
+        "evidence",
+        "lint-context",
+        "none",
+      ]),
+      kind: z.string(),
+    }),
+  ),
+});
+
+async function checkPolicy() {
+  const { tracked, programsOf } = await readTree();
+  const entries = classifyTree(tracked, programsOf, new Map());
+
+  const { scopes } = recordScopes.parse(
+    JSON.parse(readFileSync(path.join(root, inventoryFile), "utf-8")),
+  );
+
+  const problems = programPolicyProblems(scopes, entries);
+
+  if (problems.length) {
+    console.error(
+      [
+        ...problems,
+        `Each line names a file whose programs disagree with ${inventoryFile}, or a scope the tree no longer has. A product file belongs in its workspace's program: fix the tsconfig or the import. When the new class is intended, run node scripts/verify/typescript-programs.mts --write and review the record's diff; a file outside tests/ that no typecheck program compiles needs a rule in noProgramRules that names why.`,
+      ].join("\n"),
+    );
+
+    return 1;
+  }
+
+  console.log(
+    `${inventoryFile}: each of ${entries.length} tracked TypeScript files has the class and kind its scope names, and each outside tests/ is compiled or named`,
+  );
+
+  return 0;
+}
+
 export function serialize(inventory: unknown) {
   return `${JSON.stringify(inventory, null, 2)}\n`;
 }
@@ -801,9 +935,13 @@ export function serialize(inventory: unknown) {
 async function main(argv: readonly string[]) {
   const mode = argv[0];
 
+  if (argv.length === 1 && mode === "--policy") {
+    return await checkPolicy();
+  }
+
   if (argv.length !== 1 || (mode !== "--write" && mode !== "--check")) {
     throw new Error(
-      "Run: node scripts/verify/typescript-programs.mts --write | --check",
+      "Run: node scripts/verify/typescript-programs.mts --write | --check | --policy",
     );
   }
 

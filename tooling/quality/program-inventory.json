@@ -1,5 +1,5 @@
 {
-  "description": "Tracked TypeScript by actual program membership (TS-3, design L9). A file is described by the most specific scope matching it: its own path, else the nearest dir/**. Regenerate with `node scripts/verify/typescript-programs.mts --write`; check with `--check`.",
+  "description": "Tracked TypeScript by actual program membership (TS-3, design L9). A file is described by the most specific scope matching it: its own path, else the nearest dir/**. `bun run verify:typescript-programs` (`--policy`, required CI) fails unless every file has the class and kind of the scope that describes it, every scope describes a file, and every file outside tests/ is compiled or has a kind. The counts are a dated record that no gate compares: regenerate the whole record with `node scripts/verify/typescript-programs.mts --write`; `--check` compares it with the tree.",
   "classes": {
     "compiled": "In a program that `bun run typecheck` compiles.",
     "compiled-elsewhere": "In a program another gate compiles.",

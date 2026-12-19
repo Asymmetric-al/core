@@ -12,6 +12,7 @@ import {
   listMembers,
   listRoots,
   noProgramRules,
+  programPolicyProblems,
   programsScriptConfigs,
   rollUp,
   root,
@@ -171,6 +172,137 @@ describe("file classes", () => {
       class: "none",
       kind: "",
     });
+  });
+});
+
+describe("program record policy", () => {
+  const scope = (
+    scopePath: string,
+    scopeClass: FileEntry["class"] = "compiled",
+    kind = "",
+  ) => ({ path: scopePath, class: scopeClass, kind });
+
+  const file = (
+    filePath: string,
+    fileClass: FileEntry["class"] = "compiled",
+    kind = "",
+  ): FileEntry => ({ file: filePath, class: fileClass, roots: "", kind });
+
+  const record = [
+    scope("**"),
+    scope("tests/**", "lint-context"),
+    scope("vendor/**", "none", "vendored"),
+  ];
+
+  it("accepts a record whose scopes describe every file with its class and kind, whatever the counts", () => {
+    expect(
+      programPolicyProblems(record, [
+        file("apps/admin/page.tsx"),
+        file("apps/admin/new-page.tsx"),
+        file("tests/unit/a.test.ts", "lint-context"),
+        file("vendor/pkg/index.ts", "none", "vendored"),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("refuses a file that no scope describes", () => {
+    expect(
+      programPolicyProblems(
+        [scope("apps/**"), scope("tests/**", "lint-context")],
+        [
+          file("apps/admin/page.tsx"),
+          file("tests/unit/a.test.ts", "lint-context"),
+          file("packages/new/index.ts"),
+        ],
+      ),
+    ).toEqual([
+      "packages/new/index.ts: no scope of tooling/quality/program-inventory.json describes it",
+    ]);
+  });
+
+  it("refuses a scope that describes no file", () => {
+    expect(
+      programPolicyProblems(
+        [...record, scope("packages/gone/**"), scope("apps/old.ts")],
+        [
+          file("apps/admin/page.tsx"),
+          file("tests/unit/a.test.ts", "lint-context"),
+          file("vendor/pkg/index.ts", "none", "vendored"),
+        ],
+      ),
+    ).toEqual([
+      "packages/gone/**: describes no tracked TypeScript file",
+      "apps/old.ts: describes no tracked TypeScript file",
+    ]);
+  });
+
+  it("refuses a scope listed twice", () => {
+    expect(
+      programPolicyProblems(
+        [...record, scope("tests/**", "lint-context")],
+        [
+          file("apps/admin/page.tsx"),
+          file("tests/unit/a.test.ts", "lint-context"),
+          file("vendor/pkg/index.ts", "none", "vendored"),
+        ],
+      ),
+    ).toEqual(["tests/**: listed twice"]);
+  });
+
+  it("refuses a file whose class or kind disagrees with its scope", () => {
+    expect(
+      programPolicyProblems(record, [
+        file("apps/admin/page.tsx"),
+        file("tests/unit/a.test.ts"),
+        file("vendor/pkg/index.ts", "none", "managed-copy"),
+      ]),
+    ).toEqual([
+      "tests/unit/a.test.ts: tests/** says lint-context, the programs say compiled",
+      "vendor/pkg/index.ts: vendor/** says none (vendored), the programs say none (managed-copy)",
+    ]);
+  });
+
+  it("refuses a product file that only a lint-context program holds, even when its scope says so", () => {
+    expect(
+      programPolicyProblems(
+        [...record, scope("apps/admin/lib/orphan.ts", "lint-context")],
+        [
+          file("apps/admin/page.tsx"),
+          file("apps/admin/lib/orphan.ts", "lint-context"),
+          file("tests/unit/a.test.ts", "lint-context"),
+          file("vendor/pkg/index.ts", "none", "vendored"),
+        ],
+      ),
+    ).toEqual([
+      "apps/admin/lib/orphan.ts: outside tests/ it is in no typecheck program (lint-context) and no rule names why",
+    ]);
+  });
+
+  const uncompiled: FileEntry["class"][] = [
+    "negative-fixture",
+    "evidence",
+    "compiled-elsewhere",
+  ];
+
+  it.each(uncompiled)(
+    "refuses a product file that only a %s program holds",
+    (fileClass) => {
+      expect(
+        programPolicyProblems(
+          [scope("**", fileClass)],
+          [file("packages/api/src/lost.ts", fileClass)],
+        ),
+      ).toEqual([
+        `packages/api/src/lost.ts: outside tests/ it is in no typecheck program (${fileClass}) and no rule names why`,
+      ]);
+    },
+  );
+
+  it("refuses a tree with no TypeScript file", () => {
+    expect(programPolicyProblems([scope("**")], [])).toEqual([
+      "**: describes no tracked TypeScript file",
+      "The program policy read no tracked TypeScript file, so it cannot show that every file is classed.",
+    ]);
   });
 });
 
