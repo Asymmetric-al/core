@@ -563,8 +563,12 @@ Check first:
    all three apps to compile there and `test-e2e` to be skipped; `ci-gate`,
    `migrate`, `smoke` and `e2e-smoke-gate` still report. `api-contract.yml`
    triggers on it too, so `api-contract` reports
-   (`tests/unit/api-contract/workflow-paths.test.ts`). No `merge_group` run
-   has happened yet, so the first queued pull request is the first real test.
+   (`tests/unit/api-contract/workflow-paths.test.ts`), and so does
+   `local-supabase.yml`, so `local-supabase`, `local-supabase-auth-mail-a`
+   and `local-supabase-auth-mail-b` report. The required set is the one in
+   [`docs/ci.md` § Live required checks](../ci.md#live-required-checks). No
+   `merge_group` run has happened yet, so the first queued pull request is
+   the first real test.
 
 Turn it on (repository admin, in this order so `develop` is never unprotected):
 
@@ -578,17 +582,20 @@ Turn it on (repository admin, in this order so `develop` is never unprotected):
    pre-selects, such as blocking force pushes and deletions, repeat what the
    classic rule already enforces. Create.
 3. Settings → Branches → edit the `develop` rule → untick **Require branches
-   to be up to date before merging**; keep the required checks (`ci-gate`,
-   `e2e-smoke-gate`, `migrate`, `smoke` and `api-contract`). Save.
+   to be up to date before merging**; keep every required check that
+   [`docs/ci.md` § Live required checks](../ci.md#live-required-checks)
+   lists (on 2026-12-19 the eight: `ci-gate`, `e2e-smoke-gate`, `migrate`,
+   `smoke`, `local-supabase`, `local-supabase-auth-mail-a`,
+   `local-supabase-auth-mail-b` and `api-contract`). Save.
 4. Read back: `gh api repos/Asymmetric-al/core/rules/branches/develop --jq '.[].type'`
    lists `merge_queue`, and
    `gh api repos/Asymmetric-al/core/branches/develop/protection --jq .required_status_checks.strict`
    prints `false`.
 
 Watch the first factory merge: the pull request appears on the `develop` queue
-page and `merge_group` runs of `ci.yml`, `ci-integration.yml` and
-`api-contract.yml` start. The round answers WAIT ("Added to the develop merge
-queue"), the work item's `pr.mergeRequest.status` is `queued`, and each later
+page and `merge_group` runs of `ci.yml`, `ci-integration.yml`,
+`api-contract.yml` and `local-supabase.yml` start. The round answers WAIT
+("Added to the develop merge queue"), the work item's `pr.mergeRequest.status` is `queued`, and each later
 round answers WAIT ("Still in the develop merge queue") until GitHub merges
 it; the round after that records MERGED with `merged_by: external`, because the
 queue, not a factory request, made the merge commit. The factory never
