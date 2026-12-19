@@ -1312,8 +1312,7 @@ const LIVE_REQUIRED_HEADING = /^### Live required checks\s*$/m;
 const READBACK_LINE =
   /^Verified through the GitHub branch-protection API on (\d{4}-\d{2}-\d{2}):$/m;
 
-const DEVELOP_SENTENCE =
-  /^- `develop` uses strict status checks and requires (.*?)\.(?:\s|$)/m;
+const DEVELOP_SENTENCE = /^- `develop` requires (.*?)\.(?:\s|$)/m;
 
 const byName = (a: string, b: string) => a.localeCompare(b);
 

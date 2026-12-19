@@ -201,7 +201,10 @@ Runner bot. Every command below is a read-only readback.
   [#2156](https://github.com/Asymmetric-al/core/issues/2156)). `merge_group` content is therefore not review-gated; see
   T5. Read back by Samson on 2026-10-23 ([#2180 comment](https://github.com/Asymmetric-al/core/issues/2180#issuecomment-6374927694)). Readback:
   `gh api repos/Asymmetric-al/core/branches/develop/protection` (the rules
-  endpoint returns `[]` because the protection is classic).
+  endpoint returns `[]` because the protection is classic). Since
+  2026-12-19 that readback is out of date: the classic rule is no longer
+  strict, a ruleset requires the merge queue, and `docs/ci.md` ("Live
+  required checks") records the live set of eight contexts.
 
 A1, A5, A6 and A7 were recorded as met on 2026-10-23. A2 and A3 were read back
 the same day (D-2); A4 stays tracked by #1906.

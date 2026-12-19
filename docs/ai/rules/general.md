@@ -39,8 +39,12 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   machines, and the build of the apps the change calls for (every app on a
   pull request into `production`), and `develop` merges only when the
   required checks are green on the exact head. PR readiness is that state,
-  read from GitHub, not a local run. Routine develop merges do not trigger
-  Vercel deployments.
+  read from GitHub, not a local run. A ready pull request goes into the
+  merge queue (**Merge when ready**, or `gh pr merge <number>`):
+  GitHub runs the required checks once more on its merge with `develop` and
+  merges it when they pass, and refuses a direct merge. Do not update a
+  branch only because it is behind `develop`. Routine develop merges do not
+  trigger Vercel deployments.
 - **Local checks before a handback or a push are sized by the change**
   (owner's decision, 2 December 2026). Run all of these, and no whole suite:
   1. the tests you added or changed. Red before green stays the rule
@@ -153,7 +157,7 @@ or the test helpers that guard a high-risk area is High. No class skips the
 independent review, and after a named last round only a blocking finding
 holds a merge.
 
-For same-repository pull requests into `develop`, CI compares GitHub’s test merge with its first parent, the `develop` commit for that run’s event. Re-running an older run repeats its answer even if `develop` has advanced, so use the class printed on the head that merges after branch protection requires it to catch up. That parent supplies the
+For same-repository pull requests into `develop`, CI compares GitHub’s test merge with its first parent, the `develop` commit for that run’s event. Re-running an older run repeats its answer even if `develop` has advanced. Since 19 December 2026 `develop` merges through the merge queue and no longer makes a branch catch up, so use the class printed on the head you add to the queue, and update the branch first when `develop` has since changed the classifier, the protected paths or the scripts it reads. That parent supplies the
 classifier, [protected paths and terms](review-risk.json), and workflow and package
 scripts used to identify dependencies. Workflow edits, unknown changes, and other
 base branches receive High. The rule above decides the class and may assign a
