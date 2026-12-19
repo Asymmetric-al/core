@@ -82,9 +82,9 @@ describe("SQL function arguments in the Database type the typed clients take", (
   });
 
   describe.each([
-    ["the classic compiler", compileVirtualFiles],
-    ["the native compiler", compileNativeFiles],
-  ])("under %s", (_compiler, compile) => {
+    ["the classic compiler", compileVirtualFiles, 2345],
+    ["the native compiler", compileNativeFiles, 2741],
+  ])("under %s", (_compiler, compile, missingKeyCode) => {
     const compileProbe = (body: string) => {
       const source = `${imports}\n${body}`;
 
@@ -182,29 +182,41 @@ export function rejected() {
       const refusals = [
         [
           "const wrongValueType",
+          2322,
           /Type 'number' is not assignable to type 'string/,
         ],
-        ["const missingRequiredKey", /Property 'p_tenant_id' is missing/],
-        ["const extraKey", /'p_other' does not exist/],
-        ["const unknownName", /"no_such_function"/],
-        ["const undefinedRequired", /Type 'undefined' is not assignable/],
+        [
+          "const missingRequiredKey",
+          missingKeyCode,
+          /Property 'p_tenant_id' is missing/,
+        ],
+        ["const extraKey", 2353, /'p_other' does not exist/],
+        ["const unknownName", 2345, /"no_such_function"/],
+        ["const undefinedRequired", 2322, /Type 'undefined' is not assignable/],
         [
           "const textForNumber",
+          2322,
           /Type 'string' is not assignable to type 'number/,
         ],
-      ] satisfies [string, RegExp][];
+      ] satisfies [string, number, RegExp][];
 
       expect(
-        errors.map(({ line, message }) => {
+        errors.map(({ line, code, message }) => {
           const refusal = refusals.find(
             ([marker]) => at(source, marker) === line,
           );
 
           return refusal
-            ? { marker: refusal[0], refused: refusal[1].test(message) }
-            : { marker: line, refused: false };
+            ? {
+                marker: refusal[0],
+                code,
+                refused: refusal[2].test(message),
+              }
+            : { marker: line, code, refused: false };
         }),
-      ).toEqual(refusals.map(([marker]) => ({ marker, refused: true })));
+      ).toEqual(
+        refusals.map(([marker, code]) => ({ marker, code, refused: true })),
+      );
     });
 
     it("keeps a tenant id non-null in every function that is not listed and accepts null only in the listed ones", () => {
@@ -281,13 +293,59 @@ export const everyTenantNameIsDecided: Same<
       expect(errors).toEqual([]);
     });
 
-    it("finds no arguments typed any or unknown and no optional tenant id but the three sweeps', so hand edits of either kind fail here", () => {
+    it("finds no argument typed any or unknown, member by member, so a hand edit of a single argument fails here", () => {
+      const probe = (expected: string) => `
+import type { Database } from "@asym/database/types";
+
+type Same<A, B> =
+  (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2
+    ? true
+    : false;
+type Fns = Database["public"]["Functions"];
+type UncheckedArgument = {
+  [F in keyof Fns]: Fns[F]["Args"] extends infer A
+    ? A extends unknown
+      ? unknown extends A
+        ? \`\${F & string}\`
+        : {
+            [K in keyof A]-?: unknown extends A[K]
+              ? \`\${F & string}.\${K & string}\`
+              : never;
+          }[keyof A]
+      : never
+    : never;
+}[keyof Fns];
+export const uncheckedArguments: Same<UncheckedArgument, ${expected}> = true;
+`;
+
+      const committed = repositoryText(GENERATED);
+
+      const edited = committed
+        .replace(
+          "activate_domain: {\n        Args: { p_host: string | null;",
+          "activate_domain: {\n        Args: { p_host: unknown;",
+        )
+        .replace(
+          "acquire_workflow_work_claim: {\n        Args: {\n          p_claimed_by: string | null;",
+          "acquire_workflow_work_claim: {\n        Args: {\n          p_claimed_by: any;",
+        );
+
+      expect(edited).toContain("Args: { p_host: unknown;");
+      expect(edited).toContain("p_claimed_by: any;");
+      expect(compile({ [PROBE]: probe("never") })).toEqual([]);
+      expect(
+        compile({
+          [PROBE]: probe(
+            '"activate_domain.p_host" | "acquire_workflow_work_claim.p_claimed_by"',
+          ),
+          [GENERATED]: edited,
+        }),
+      ).toEqual([]);
+    });
+
+    it("finds no optional tenant id but the three sweeps', so a hand edit that makes one optional fails here", () => {
       const { errors } = compileProbe(`
 ${tenantKey}
-type UncheckedArgs = {
-  [F in keyof Fns]: unknown extends Fns[F]["Args"] ? F : never;
-}[keyof Fns];
-export const noArgumentsAreAnyOrUnknown: Same<UncheckedArgs, never> = true;
 type OptionalTenantId = {
   [F in keyof Fns]: Fns[F]["Args"] extends infer A
     ? A extends unknown
@@ -385,6 +443,25 @@ export const variantOnlyKey = rpcArgs("apply_contribution_adjustment_locked", {
 `);
 
       expect(errors).toEqual([]);
+    });
+
+    it("names the function's own Args RpcArgs and no longer exports NullableRpcArgs, which added no null", () => {
+      const { source, errors } = compileProbe(`
+import type { NullableRpcArgs, RpcArgs } from "@asym/database/types";
+
+type Overloaded = "apply_contribution_adjustment_locked";
+export const plain: Same<
+  RpcArgs<"activate_domain">,
+  Fns["activate_domain"]["Args"]
+> = true;
+export const overloaded: Same<RpcArgs<Overloaded>, Fns[Overloaded]["Args"]> =
+  true;
+export type Gone = NullableRpcArgs<"activate_domain">;
+`);
+
+      expect(errors.map(({ line, code }) => ({ line, code }))).toEqual([
+        { line: at(source, "import type { NullableRpcArgs"), code: 2305 },
+      ]);
     });
 
     it("checks the helper's body against its result: a body of return {} does not compile", () => {

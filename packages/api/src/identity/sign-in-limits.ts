@@ -1,5 +1,5 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
-import type { Database } from "@asym/database/types";
+import type { Database, RpcClient } from "@asym/database/types";
 import { z } from "zod";
 
 export interface SignInLimitKey {
@@ -30,8 +30,10 @@ async function callLimits<FnName extends SignInLimitRpcName>(
     throw new SignInLimitsUnavailableError();
   }
 
+  const functions: RpcClient = client;
+
   try {
-    const { data, error } = await client.rpc(name, args);
+    const { data, error } = await functions.rpc(name, args);
 
     if (error) {
       throw new SignInLimitsUnavailableError();
