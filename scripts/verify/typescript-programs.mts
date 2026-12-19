@@ -45,7 +45,12 @@ export type Class =
   | "lint-context"
   | "none";
 
-type NoProgramRule = { prefix: string; kind: string; reason: string };
+type NoProgramRule = {
+  prefix: string;
+  kind: string;
+  reason: string;
+  outranksLintContext?: true;
+};
 
 const lintOnly = `Lint context only (L9): typed lint checks it strictly; it is not compiled as a gate until ${followUp}.`;
 
@@ -141,7 +146,8 @@ export const noProgramRules: readonly NoProgramRule[] = [
     prefix: "scripts/archon-factory/pack/",
     kind: "factory-release",
     reason:
-      "The factory's Archon pack: a changed pack is a new release under its own review (scripts/AGENTS.md, L2), so scripts/tsconfig.json excludes it and this change does not edit it.",
+      "The factory's Archon pack: a changed pack is a new release under its own review (scripts/AGENTS.md, L2), so scripts/tsconfig.json excludes it, Oxlint ignores it and this change does not edit it. Central tests import some of its scripts, which puts those in lint-context programs, but typed lint does not read them, so they are classed here.",
+    outranksLintContext: true,
   },
   {
     prefix: ".agents/",
@@ -470,6 +476,24 @@ export function classify(roles: readonly Role[]): Class {
   return classOrder.find((value) => classes.has(value)) ?? "none";
 }
 
+export type FileClass = { class: Class; kind: string };
+
+export function classifyFile(file: string, roles: readonly Role[]): FileClass {
+  const membership = classify(roles);
+
+  if (membership === "compiled") {
+    return { class: membership, kind: "" };
+  }
+
+  const rule = noProgramRules.find(({ prefix }) => file.startsWith(prefix));
+
+  if (rule?.outranksLintContext && membership === "lint-context") {
+    return { class: "none", kind: rule.kind };
+  }
+
+  return { class: membership, kind: rule?.kind ?? "" };
+}
+
 export type FileEntry = {
   file: string;
   class: Class;
@@ -616,8 +640,7 @@ export function rollUp(entries: readonly FileEntry[]): Scope[] {
   return scopes.filter((scope) => scope.files > 0);
 }
 
-/** Builds the inventory from the tree. */
-export async function buildInventory() {
+async function readTree() {
   const programs = discoverPrograms();
   checkProgramCoverage(
     programs,
@@ -640,21 +663,64 @@ export async function buildInventory() {
 
   const trackedSet = new Set(tracked);
 
-  const members = await mapLimit(programs, 4, (program) =>
-    listMembers(program.config),
-  );
+  const members = (
+    await mapLimit(programs, 4, (program) => listMembers(program.config))
+  ).map((files) => files.filter((file) => trackedSet.has(file)));
 
   const programsOf = new Map<string, Program[]>();
+
+  for (const [index, program] of programs.entries()) {
+    for (const file of members[index] ?? []) {
+      append(programsOf, file, program);
+    }
+  }
+
+  return { programs, tracked, trackedSet, members, programsOf };
+}
+
+function classifyTree(
+  tracked: readonly string[],
+  programsOf: ReadonlyMap<string, readonly Program[]>,
+  rootsOf: ReadonlyMap<string, readonly string[]>,
+) {
+  const unclassified: string[] = [];
+
+  const entries = tracked.map((file): FileEntry => {
+    const classed = classifyFile(
+      file,
+      (programsOf.get(file) ?? []).map((program) => program.role),
+    );
+
+    if (classed.class === "none" && classed.kind === "") {
+      unclassified.push(file);
+    }
+
+    return {
+      file,
+      class: classed.class,
+      roots: [...(rootsOf.get(file) ?? [])].sort().join(", "),
+      kind: classed.kind,
+    };
+  });
+
+  if (unclassified.length) {
+    throw new Error(
+      `Tracked TypeScript in no program and no named reason: ${unclassified.join(", ")}`,
+    );
+  }
+
+  return entries;
+}
+
+/** Builds the inventory from the tree. */
+export async function buildInventory() {
+  const { programs, tracked, trackedSet, members, programsOf } =
+    await readTree();
+
   const rootsOf = new Map<string, string[]>();
 
   const programSummaries = programs.map((program, index) => {
-    const authored = (members[index] ?? []).filter((file) =>
-      trackedSet.has(file),
-    );
-
-    for (const file of authored) {
-      append(programsOf, file, program);
-    }
+    const authored = members[index] ?? [];
 
     const roots = listRoots(program.config).filter((file) =>
       trackedSet.has(file),
@@ -676,36 +742,7 @@ export async function buildInventory() {
     };
   });
 
-  const unclassified: string[] = [];
-
-  const entries = tracked.map((file): FileEntry => {
-    const inPrograms = programsOf.get(file) ?? [];
-    const fileClass = classify(inPrograms.map((program) => program.role));
-    let kind = "";
-
-    if (fileClass === "none") {
-      const rule = noProgramRules.find(({ prefix }) => file.startsWith(prefix));
-
-      if (rule) {
-        kind = rule.kind;
-      } else {
-        unclassified.push(file);
-      }
-    }
-
-    return {
-      file,
-      class: fileClass,
-      roots: (rootsOf.get(file) ?? []).sort().join(", "),
-      kind,
-    };
-  });
-
-  if (unclassified.length) {
-    throw new Error(
-      `Tracked TypeScript in no program and no named reason: ${unclassified.join(", ")}`,
-    );
-  }
+  const entries = classifyTree(tracked, programsOf, rootsOf);
 
   const counts = Object.fromEntries(
     [...classOrder, "none"].map((value) => [
@@ -741,7 +778,7 @@ export async function buildInventory() {
       "negative-fixture": "In a program that is meant to fail.",
       evidence: "In a documentation evidence program no gate compiles.",
       "lint-context": `Only in central-test lint-context programs; compiling them is ${followUp}.`,
-      none: "In no program; `kind` names why.",
+      none: "In no program, or only in lint-context programs when lint ignores it (the factory pack); `kind` names why.",
     },
     kinds: Object.fromEntries(
       noProgramRules.map(({ kind, reason }) => [kind, reason]),

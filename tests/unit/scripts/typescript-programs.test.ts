@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkProgramCoverage,
   classify,
+  classifyFile,
   discoverPrograms,
   listMembers,
   listRoots,
@@ -126,6 +127,50 @@ describe("program inventory", () => {
       ["p/x/**", 2, "p/x/tsconfig.json"],
       ["p/y/**", 1, "p/y/tsconfig.json"],
     ]);
+  });
+});
+
+describe("file classes", () => {
+  it("classes a pack file that only central tests import as in no program, because lint ignores the pack", () => {
+    expect(
+      classifyFile("scripts/archon-factory/pack/deliver/scripts/claim.ts", [
+        "lint-context",
+      ]),
+    ).toEqual({ class: "none", kind: "factory-release" });
+  });
+
+  it("keeps the lint-context class of a file whose rule does not outrank it", () => {
+    expect(
+      classifyFile("tests/fixtures/base-ui-compliance/main.tsx", [
+        "lint-context",
+      ]),
+    ).toEqual({ class: "lint-context", kind: "fixture" });
+    expect(classifyFile("apps/admin/lib/orphan.ts", ["lint-context"])).toEqual({
+      class: "lint-context",
+      kind: "",
+    });
+  });
+
+  it("names the rule of a file that a gate does not compile, and none for a compiled one", () => {
+    expect(
+      classifyFile("docs/qa/admin-workspaces-hillclimb/fixtures/probe.ts", [
+        "evidence",
+      ]),
+    ).toEqual({ class: "evidence", kind: "evidence" });
+    expect(
+      classifyFile("docs/qa/admin-workspaces-hillclimb/fixtures/probe.ts", [
+        "evidence",
+        "typecheck",
+      ]),
+    ).toEqual({ class: "compiled", kind: "" });
+    expect(classifyFile("vendor/pkg/index.ts", [])).toEqual({
+      class: "none",
+      kind: "vendored",
+    });
+    expect(classifyFile("apps/admin/lib/lost.ts", [])).toEqual({
+      class: "none",
+      kind: "",
+    });
   });
 });
 
