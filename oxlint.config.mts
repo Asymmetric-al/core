@@ -870,6 +870,17 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
+      "AL-2728: only tests may use the seams that build a stand-in reader or swap a resource for a whole async context, so no first-party file outside the test paths uses one except the file that defines it.",
+    override: {
+      files: ["apps", "packages", "scripts", "tooling"].map(
+        (area) => `${area}/${source}`,
+      ),
+      excludeFiles: tests,
+      rules: { "core-testing/no-test-seam": "error" },
+    },
+  },
+  {
+    reason:
       "Design 4.2: the recommended Playwright rules apply only to browser spec and test files.",
     override: { files: e2e, rules: playwrightRules },
   },
