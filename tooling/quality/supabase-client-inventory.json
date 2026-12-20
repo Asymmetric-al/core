@@ -102,7 +102,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 142,
+    "line": 147,
     "column": 1,
     "kind": "wrapper",
     "name": "openSession",
@@ -111,7 +111,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 143,
+    "line": 148,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
@@ -120,7 +120,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 352,
+    "line": 357,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -129,7 +129,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 602,
+    "line": 607,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -138,7 +138,16 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 662,
+    "line": 667,
+    "column": 27,
+    "kind": "call",
+    "name": "openCoreSession",
+    "database": "generated"
+  },
+  {
+    "file": "apps/admin/src/cms/publish-endpoints.ts",
+    "scope": "production",
+    "line": 836,
     "column": 27,
     "kind": "call",
     "name": "openCoreSession",
@@ -8854,7 +8863,7 @@
   {
     "file": "tests/unit/cms/publish-endpoints.test.ts",
     "scope": "test",
-    "line": 176,
+    "line": 183,
     "column": 13,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11360,6 +11369,15 @@
     "name": "createServerClient",
     "database": "generated",
     "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/cms/page-publication.test.ts",
+    "scope": "test",
+    "line": 88,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/crm-relationships.test.ts",
