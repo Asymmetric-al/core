@@ -16,10 +16,6 @@
       "types": "./supabase/admin.ts",
       "default": "./supabase/admin.ts"
     },
-    "./supabase/proxy": {
-      "types": "./supabase/proxy.ts",
-      "default": "./supabase/proxy.ts"
-    },
     "./supabase/post-interactions": {
       "types": "./supabase/post-interactions.ts",
       "default": "./supabase/post-interactions.ts"
