@@ -508,9 +508,6 @@ export function ProfileHeaderActions({
   const saveRef = React.useRef<HTMLButtonElement>(null);
   const focusParked = React.useRef(false);
   const saveDisabled = isSaving || !hasChanges || !canWrite;
-  // A disabled submit button drops focus to the page, so focus waits on the
-  // form until Save is usable again. Return it only if the user left focus
-  // on the form while the request was in flight.
   React.useLayoutEffect(() => {
     const formSelector = form
       ? `[id="${form.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"]`

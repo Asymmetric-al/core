@@ -134,7 +134,6 @@ test("saves once when Enter is pressed in a field", async () => {
   expect(save.type).toBe("submit");
   expect(save.form).toBe(form);
 
-  // Only Save submits; every other button in the form is inert.
   for (const button of form.querySelectorAll("button")) {
     expect(button.type).toBe("button");
   }
