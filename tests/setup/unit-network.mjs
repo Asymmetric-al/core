@@ -19,6 +19,7 @@ globalThis[stateKey] = state;
 
 function permission(host, port) {
   if (
+    !state.directory ||
     (host !== "127.0.0.1" && host !== "::1" && host !== "[::1]") ||
     !Number.isInteger(port) ||
     port < 1 ||
@@ -49,6 +50,10 @@ export function allowUnitLoopback(origin) {
 }
 
 export function assertNoUnitNetworkRefusals() {
+  if (!state.directory) {
+    return;
+  }
+
   const file = path.join(state.directory, "denied.log");
 
   if (existsSync(file)) {
@@ -70,6 +75,10 @@ function record(message) {
 }
 
 function check(transport, host, port) {
+  if (!state.directory) {
+    return;
+  }
+
   const file = permission(host, port);
 
   if (!file || !existsSync(file)) {
@@ -95,7 +104,11 @@ function guardFetch() {
     const request = input instanceof Request ? input : undefined;
     const url = new URL(request?.url ?? input);
 
-    if (url.protocol === "data:" || url.protocol === "blob:") {
+    if (
+      !state.directory ||
+      url.protocol === "data:" ||
+      url.protocol === "blob:"
+    ) {
       return original(input, init);
     }
 
@@ -181,7 +194,8 @@ function guardSockets() {
 }
 
 export function installUnitNetwork(inherited) {
-  if (!state.directory) {
+  if (!state.installed) {
+    state.installed = true;
     guardChildren(state);
     guardFetch();
     guardSockets();
@@ -211,6 +225,7 @@ export function installUnitNetwork(inherited) {
       try {
         assertNoUnitNetworkRefusals();
       } finally {
+        state.directory = undefined;
         rmSync(directory, { recursive: true, force: true });
       }
     },

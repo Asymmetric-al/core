@@ -7,6 +7,10 @@ const testPath = expect.getState().testPath?.replaceAll("\\", "/") ?? "";
 
 if (
   !testPath.includes("/tests/unit/acceptance/") &&
+  !(
+    testPath.includes("/tests/integration/api-contract/") &&
+    testPath.endsWith(".live.test.ts")
+  ) &&
   !testPath.endsWith(".realstack.test.ts") &&
   !testPath.endsWith(".oracle.ts")
 ) {

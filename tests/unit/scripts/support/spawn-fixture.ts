@@ -5,7 +5,10 @@ import { vi } from "vitest";
 
 type CommandResult = Pick<SpawnSyncReturns<string>, "status"> &
   Partial<
-    Pick<SpawnSyncReturns<string>, "stdout" | "stderr" | "signal" | "error">
+    Pick<
+      SpawnSyncReturns<string | Buffer | null>,
+      "stdout" | "stderr" | "signal" | "error"
+    >
   >;
 
 export type CommandFixture = (
@@ -31,16 +34,25 @@ export function spawnFixture(respond: CommandFixture) {
       const args = hasArguments(argsOrOptions) ? [...argsOrOptions] : [];
       const settings = hasArguments(argsOrOptions) ? options : argsOrOptions;
 
-      const {
-        stdout = "",
-        stderr = "",
-        ...result
-      } = respond(command, args, settings);
+      const { stdout, stderr, ...result } = respond(command, args, settings);
 
-      const encode = (text: string) =>
-        settings.encoding && settings.encoding !== "buffer"
+      const encode = (text: string | Buffer | null = "") => {
+        if (text === null) {
+          return settings.encoding && settings.encoding !== "buffer"
+            ? ""
+            : Buffer.alloc(0);
+        }
+
+        if (Buffer.isBuffer(text)) {
+          return settings.encoding && settings.encoding !== "buffer"
+            ? text.toString(settings.encoding)
+            : Buffer.from(text);
+        }
+
+        return settings.encoding && settings.encoding !== "buffer"
           ? text
           : Buffer.from(text);
+      };
 
       const out = encode(stdout);
       const err = encode(stderr);

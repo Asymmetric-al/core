@@ -54,6 +54,10 @@ export function restoreChildOptions() {
 
 function guardLaunch(original, state) {
   return function launch(...args) {
+    if (!state.directory) {
+      return original.call(this, ...args);
+    }
+
     const index = Array.isArray(args[1]) ? 2 : 1;
     const options = args[index];
 
@@ -74,6 +78,12 @@ export function guardChildren(state) {
   if (!globalThis.Bun) {
     workerThreads.Worker = class Worker extends workerThreads.Worker {
       constructor(filename, options = {}) {
+        if (!state.directory) {
+          super(filename, options);
+
+          return;
+        }
+
         const current = workerDirectory();
         const args = options.execArgv ?? inheritedWorkerArgs();
 
@@ -120,6 +130,10 @@ export function guardChildren(state) {
     for (const name of ["spawn", "spawnSync"]) {
       const original = globalThis.Bun[name];
       globalThis.Bun[name] = function launch(...args) {
+        if (!state.directory) {
+          return original.call(this, ...args);
+        }
+
         const index = Array.isArray(args[0]) ? 1 : 0;
         args[index] = {
           ...args[index],

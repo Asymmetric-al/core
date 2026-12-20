@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -421,6 +421,86 @@ test("an unobserved refusal fails Vitest after the granting test has ended", asy
     );
     expect(output).not.toContain("secret=redacted");
     expect(fixture.connections()).toBe(1);
+  } finally {
+    await fixture.server[Symbol.asyncDispose]();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("skips the unit network guard only for live API contract tests while keeping pure and unit tests guarded", async () => {
+  const fixture = await listener();
+  const dir = mkdtempSync(path.join(tmpdir(), "guard-vitest-live-"));
+
+  try {
+    allowUnitLoopback(fixture.url);
+    const config = path.join(dir, "vitest.config.mjs");
+    const setup = path.resolve("tests/setup/unit-env.ts");
+
+    const helper = pathToFileURL(
+      path.resolve("tests/setup/unit-network.mjs"),
+    ).href;
+
+    mkdirSync(path.join(dir, "tests/integration/api-contract"), {
+      recursive: true,
+    });
+    mkdirSync(path.join(dir, "tests/unit"), { recursive: true });
+    writeFileSync(
+      config,
+      `export default {test: {globals: true, fileParallelism: false, maxWorkers: 1, setupFiles: [${JSON.stringify(setup)}]}};`,
+    );
+    writeFileSync(
+      path.join(dir, "tests/integration/api-contract/a-pure.test.ts"),
+      `import { assertNoUnitNetworkRefusals } from ${JSON.stringify(helper)};
+      test("pure api-contract stays guarded", async () => {
+        await expect(fetch(${JSON.stringify(fixture.url)})).rejects.toThrow("Unit network denied");
+        expect(assertNoUnitNetworkRefusals).toThrow("Unit network denied");
+      });`,
+    );
+    writeFileSync(
+      path.join(dir, "tests/integration/api-contract/b-live.live.test.ts"),
+      `import { once } from "node:events";
+      import { connect } from "node:net";
+      test("live api-contract reaches loopback over HTTP and TCP", async () => {
+        expect(await (await fetch(${JSON.stringify(fixture.url)})).text()).toBe("fixture");
+        const socket = connect(${fixture.port}, "127.0.0.1");
+        await once(socket, "connect");
+        socket.end();
+      });`,
+    );
+    writeFileSync(
+      path.join(dir, "tests/unit/c-unit.live.test.ts"),
+      `import { assertNoUnitNetworkRefusals } from ${JSON.stringify(helper)};
+      test("unit test with live suffix stays guarded", async () => {
+        await expect(fetch(${JSON.stringify(fixture.url)})).rejects.toThrow("Unit network denied");
+        expect(assertNoUnitNetworkRefusals).toThrow("Unit network denied");
+      });`,
+    );
+
+    const child = spawn(
+      process.execPath,
+      [
+        path.resolve("node_modules/vitest/vitest.mjs"),
+        "run",
+        "--root",
+        dir,
+        "--config",
+        config,
+      ],
+      { timeout: 20_000 },
+    );
+
+    let output = "";
+
+    const append = (chunk: Buffer) => {
+      output += chunk.toString("utf-8");
+    };
+
+    child.stdout.on("data", append);
+    child.stderr.on("data", append);
+    await once(child, "close");
+    expect(child.exitCode, output).toBe(0);
+    expect(output).toContain("3 passed");
+    expect(fixture.connections()).toBe(2);
   } finally {
     await fixture.server[Symbol.asyncDispose]();
     rmSync(dir, { recursive: true, force: true });

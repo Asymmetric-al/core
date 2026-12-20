@@ -2063,6 +2063,61 @@ function failedResetMessage({ resetFailure, state, mode }) {
   return `${head} ${marker}, and ${defaults}. ${next}${guard} (${guide}).`;
 }
 
+const CLEAR_DISPOSABLE_OBJECTS_SQL = `SELECT format('DROP MATERIALIZED VIEW IF EXISTS public.%I CASCADE;', c.relname)
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+  AND c.relkind = 'm'
+  AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')
+ORDER BY c.relname \\gexec
+SELECT format('DROP VIEW IF EXISTS public.%I CASCADE;', c.relname)
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+  AND c.relkind = 'v'
+  AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')
+ORDER BY c.relname \\gexec
+SELECT format('ALTER TABLE public.%I DROP CONSTRAINT IF EXISTS %I;', c.relname, con.conname)
+FROM pg_constraint con
+JOIN pg_class c ON c.oid = con.conrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+  AND con.contype = 'f'
+  AND con.conislocal
+  AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')
+ORDER BY c.relname, con.conname \\gexec
+SELECT format('DROP TABLE IF EXISTS public.%I CASCADE;', c.relname)
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+  AND c.relkind IN ('r', 'p')
+  AND NOT c.relispartition
+  AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')
+ORDER BY c.relname \\gexec
+SELECT format('DROP ROUTINE IF EXISTS public.%I(%s) CASCADE;', p.proname, pg_get_function_identity_arguments(p.oid))
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public'
+  AND p.prokind IN ('f', 'p')
+  AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+ORDER BY p.proname, p.oid \\gexec
+DROP SCHEMA IF EXISTS cms CASCADE;
+DROP SCHEMA IF EXISTS private CASCADE;
+DROP SCHEMA IF EXISTS authz CASCADE;
+DROP SCHEMA IF EXISTS tenant_guard CASCADE;
+`;
+
+function clearDisposableObjectsBeforeReset({ settings, run, log }) {
+  run({
+    databaseUrl: settings.databaseUrl,
+    sql: CLEAR_DISPOSABLE_OBJECTS_SQL,
+    label: "clear disposable database objects before reset",
+  });
+  log(
+    "Cleared disposable application schemas and public tables/routines in autocommit steps before reset.",
+  );
+}
+
 const CENSUS_SIGNOFF =
   /^https:\/\/github\.com\/Asymmetric-al\/core\/(issues|pull)\/\d+(#issuecomment-\d+)?$/;
 
@@ -2200,6 +2255,7 @@ export async function rebuild({
     if (mode === "first") {
       firstRebuildReset(runCommand, settings);
     } else {
+      clearDisposableObjectsBeforeReset({ settings, run, log });
       // The wrapper applies WP1.1's reset rule again on its own.
       supabaseCli(runCommand, "Supabase reset", ["db", "reset"], settings);
     }

@@ -435,4 +435,29 @@ describe("installed Vitest dispatch", () => {
       }
     },
   );
+
+  it("handles null and Buffer streams in spawnFixture when forwarding inherited stdio", () => {
+    const runNull = spawnFixture(() => ({
+      status: 0,
+      stdout: null,
+      stderr: null,
+    }));
+
+    const inherited = runNull("node", ["-e", ""], { stdio: "inherit" });
+    expect(inherited.status).toBe(0);
+    expect(Buffer.isBuffer(inherited.stdout)).toBe(true);
+    expect(inherited.stdout.toString("utf-8")).toBe("");
+    expect(Buffer.isBuffer(inherited.stderr)).toBe(true);
+    expect(inherited.stderr.toString("utf-8")).toBe("");
+
+    const runBuffer = spawnFixture(() => ({
+      status: 0,
+      stdout: Buffer.from("ok"),
+      stderr: Buffer.from("warn"),
+    }));
+
+    const decoded = runBuffer("node", ["-e", ""], { encoding: "utf-8" });
+    expect(decoded.stdout).toBe("ok");
+    expect(decoded.stderr).toBe("warn");
+  });
 });
