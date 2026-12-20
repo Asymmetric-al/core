@@ -149,7 +149,7 @@
   "apps/admin/features/support-hub/components/detail/composer/use-conversation-composer.ts": 18,
   "apps/admin/features/support-hub/components/detail/conversation-crm-links.tsx": 1,
   "apps/admin/features/support-hub/components/detail/timeline/ActivityEntry.tsx": 1,
-  "apps/admin/features/support-hub/components/detail/timeline/EmailMessage.tsx": 5,
+  "apps/admin/features/support-hub/components/detail/timeline/EmailMessage.tsx": 4,
   "apps/admin/features/support-hub/components/detail/timeline/PrivateNote.tsx": 1,
   "apps/admin/features/support-hub/components/detail/timeline/TimelineSeparator.tsx": 1,
   "apps/admin/features/support-hub/components/detail/timeline/merge-timeline.ts": 6,
