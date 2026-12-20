@@ -124,7 +124,7 @@ const page = (children: React.ReactNode) => (
 
 function addPartner() {
   const actions = screen.getByRole("button", {
-    name: "Export CSV",
+    name: "Export avatar URLs",
   }).parentElement;
 
   assert.isNotNull(actions);
