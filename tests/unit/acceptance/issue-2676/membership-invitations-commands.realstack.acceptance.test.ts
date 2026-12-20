@@ -511,6 +511,65 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("identifies an outstanding invitation after a suspended tenant refuses minting", () =>
+      tx(async (i) => {
+        await sender(i);
+        const queued = await opened(i, randomUUID());
+
+        const dispatched = await worker(
+          "select public.record_workflow_dispatch_outcome($1,true,'{}',null,null,null) r",
+          [queued.dispatch_id],
+        );
+
+        expect(dispatched.rows[0]?.r).toMatchObject({ outcome: "recorded" });
+        await db.query(
+          "update public.tenants set status='suspended' where id=$1",
+          [i.tenantA],
+        );
+
+        const read = async () => {
+          const result = await worker(
+            "select public.read_member_invitation_dispatch($1,$2,$3) r",
+            [i.tenantA, queued.dispatch_id, queued.invitation_id],
+          );
+
+          expect(result.code).toBeNull();
+
+          return readRow(readColumn(result.rows[0], "r"));
+        };
+
+        expect((await worker(mintSql, [queued.dispatch_id, 1])).code).toBe(
+          "42501",
+        );
+        const work = await read();
+        expect(work.live_unminted).toBe(true);
+        expect(work.host_remapped).toBe(false);
+
+        for (const mutation of [
+          "update public.membership_invitations set status='revoked', revoked_at=now() where id=$1",
+          "update public.membership_invitations set created_at=now()-interval '2 days', expires_at=now()-interval '1 day' where id=$1",
+          "update public.membership_invitations set email='another@example.org' where id=$1",
+          "update public.tenants set status='closed' where id=(select tenant_id from public.membership_invitations where id=$1)",
+        ]) {
+          await db.query("savepoint inactive");
+          expect(
+            (await db.query(mutation, [queued.invitation_id])).rowCount,
+          ).toBe(1);
+          expect((await read()).live_unminted).toBe(false);
+          await db.query("rollback to savepoint inactive");
+        }
+
+        await db.query(
+          "update public.tenants set status='active' where id=$1",
+          [i.tenantA],
+        );
+        expect((await read()).live_unminted).toBe(true);
+        expect(
+          (await worker(mintSql, [queued.dispatch_id, 1])).code,
+        ).toBeNull();
+        expect((await read()).live_unminted).toBe(false);
+      }));
+
     it("distinguishes a live unminted Core host remap from revoked, expired, suspended, or already-minted invitations", () =>
       tx(async (i) => {
         await sender(i);
