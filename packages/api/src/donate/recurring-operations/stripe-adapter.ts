@@ -23,6 +23,7 @@ import type {
   RecurringProviderRequest,
   RecurringSetupAdapter,
 } from "../recurring-contract";
+import { withAllInvoiceLines } from "./invoice-lines";
 
 type Request = {
   account: string;
@@ -38,7 +39,7 @@ function requestTimeout(input: Request) {
   );
 }
 
-function withDeadline(input: RecurringProviderRequest) {
+function withDeadline<T extends Request>(input: T) {
   if (input.remainingMs) {
     return input;
   }
@@ -702,14 +703,25 @@ export function createStripeRecurringAdapter({
     },
     async retrieveInvoiceWithPayments(input) {
       const id = invoiceId.parse(input.invoiceId);
+      const timed = withDeadline(input);
 
-      const invoice = await call(input, (s, o) =>
+      const invoice = await call(timed, (s, o) =>
         s.invoices.retrieve(id, { expand: ["payments"] }, o),
       );
 
       check(invoice.id === id);
 
-      return invoice;
+      return await withAllInvoiceLines(invoice, async (params) => {
+        const page = await sendRequest(
+          timed,
+          (s, o) => s.invoices.listLineItems(id, params, o),
+          "",
+        ).catch(() => null);
+
+        check(page !== null);
+
+        return page;
+      });
     },
     async retrieveInvoiceClientSecret(input) {
       const id = invoiceId.parse(input.invoiceId);

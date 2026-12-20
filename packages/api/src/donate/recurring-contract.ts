@@ -47,6 +47,11 @@ type ProviderReference = string | { id: string };
 export type RecurringInvoice = {
   id: string;
   object?: string;
+  lines?: {
+    object?: string;
+    has_more?: boolean;
+    data: unknown[];
+  };
   payments?: {
     object?: string;
     has_more?: boolean;

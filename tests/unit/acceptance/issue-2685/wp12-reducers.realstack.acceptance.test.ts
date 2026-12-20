@@ -1451,6 +1451,77 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    describe("AL-3339 ISM-28: a covered renewal with more lines than its event lists", () => {
+      const gifts = Array.from({ length: 11 }, (_, i) => 500 + i);
+      const fee = 180;
+      const total = gifts.reduce((a, b) => a + b, fee);
+
+      type LineItems = ReturnType<typeof invoiceObject>["lines"]["data"];
+
+      type LineList = { has_more?: boolean; data: LineItems } | undefined;
+
+      async function cutShort(complete: (data: LineItems) => LineList) {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { amounts: gifts, fee });
+        const invoice = invoiceObject(c, { paid: total });
+        const all = invoice.lines.data;
+        const pi = sid("pi");
+
+        const outcome = await invoiceEvent(
+          A,
+          "invoice.paid",
+          {
+            ...invoice,
+            lines: { ...invoice.lines, has_more: true, data: all.slice(0, 10) },
+          },
+          { ...paymentsOf(invoice.id, pi), lines: complete(all) },
+        );
+
+        return { A, c, outcome, pi };
+      }
+
+      it("applies one gift with its verified fee from the provider's complete line list", () =>
+        inTx(db, async () => {
+          const { A, c, outcome, pi } = await cutShort((data) => ({
+            has_more: false,
+            data,
+          }));
+
+          expect(outcome).toMatchObject({
+            outcome: "applied",
+            fee_cover: {
+              line_id: requiredFixture(c.lines.at(-1)).id,
+              amount_cents: fee,
+            },
+          });
+          await expect(casesOf(A)).resolves.toEqual([]);
+          const [gift] = await giftsOf(A);
+          expect(gift).toMatchObject({ amount: String(total), pi });
+          expect(gift?.allocations).toHaveLength(c.lines.length);
+        }));
+
+      it.each([
+        ["still incomplete", (data: LineItems) => ({ has_more: true, data })],
+        ["missing", () => undefined],
+        [
+          "short of a line",
+          (data: LineItems) => ({ has_more: false, data: data.slice(1) }),
+        ],
+      ] as const)(
+        "keeps the invoice in review when the provider's list is %s",
+        (_problem, complete) =>
+          inTx(db, async () => {
+            const { A, outcome } = await cutShort(complete);
+
+            expect(outcome.outcome).toBe("reconciliation");
+            await expect(casesOf(A)).resolves.toMatchObject([
+              { kind: "amount_mismatch", res_outcome: null },
+            ]);
+            await expect(giftsOf(A)).resolves.toEqual([]);
+          }),
+      );
+    });
+
     it.each([
       "changed",
       "missing",

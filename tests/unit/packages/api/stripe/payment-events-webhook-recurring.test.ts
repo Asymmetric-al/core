@@ -648,7 +648,10 @@ describe("the inline monthly dispatch budget", () => {
 describe("AL-2685 WP12: the default invoice reader", () => {
   it("passes the connected account as a request option, never as a parameter", async () => {
     const retrieve = vi.fn(async () => ({ id: "in_alpha1" }));
-    const reader = createInvoiceReader({ invoices: { retrieve } });
+
+    const reader = createInvoiceReader({
+      invoices: { retrieve, listLineItems: vi.fn() },
+    });
 
     await expect(
       reader.retrieveInvoiceWithPayments({
@@ -664,9 +667,84 @@ describe("AL-2685 WP12: the default invoice reader", () => {
     );
   });
 
+  it("reads the rest of an invoice's lines when its own list is cut short (AL-3339 ISM-28)", async () => {
+    const first = { id: "il_1", amount: 100 };
+    const all = [first, { id: "il_2", amount: 200 }];
+
+    const retrieve = vi.fn(async () => ({
+      id: "in_alpha1",
+      lines: { object: "list", has_more: true, data: [first] },
+    }));
+
+    const listLineItems = vi.fn(async () => ({
+      object: "list",
+      has_more: false,
+      data: all,
+    }));
+
+    const reader = createInvoiceReader({
+      invoices: { retrieve, listLineItems },
+    });
+
+    await expect(
+      reader.retrieveInvoiceWithPayments({
+        account: "acct_alpha1",
+        invoiceId: "in_alpha1",
+        timeoutMs: 5000,
+      }),
+    ).resolves.toEqual({
+      id: "in_alpha1",
+      lines: { object: "list", has_more: false, data: all },
+    });
+    expect(listLineItems).toHaveBeenCalledWith(
+      "in_alpha1",
+      { limit: 100 },
+      {
+        stripeAccount: "acct_alpha1",
+        timeout: expect.any(Number) as number,
+      },
+    );
+  });
+
+  it("leaves lines that need more than one page incomplete, and lets a failed page read fail the read", async () => {
+    const invoice = {
+      id: "in_alpha1",
+      lines: { object: "list", has_more: true, data: [{ id: "il_1" }] },
+    };
+
+    const asked = {
+      account: "acct_alpha1",
+      invoiceId: "in_alpha1",
+      timeoutMs: 5000,
+    };
+
+    await expect(
+      createInvoiceReader({
+        invoices: {
+          retrieve: vi.fn(async () => invoice),
+          listLineItems: vi.fn(async () => ({ has_more: true, data: [] })),
+        },
+      }).retrieveInvoiceWithPayments(asked),
+    ).resolves.toEqual(invoice);
+
+    await expect(
+      createInvoiceReader({
+        invoices: {
+          retrieve: vi.fn(async () => invoice),
+          listLineItems: vi.fn(async () => {
+            throw new Error("timeout");
+          }),
+        },
+      }).retrieveInvoiceWithPayments(asked),
+    ).rejects.toThrow("timeout");
+  });
+
   it("refuses an invoice other than the one asked for", async () => {
     const reader = createInvoiceReader({
-      invoices: { retrieve: vi.fn(async () => ({ id: "in_other" })) },
+      invoices: {
+        retrieve: vi.fn(async () => ({ id: "in_other" })),
+        listLineItems: vi.fn(),
+      },
     });
 
     await expect(
