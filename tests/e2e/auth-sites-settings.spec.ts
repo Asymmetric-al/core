@@ -406,14 +406,6 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
     await expect(table).toBeVisible();
 
     const container = table.locator("xpath=..");
-
-    const overflow = await container.evaluate((element) => ({
-      client: element.clientWidth,
-      scroll: element.scrollWidth,
-    }));
-
-    expect(overflow.scroll).toBeLessThanOrEqual(overflow.client);
-
     const sites = await sitesOf(DEMO);
 
     const defaultSite = requireValue(
@@ -437,12 +429,35 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
       }),
     ];
 
-    for (const target of onScreen) {
-      const box = requireValue(await target.boundingBox(), "a bounding box");
+    async function expectActionsOnScreen() {
+      const overflow = await container.evaluate((element) => ({
+        client: element.clientWidth,
+        scroll: element.scrollWidth,
+      }));
 
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      expect(overflow.scroll).toBeLessThanOrEqual(overflow.client);
+
+      for (const target of onScreen) {
+        const box = requireValue(await target.boundingBox(), "a bounding box");
+
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(390);
+      }
     }
+
+    await expectActionsOnScreen();
+
+    const longestUnbrokenName = "NorthAtlanticMissionaryPartnershipNetwork"
+      .repeat(4)
+      .slice(0, 160);
+
+    await table
+      .locator("td > span", { hasText: fixtureName })
+      .first()
+      .evaluate((element, shown) => {
+        element.textContent = shown;
+      }, longestUnbrokenName);
+    await expectActionsOnScreen();
 
     await onScreen[0]?.click();
     await expect(

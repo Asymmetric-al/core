@@ -593,11 +593,11 @@ function SitesSection({
 
                 return (
                   <TableRow key={site.id}>
-                    <TableCell className="max-sm:whitespace-normal">
-                      <span className="font-medium break-words">
+                    <TableCell>
+                      <span className="font-medium max-sm:whitespace-normal max-sm:wrap-anywhere">
                         {site.name}
                       </span>
-                      <span className="mt-1 flex flex-col gap-0.5 text-xs text-muted-foreground sm:hidden">
+                      <span className="mt-1 flex flex-col gap-0.5 text-xs whitespace-normal text-muted-foreground sm:hidden">
                         <span className="break-all">
                           {site.primary_domain === null
                             ? "No domain connected"
