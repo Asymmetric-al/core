@@ -105,7 +105,7 @@ afterEach(() => {
 
 async function startOnboarding() {
   await screen.findByText("GiveHope Organization");
-  fireEvent.change(screen.getByLabelText("Audit reason"), {
+  fireEvent.change(screen.getByLabelText("Stripe onboarding audit reason"), {
     target: { value: "Connect the account" },
   });
   fireEvent.click(
@@ -197,7 +197,7 @@ const taxIdReceipt = (overrides: { legal_entity_id?: string } = {}) => ({
 });
 
 function taxIdField() {
-  const field = screen.getByLabelText("Tax identifier");
+  const field = screen.getByLabelText("Tax ID");
   assert.instanceOf(field, HTMLInputElement);
 
   return field;
@@ -205,7 +205,7 @@ function taxIdField() {
 
 async function saveTaxId(value: string) {
   await screen.findByText("GiveHope Organization");
-  fireEvent.change(screen.getByLabelText("Tax identifier"), {
+  fireEvent.change(screen.getByLabelText("Tax ID"), {
     target: { value },
   });
   fireEvent.change(screen.getByLabelText("Tax ID audit reason"), {
@@ -418,12 +418,9 @@ describe("a payment account write whose outcome is unknown is never offered agai
         unavailable(screen.getByRole("button", { name: "Save tax ID" })),
       ).toBe(true);
       expect(toast.success).not.toHaveBeenCalled();
-      expect(toast.error).toHaveBeenCalledWith(
-        "Tax identifier may have been saved",
-        {
-          description: UNKNOWN_CHANGE,
-        },
-      );
+      expect(toast.error).toHaveBeenCalledWith("Tax ID may have been saved", {
+        description: UNKNOWN_CHANGE,
+      });
       expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
       expect(
         screen.queryAllByText(/Failed to fetch|Failed to update/),
@@ -453,7 +450,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(taxIdField().value).toBe("98-7654321"));
     expect(toast.success).toHaveBeenCalledWith(
-      "Tax identifier saved",
+      "Tax ID saved",
       expect.anything(),
     );
     expect(
@@ -527,7 +524,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
       .mockReturnValueOnce(second.promise);
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Canada");
-    const reasons = screen.getAllByLabelText("Audit reason");
+    const reasons = screen.getAllByLabelText("Stripe onboarding audit reason");
     const reason = reasons[0];
     assert.isDefined(reason);
     fireEvent.change(reason, { target: { value: "Connect the US" } });
@@ -569,7 +566,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
       .mockResolvedValueOnce(json({ error: "Enter a valid tax ID." }, 400));
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Canada");
-    const taxIds = screen.getAllByLabelText("Tax identifier");
+    const taxIds = screen.getAllByLabelText("Tax ID");
     const reasons = screen.getAllByLabelText("Tax ID audit reason");
     const saves = screen.getAllByRole("button", { name: "Save tax ID" });
 
@@ -592,18 +589,15 @@ describe("a payment account write whose outcome is unknown is never offered agai
     fireEvent.click(save1);
 
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        "Unable to save tax identifier",
-        {
-          description: "Enter a valid tax ID.",
-        },
-      ),
+      expect(toast.error).toHaveBeenCalledWith("Unable to save tax ID", {
+        description: "Enter a valid tax ID.",
+      }),
     );
     expect(unavailable(save)).toBe(true);
     expect(unavailable(save1)).toBe(false);
   });
 
-  it("shows each entity's stored tax identifier once one read newer than both unconfirmed saves releases them (note 11)", async () => {
+  it("shows each entity's stored tax ID once one read newer than both unconfirmed saves releases them (note 11)", async () => {
     const firstRead = heldRead();
     const secondRead = heldRead();
 
@@ -621,7 +615,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Canada");
 
-    const taxIds = screen.getAllByLabelText("Tax identifier").map((field) => {
+    const taxIds = screen.getAllByLabelText("Tax ID").map((field) => {
       assert.instanceOf(field, HTMLInputElement);
 
       return field;
