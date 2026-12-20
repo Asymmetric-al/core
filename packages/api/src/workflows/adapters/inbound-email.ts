@@ -486,13 +486,26 @@ async function recordAttachmentListing(
   }
 }
 
-async function matchesAttachmentRetry(
+async function resolveAttachmentRetry(
   client: InboundWorkflowClient,
   row: InboundEmailRow,
   dispatchRequestId: string | undefined,
-) {
-  if (!dispatchRequestId || row.attachment_retrieval_status !== "retrying") {
-    return false;
+): Promise<AttachmentListing["status"] | "retrying" | "superseded"> {
+  const status = row.attachment_retrieval_status;
+
+  const retrieved =
+    (status === "available" || status === "none") &&
+    row.attachments_retrieved_at !== null;
+
+  const attemptsBeforeListing =
+    row.attachment_retrieval_attempts - (status === "retrying" ? 0 : 1);
+
+  if (
+    !dispatchRequestId ||
+    attemptsBeforeListing < 0 ||
+    (status !== "retrying" && status !== "failed" && !retrieved)
+  ) {
+    return "superseded";
   }
 
   const { data, error } = await client
@@ -506,7 +519,7 @@ async function matchesAttachmentRetry(
     .eq("subject_id", row.id)
     .eq(
       "idempotency_key",
-      `inbound-email-retry/${row.id}/attachments/attempt-${row.attachment_retrieval_attempts}`,
+      `inbound-email-retry/${row.id}/attachments/attempt-${attemptsBeforeListing}`,
     )
     .maybeSingle();
 
@@ -516,7 +529,9 @@ async function matchesAttachmentRetry(
 
   return z
     .object({ retryKind: z.literal("attachments") })
-    .safeParse(data?.context).success;
+    .safeParse(data?.context).success
+    ? status
+    : "superseded";
 }
 
 /**
@@ -531,17 +546,21 @@ export async function listInboundAttachments(
 ): Promise<ListInboundAttachmentsResult> {
   const row = await loadInboundEmailForWorkflow(client, input);
 
-  if (
-    input.attachmentRetry &&
-    !(await matchesAttachmentRetry(client, row, input.dispatchRequestId))
-  ) {
-    return { status: "superseded" };
-  }
+  if (input.attachmentRetry) {
+    const status = await resolveAttachmentRetry(
+      client,
+      row,
+      input.dispatchRequestId,
+    );
 
-  if (
-    !input.attachmentRetry &&
-    row.attachment_retrieval_status === "retrying"
-  ) {
+    if (status === "superseded") {
+      return { status };
+    }
+
+    if (status !== "retrying") {
+      return { status, count: row.attachment_count ?? 0 };
+    }
+  } else if (row.attachment_retrieval_status === "retrying") {
     return { status: "retrying", count: row.attachment_count ?? 0 };
   }
 

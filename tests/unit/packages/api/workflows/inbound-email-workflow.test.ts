@@ -507,6 +507,59 @@ describe("attachment persistence after listing", () => {
     attachment_retrieval_attempts: 2,
   });
 
+  const retrievedAt = "2026-06-11T00:00:00.000Z";
+
+  it.each([
+    ["available", 2, retrievedAt, 2, "active", 1],
+    ["none", 0, retrievedAt, 2, "active", 1],
+    ["failed", 0, null, 2, "active", 1],
+    ["available", 2, retrievedAt, 1, "active", 0],
+    ["failed", 0, null, 3, "active", 0],
+    ["retrying", 0, null, 2, "active", 0],
+    ["none", 0, null, 2, "active", 0],
+    ["available", 2, null, 2, "active", 0],
+    ["available", 2, retrievedAt, 2, "suspended", 0],
+  ] as const)(
+    "replays listing attempt 3 before its checkpoint (%s, %i files, retrieved %s, key %i, tenant %s)",
+    async (status, count, retrieved, retryAttempt, tenantStatus, routes) => {
+      const mock = createInboundClientMock(
+        {
+          ...retryRow,
+          parsed_text: "Ready",
+          support_message_id: null,
+          attachment_retrieval_attempts: 3,
+          attachment_retrieval_status: status,
+          attachments_retrieved_at: retrieved,
+          attachment_count: count,
+        },
+        { retryAttempt, tenantStatus },
+      );
+
+      vi.stubGlobal("fetch", mock.handler);
+      const route = vi.fn().mockResolvedValue({ status: "routed" });
+
+      const { result, error } = await new InngestTestEngine({
+        function: createInboundEmailProcessing({
+          routeReadyInboundEmail: route,
+        }),
+      }).execute({ events: [retryEvent], steps: completedSteps.slice(0, 2) });
+
+      const skipped =
+        tenantStatus === "suspended" ? { held: true } : { superseded: true };
+
+      expect(error).toBeUndefined();
+      expect(route).toHaveBeenCalledTimes(routes);
+      expect(result).toMatchObject(
+        routes
+          ? { attachments: { status, count }, routing: { status: "routed" } }
+          : skipped,
+      );
+      expect(mock.body).not.toHaveBeenCalled();
+      expect(mock.attachments).not.toHaveBeenCalled();
+      expect(mock.updates).toEqual([]);
+    },
+  );
+
   it.each([
     [1, 0, { superseded: true }],
     [2, 1, { attachments: { status: "none" } }],
