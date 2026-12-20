@@ -102,6 +102,12 @@ function runtimeSpecifiers(file: string): string[] {
   return specifiersIn(file, readFileSync(file, "utf-8"));
 }
 
+const appConfig = z.object({
+  compilerOptions: z
+    .object({ paths: z.record(z.string(), z.array(z.string())).optional() })
+    .optional(),
+});
+
 const appAliases = new Map(
   readdirSync(APPS).flatMap((app) => {
     const config = path.join(APPS, app, "tsconfig.json");
@@ -110,13 +116,9 @@ const appAliases = new Map(
       return [];
     }
 
-    const { config: parsed } = ts.readConfigFile(config, (file) =>
-      ts.sys.readFile(file),
-    ) as {
-      config?: { compilerOptions?: { paths?: Record<string, string[]> } };
-    };
-
-    const target = parsed?.compilerOptions?.paths?.["@/*"]?.[0];
+    const result = ts.readConfigFile(config, (file) => ts.sys.readFile(file));
+    const parsed = appConfig.parse(result.config);
+    const target = parsed.compilerOptions?.paths?.["@/*"]?.[0];
 
     return target ? [[app, target] as const] : [];
   }),

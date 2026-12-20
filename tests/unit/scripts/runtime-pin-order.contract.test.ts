@@ -114,16 +114,64 @@ function runtimeOrderProblems(job: WorkflowJob): string[] {
   return problems;
 }
 
-const jobsWithSupabaseCli = readdirSync(WORKFLOW_DIR)
+const workflows = readdirSync(WORKFLOW_DIR)
   .filter((file) => /\.ya?ml$/.test(file))
   .sort()
   .flatMap((file) =>
     Object.entries(
       workflowJobs(loadWorkflowDocument(`${WORKFLOW_DIR}/${file}`), file),
-    )
-      .filter(([, job]) => allSteps(job).some(isSupabaseCli))
-      .map(([id, job]) => ({ where: `${file} ${id}`, job })),
+    ).map(([id, job]) => ({ where: `${file} ${id}`, job })),
   );
+
+const jobsWithSupabaseCli = workflows.filter(({ job }) =>
+  allSteps(job).some(isSupabaseCli),
+);
+
+const installsDependencies = (step: WorkflowStep) =>
+  /^\s*bun (?:ci|install)\b/m.test(step.run ?? "");
+
+const installingJobs = workflows.filter(({ job }) =>
+  allSteps(job).some(installsDependencies),
+);
+
+describe("CI runtime ownership", () => {
+  it.each(installingJobs)(
+    "$where checks its Bun and Node before installation and cache restoration",
+    ({ job }) => {
+      const steps = allSteps(job);
+      const setup = steps.findLastIndex(isRepositoryBun);
+      const install = steps.findIndex(installsDependencies);
+
+      const guard = steps.findIndex(
+        (step) => step.run?.trim().split("\n")[0] === RUNTIME_GUARD,
+      );
+
+      expect(setup).toBeGreaterThanOrEqual(0);
+      expect(guard).toBeGreaterThan(setup);
+      expect(guard).toBeLessThanOrEqual(install);
+      expect(steps[setup]?.if).toEqual(steps[install]?.if);
+      expect(steps[guard]?.if).toEqual(steps[install]?.if);
+      expect(steps[guard]?.["continue-on-error"]).toBeUndefined();
+
+      for (const [index, step] of steps.entries()) {
+        if (
+          !step.uses?.startsWith("actions/cache@") ||
+          step.with?.path !== ".turbo"
+        ) {
+          continue;
+        }
+
+        expect(guard).toBeLessThan(index);
+        expect(step.with.key).toBe(
+          `turbo-\${{ runner.os }}-bun-\${{ env.BUN_VERSION }}-\${{ github.sha }}`,
+        );
+        expect(step.with["restore-keys"]).toBe(
+          `turbo-\${{ runner.os }}-bun-\${{ env.BUN_VERSION }}-`,
+        );
+      }
+    },
+  );
+});
 
 describe("the repository's Bun after supabase/setup-cli (AL-2671, release 7)", () => {
   it("finds every job that sets up the Supabase CLI", () => {

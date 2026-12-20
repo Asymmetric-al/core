@@ -4,7 +4,7 @@ import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
-  rows: [] as { tenant: string; role: string }[],
+  rows: new Array<{ tenant: string; role: string }>(),
   rowReads: 0,
 }));
 

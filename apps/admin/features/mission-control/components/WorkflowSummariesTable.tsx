@@ -83,19 +83,20 @@ type StateBucket = keyof typeof STATE_BUCKETS;
 export function summarizeWorkflowRuns(
   runs: Pick<WorkflowSummaryRow, "state">[],
 ): Record<StateBucket | "stateNotKnown", number> {
-  const inBucket = (bucket: StateBucket) =>
-    runs.filter((run) =>
-      (STATE_BUCKETS[bucket] as readonly string[]).includes(run.state),
-    ).length;
+  const inBucket = (bucket: StateBucket) => {
+    const states: readonly string[] = STATE_BUCKETS[bucket];
 
-  const known = Object.values(STATE_BUCKETS).flat() as readonly string[];
+    return runs.filter((run) => states.includes(run.state)).length;
+  };
+
+  const known = new Set<string>(Object.values(STATE_BUCKETS).flat());
 
   return {
     inProgress: inBucket("inProgress"),
     waitingOnStaff: inBucket("waitingOnStaff"),
     completed: inBucket("completed"),
     failedOrStopped: inBucket("failedOrStopped"),
-    stateNotKnown: runs.filter((run) => !known.includes(run.state)).length,
+    stateNotKnown: runs.filter((run) => !known.has(run.state)).length,
   };
 }
 
@@ -149,7 +150,9 @@ function matchesStatus(run: WorkflowSummaryRow, filter: StatusFilter) {
     return isUrgentWorkflowRun(run);
   }
 
-  return (STATE_BUCKETS[filter] as readonly string[]).includes(run.state);
+  const states: readonly string[] = STATE_BUCKETS[filter];
+
+  return states.includes(run.state);
 }
 
 function requestedAgo(createdAt: string) {
