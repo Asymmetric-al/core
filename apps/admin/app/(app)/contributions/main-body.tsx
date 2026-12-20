@@ -1923,10 +1923,6 @@ export function ContributionsMainBody({
 
   return (
     <div className="relative flex flex-col gap-4 sm:gap-6">
-      {/* Needs attention, the summary and the grid toolbar put dozens of
-          Tab stops before the first gift; this link jumps straight to it.
-          Hidden until focused, so it never moves the layout. Below md the
-          visible Jump to gifts link replaces it. */}
       <a
         href={`#${CONTRIBUTION_GIFTS_ID}`}
         onClick={(event) => skipToGifts(event, gridFrameRef.current)}
