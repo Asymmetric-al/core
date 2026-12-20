@@ -2,7 +2,8 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export function devPortVariable(app) {
   return `CORE_DEV_${app.toUpperCase().replaceAll("-", "_")}_PORT`;
@@ -69,10 +70,7 @@ function start([app, defaultPort, ...extra]) {
   });
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     start(process.argv.slice(2));
   } catch (error) {

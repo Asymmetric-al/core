@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
 
+import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { devPort, parsePort } from "./next-dev.mjs";
 
 export const INNGEST_CLI_PACKAGE = "inngest-cli@1.47.0";
@@ -43,10 +42,7 @@ export function npmInvocation(
     : { command: "npm", args };
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (invokedDirectly(import.meta.url)) {
   try {
     const { command, args } = npmInvocation(inngestDevArgs());
     const child = spawn(command, args, { stdio: "inherit", shell: false });
