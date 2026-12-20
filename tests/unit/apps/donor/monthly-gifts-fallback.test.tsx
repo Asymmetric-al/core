@@ -932,21 +932,157 @@ test("records a stop for a disconnected gift awaiting proof", async () => {
 });
 
 test.each([
+  { ...unverified, can_request_stop: false },
   { ...unverified, ctrl_state: "control_lost", can_request_stop: false },
+  { ...unverified, status: "past_due", can_request_stop: false },
   { ...unverified, status: "cancelled", can_request_stop: false },
+  { ...unverified, status: "not_started", can_request_stop: false },
+  { ...unverified, status: "pending", can_request_stop: true },
 ])(
-  "offers no control on a gift awaiting proof that cannot be stopped ($ctrl_state / $status)",
+  "offers no stop on a gift awaiting proof that cannot be stopped ($ctrl_state / $status / $can_request_stop)",
   (row) => {
     monthlyRead = { data: [row] };
     show(false);
     expect(screen.getByText("Unverified monthly gift")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByText(/you can stop/i)).toBeNull();
   },
 );
+
+test("keeps a stop retry on a gift awaiting proof whose stop failed", () => {
+  monthlyRead = {
+    data: [
+      {
+        ...unverified,
+        status: "stop_pending",
+        can_request_stop: false,
+        stop_failed: true,
+      },
+    ],
+  };
+  show(false);
+  expect(screen.getByText("Stop failed")).toBeTruthy();
+  expect(
+    screen.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Retry stop"]);
+  expect(screen.queryByText(/\$|General fund|4242/)).toBeNull();
+});
+
+test("keeps the wallet's next page reachable behind a page of gifts awaiting proof", async () => {
+  const later = {
+    ...gift,
+    group_id: "61a05867-82ae-4cc4-87bb-df2395dce553",
+    amount_cents: 3500,
+  };
+
+  apiFetch
+    .mockResolvedValueOnce(
+      Response.json({
+        commitments: [unverified],
+        nextCursor: `current:${unverified.group_id}`,
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ error: "Unavailable" }, { status: 503 }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ commitments: [later], nextCursor: null }),
+    );
+  showFromApi(true);
+
+  const more = await screen.findByRole("button", {
+    name: "Show more monthly gifts",
+  });
+
+  expect(screen.getByText("Earlier page")).toBeTruthy();
+  expect(screen.queryByText("Unverified monthly gift")).toBeNull();
+  fireEvent.click(more);
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /more monthly gifts/i,
+  );
+  const retry = screen.getByRole("button", { name: "Try again" });
+  retry.focus();
+  fireEvent.click(retry);
+  const added = await screen.findByRole("heading", { name: "$35.00 a month" });
+  await waitFor(() => expect(document.activeElement).toBe(added));
+  expect(screen.queryByText("Unverified monthly gift")).toBeNull();
+  expect(screen.getByText("Earlier page")).toBeTruthy();
+});
+
+test("focuses the first newly visible wallet gift after a gift awaiting proof", async () => {
+  const later = {
+    ...gift,
+    group_id: "61a05867-82ae-4cc4-87bb-df2395dce553",
+    amount_cents: 3500,
+  };
+
+  const hidden = {
+    ...unverified,
+    group_id: "7c2b9e14-5d3a-4f6b-8a1c-2e9d0f4b6a35",
+  };
+
+  apiFetch
+    .mockResolvedValueOnce(
+      Response.json({
+        commitments: [gift],
+        nextCursor: `current:${gift.group_id}`,
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ commitments: [hidden, later], nextCursor: null }),
+    );
+  showFromApi(true);
+
+  const more = await screen.findByRole("button", {
+    name: "Show more monthly gifts",
+  });
+
+  more.focus();
+  fireEvent.click(more);
+  const added = await screen.findByRole("heading", { name: "$35.00 a month" });
+  await waitFor(() => expect(document.activeElement).toBe(added));
+  expect(screen.queryByText("Unverified monthly gift")).toBeNull();
+});
 
 test("leaves a gift awaiting proof out of the wallet", () => {
   monthlyRead = { data: [unverified, gift] };
   show(false, true);
   expect(screen.queryByText("Unverified monthly gift")).toBeNull();
   expect(screen.getByText("$25.00 a month")).toBeTruthy();
+});
+
+test("offers no further page once access to monthly gifts is lost", () => {
+  const client = seededClient({});
+  client.setQueryData(queryKey, {
+    pages: [
+      {
+        gifts: DonorCommitment.array().parse([unverified]),
+        nextCursor: `current:${unverified.group_id}`,
+      },
+    ],
+    pageParams: [null],
+  });
+  client
+    .getQueryCache()
+    .find({ queryKey })
+    ?.setState({
+      status: "error",
+      error: Object.assign(new Error("Monthly gifts unavailable"), {
+        status: 403,
+      }),
+    });
+  render(
+    <MonthlyGifts donorId="donor" hasLegacy={false} wallet>
+      <p>Earlier page</p>
+    </MonthlyGifts>,
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  expect(screen.getByRole("alert").textContent).toMatch(/load monthly gifts/i);
+  expect(
+    screen.queryByRole("button", { name: "Show more monthly gifts" }),
+  ).toBeNull();
 });

@@ -263,6 +263,10 @@ function Controls({
   }
 
   if (!edit) {
+    const stoppable =
+      detail !== null ||
+      (gift.can_request_stop === true && gift.status !== "stop_pending");
+
     const restricted =
       recordOnly || detail === null || detail.can_edit === false;
 
@@ -305,7 +309,7 @@ function Controls({
               : "Change card"}
           </Button>
         )}
-        {wallet ? null : (
+        {wallet || !stoppable ? null : (
           <Button variant="outline" onClick={() => choose({ kind: "cancel" })}>
             Stop monthly gift
           </Button>
@@ -589,7 +593,10 @@ function MonthlyGift({
           ) : (
             <p className="text-muted-foreground">
               A monthly gift was given with your email address. Its details stay
-              hidden until it is verified. You can stop it.
+              hidden until it is verified.
+              {active && gift.can_request_stop === true && !parkedStop
+                ? " You can stop it."
+                : ""}
             </p>
           )}
           {parkedStop ? (
@@ -643,11 +650,15 @@ export function MonthlyGifts({
 
   const [focusGift, setFocusGift] = useState<string>();
 
+  function visible(gift: Gift) {
+    return !(wallet && gift.unverified);
+  }
+
   async function loadMore(button: HTMLButtonElement) {
     const start = query.data?.length ?? 0;
     const focused = document.activeElement === button;
     const result = await query.fetchNextPage();
-    const first = result.data?.[start];
+    const first = result.data?.slice(start).find(visible);
 
     if (
       first &&
@@ -683,9 +694,10 @@ export function MonthlyGifts({
 
   const accessLost = status === 401 || status === 403 || status === 404;
 
-  const gifts = accessLost
-    ? []
-    : (query.data ?? []).filter((gift) => !(wallet && gift.unverified));
+  const gifts = accessLost ? [] : (query.data ?? []).filter(visible);
+
+  const morePages =
+    !accessLost && (query.hasNextPage || query.isFetchNextPageError);
 
   const loadError =
     query.isError && (!query.isFetchNextPageError || accessLost) ? (
@@ -708,7 +720,7 @@ export function MonthlyGifts({
       </>
     ) : null;
 
-  if (gifts.length === 0) {
+  if (gifts.length === 0 && !morePages) {
     return loadError ? (
       <>
         {earlier}
