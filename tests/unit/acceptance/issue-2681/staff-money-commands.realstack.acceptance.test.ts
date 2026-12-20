@@ -1680,34 +1680,36 @@ describe.skipIf(!ADMIN_URL)(
         });
         const batchKey = randomUUID();
 
-        const failed = readRow(
-          readRows(
-            readRow(
-              outcomeOf(
-                await asCaller(
-                  db,
-                  financeA,
-                  "SELECT public.request_receipt_resends($1, $2, $3::jsonb, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb) AS r",
-                  [
-                    fx.A.tenant,
-                    batchKey,
-                    JSON.stringify([
-                      {
-                        donation_id: posted.intake.donationId,
-                        staged_gift_id: posted.gift.id,
-                      },
-                    ]),
-                    "Resend a bounced receipt",
-                    "bulk_action",
-                    JSON.stringify({ count: 1 }),
-                    JSON.stringify({ totalCount: 1 }),
-                    JSON.stringify({ confirmationToken: batchKey }),
-                  ],
-                ),
-              ).batch,
-            ).results,
-          )[0],
+        const batch = readRow(
+          outcomeOf(
+            await asCaller(
+              db,
+              financeA,
+              "SELECT public.request_receipt_resends($1, $2, $3::jsonb, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb) AS r",
+              [
+                fx.A.tenant,
+                batchKey,
+                JSON.stringify([
+                  {
+                    donation_id: posted.intake.donationId,
+                    staged_gift_id: posted.gift.id,
+                  },
+                ]),
+                "Resend a bounced receipt",
+                "bulk_action",
+                JSON.stringify({ count: 1 }),
+                JSON.stringify({ totalCount: 1 }),
+                JSON.stringify({ confirmationToken: batchKey }),
+              ],
+            ),
+          ).batch,
         );
+
+        if (!Array.isArray(batch.results)) {
+          throw new TypeError("Expected receipt resend results");
+        }
+
+        const failed = readRow(readRows(batch.results)[0]);
 
         expect(failed.status).toBe("failed");
 
