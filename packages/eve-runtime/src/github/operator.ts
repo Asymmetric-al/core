@@ -34,7 +34,12 @@ const createdResourceResponse = z.object({
   number: z.number(),
 });
 
-const listedPullRequestsResponse = z.array(createdResourceResponse);
+const listedPullRequestsResponse = z.array(
+  createdResourceResponse.extend({
+    merged_at: z.string().nullish(),
+    state: z.enum(["open", "closed"]),
+  }),
+);
 
 const refResponse = z.object({ object: z.object({ sha: z.string() }) });
 
@@ -244,13 +249,25 @@ async function openPullRequest(
     listedPullRequestsResponse,
   );
 
-  const existingPullRequest = existing.body.at(0);
+  const openOnHead = existing.body.find(
+    (pullRequest) => pullRequest.state === "open",
+  );
 
-  if (existingPullRequest !== undefined) {
+  if (openOnHead !== undefined) {
     return {
-      resourceId: String(existingPullRequest.number),
-      resourceUrl: existingPullRequest.html_url,
+      resourceId: String(openOnHead.number),
+      resourceUrl: openOnHead.html_url,
     };
+  }
+
+  const closedOnHead = existing.body.at(0);
+
+  if (closedOnHead !== undefined) {
+    const outcome = closedOnHead.merged_at ? "merged" : "closed";
+
+    throw new Error(
+      `Pull request #${closedOnHead.number} on ${request.branch} is ${outcome}. Eve does not reopen or replace a closed pull request.`,
+    );
   }
 
   const created = await githubRequest(

@@ -591,4 +591,128 @@ describe("Eve runtime GitHub operator", () => {
 
     expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({ method: "PATCH" });
   });
+
+  describe("open_pull_request on a reused issue branch", () => {
+    const runId = "33333333-3333-4333-8333-333333333333";
+    const pullsOnHead = `GET ${repository}/pulls?state=all&head=Asymmetric-al%3Aeve%2Fissue-431-fix&per_page=100`;
+
+    function openPullRequest() {
+      return performEveGithubOperation({
+        accountableTrigger: "github:42:delivery:one",
+        actorProfileId: "11111111-1111-4111-8111-111111111111",
+        identity: createGithubBotEveAuditIdentity({
+          botId: "eve[bot]",
+          initiatorId: "github:42",
+          initiatorType: "github_sender",
+        }),
+        installationId: 42,
+        owner: "Asymmetric-al",
+        repo: "core",
+        request: {
+          operation: "open_pull_request",
+          baseBranch: "develop",
+          body: "Bounded fix.\n\nCloses #431",
+          branch: "eve/issue-431-fix",
+          issueNumber: 431,
+          title: "Fix issue 431",
+        },
+        runId,
+      });
+    }
+
+    function pullRequest(
+      number: number,
+      state: "closed" | "open",
+      mergedAt: string | null = null,
+    ) {
+      return {
+        html_url: `https://github.com/Asymmetric-al/core/pull/${number}`,
+        merged_at: mergedAt,
+        number,
+        state,
+      };
+    }
+
+    it("opens a marked pull request when the branch has none", async () => {
+      const fetchMock = vi
+        .fn<(url: string, init: RequestInit) => Promise<Response>>()
+        .mockResolvedValueOnce(Response.json({}))
+        .mockResolvedValueOnce(Response.json([]))
+        .mockResolvedValueOnce(
+          Response.json(pullRequest(101, "open"), { status: 201 }),
+        );
+
+      serveGithub(
+        [
+          `GET ${repository}/issues/431`,
+          pullsOnHead,
+          `POST ${repository}/pulls`,
+        ],
+        fetchMock,
+      );
+
+      await expect(openPullRequest()).resolves.toEqual({
+        resourceId: "101",
+        resourceUrl: "https://github.com/Asymmetric-al/core/pull/101",
+      });
+
+      const created = fetchMock.mock.calls[2]?.[1];
+      expect(created?.method).toBe("POST");
+      expect(created?.body).toEqual(
+        expect.stringContaining(
+          `<!-- eve:github-operation:open_pull_request:${runId} -->`,
+        ),
+      );
+    });
+
+    it("reuses the open pull request even when a closed one is listed first", async () => {
+      serveGithub(
+        [`GET ${repository}/issues/431`, pullsOnHead],
+        vi
+          .fn<() => Promise<Response>>()
+          .mockResolvedValueOnce(Response.json({}))
+          .mockResolvedValueOnce(
+            Response.json([
+              pullRequest(99, "closed"),
+              pullRequest(100, "open"),
+            ]),
+          ),
+      );
+
+      await expect(openPullRequest()).resolves.toEqual({
+        resourceId: "100",
+        resourceUrl: "https://github.com/Asymmetric-al/core/pull/100",
+      });
+    });
+
+    it("refuses to report a closed pull request as opened and does not replace it", async () => {
+      serveGithub(
+        [`GET ${repository}/issues/431`, pullsOnHead],
+        vi
+          .fn<() => Promise<Response>>()
+          .mockResolvedValueOnce(Response.json({}))
+          .mockResolvedValueOnce(Response.json([pullRequest(99, "closed")])),
+      );
+
+      await expect(openPullRequest()).rejects.toThrow(
+        "Pull request #99 on eve/issue-431-fix is closed. Eve does not reopen or replace a closed pull request.",
+      );
+    });
+
+    it("refuses to report a merged pull request as opened", async () => {
+      serveGithub(
+        [`GET ${repository}/issues/431`, pullsOnHead],
+        vi
+          .fn<() => Promise<Response>>()
+          .mockResolvedValueOnce(Response.json({}))
+          .mockResolvedValueOnce(
+            Response.json([pullRequest(99, "closed", "2026-12-01T00:00:00Z")]),
+          ),
+      );
+
+      await expect(openPullRequest()).rejects.toThrow(
+        "Pull request #99 on eve/issue-431-fix is merged. Eve does not reopen or replace a closed pull request.",
+      );
+    });
+  });
 });
