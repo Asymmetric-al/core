@@ -14,7 +14,6 @@ export {
   IN_MIGRATE_JOB,
   asRole,
   backendPid,
-  caller,
   keepAs,
   migration,
   preflight,

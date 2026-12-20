@@ -80,9 +80,6 @@ export function jobCallsReusableWorkflow(job: WorkflowJob): boolean {
   return isString(job.uses) && job.uses.length > 0;
 }
 
-export const SPEC_COMMENT_URL =
-  "https://github.com/Asymmetric-al/core/issues/2158#issuecomment-6269823612";
-
 export function normalizeWorkflowExpression(expression: string): string {
   return expression.replaceAll(/\s+/g, " ").trim();
 }
@@ -381,11 +378,6 @@ const jobByStep = new WeakMap<WorkflowStep, WorkflowJob>();
 
 /** Job id (its key under `jobs:`) of each job handed out by {@link workflowJobs}. */
 const jobIdByJob = new WeakMap<WorkflowJob, string>();
-
-/** The `jobs:` key a job was loaded under (undefined for fixtures). */
-export function jobIdOf(job: WorkflowJob): string | undefined {
-  return jobIdByJob.get(job);
-}
 
 export const DATABASE_SETUP_ACTION =
   "./.github/actions/setup-migration-database";
@@ -1575,25 +1567,6 @@ export function containsSameRepoGuard(expression: string): boolean {
   return conjuncts(ast).some((part) => exprEquals(part, guard));
 }
 
-/** Structural: every conjunct of the fork-only condition is a top-level conjunct of the step `if`. */
-export function isForkOnlyStepGuard(expression: unknown): boolean {
-  if (!isString(expression) || !expression) {
-    return false;
-  }
-
-  const ast = tryParse(expression);
-
-  if (!ast) {
-    return false;
-  }
-
-  const parts = conjuncts(ast);
-
-  return conjuncts(parseExpression(FORK_ONLY_STEP_GUARD)).every((required) =>
-    parts.some((part) => exprEquals(part, required)),
-  );
-}
-
 /** Structural: the expression is exactly `always()` (optionally `${{ }}`-wrapped). */
 export function isAlwaysExpression(expression: unknown): boolean {
   if (!isString(expression) || !expression) {
@@ -1996,12 +1969,6 @@ export function checkoutSteps(job: WorkflowJob): WorkflowStep[] {
   });
 }
 
-export function stepRunText(job: WorkflowJob): string {
-  return allSteps(job)
-    .map((step) => step.run ?? "")
-    .join("\n");
-}
-
 export function findCiGatePolicyStep(
   job: WorkflowJob,
 ): WorkflowStep | undefined {
@@ -2039,10 +2006,6 @@ export function ciGateStepReferencesNeedResults(
       ciResults.includes(`needs['${needId}'].result`) ||
       ciResults.includes(`needs["${needId}"].result`),
   );
-}
-
-export function ciGateStepReferencesHeavyNeeds(step: WorkflowStep): boolean {
-  return ciGateStepReferencesNeedResults(step, DEFAULT_CI_GATE_HEAVY_NEEDS);
 }
 
 const CI_GATE_SUCCESS_RESULTS = {
