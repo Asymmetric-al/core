@@ -50,8 +50,23 @@ const testConfig: NonNullable<ViteUserConfig["test"]> = {
   },
 };
 
-if (process.platform === "win32") {
-  testConfig.maxWorkers = 4;
+export function configuredMaxWorkers(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): number | undefined {
+  const configured = env.CORE_VITEST_MAX_WORKERS?.trim() ?? "";
+
+  if (/^[1-9]\d*$/.test(configured)) {
+    return Number(configured);
+  }
+
+  return platform === "win32" ? 4 : undefined;
+}
+
+const maxWorkers = configuredMaxWorkers();
+
+if (maxWorkers !== undefined) {
+  testConfig.maxWorkers = maxWorkers;
 }
 
 export default defineConfig({

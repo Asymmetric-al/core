@@ -127,6 +127,8 @@ Use Bun and the scripts declared in the current root `package.json`.
 
 Run the smallest relevant checks while iterating, then the local checks above. Do not run a whole suite (`bun run test:unit`, `bun run test:acceptance`, `bun run check`, the full profile) on a machine you share with other agents. These runs can fail under load. CI runs the unit and acceptance suites on every push to a same-repository pull request. That sizes what you re-run, never whether your change has a test: red before green stays the rule.
 
+Parallel worktrees: port and name variables (`PLAYWRIGHT_*`, `API_CONTRACT_*`, `AUTH_MAIL_*_PORT`, `CORE_DEV_<APP>_PORT`) are per worktree. When several agents test at once, cap workers with `bun run test:unit -- --maxWorkers=N` or `CORE_VITEST_MAX_WORKERS`. `docs/ai/rules/testing.md` (Parallel worktrees) lists them.
+
 Avoid repeating passed checks unless new edits, failures, unresolved risk, or required workflow gates justify it. Do not bypass hooks or claim checks that were not run. Secrets stay out of source, docs, commands, and logs.
 
 Complete the requested outcome, including relevant verification and fixes for failures caused by the change, within the authorized scope. Continue routine, reversible local work without asking for approval at each step. Stop at the user's requested review or planning boundary, when further action needs new authorization, or when a genuine blocker requires user input.

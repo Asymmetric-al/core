@@ -1,6 +1,10 @@
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+
 import { defineConfig, devices } from "@playwright/test";
 import type { PlaywrightTestConfig } from "@playwright/test";
 
+import { repositoryRoot } from "../../playwright.root-dir.cjs";
 import { playwrightSummaryReporters } from "../../scripts/verify/failure-summary-reporter.cjs";
 
 /**
@@ -128,13 +132,7 @@ export function getWorkerCount(env: NodeJS.ProcessEnv = process.env): number {
   return env.CI ? 1 : DEFAULT_LOCAL_WORKERS;
 }
 
-/**
- * Reuse an already-running dev server unless CI; PLAYWRIGHT_REUSE_EXISTING_SERVER
- * ("1"/"true"/"0"/"false") overrides in either direction.
- */
-export function shouldReuseExistingServer(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
+function explicitServerReuse(env: NodeJS.ProcessEnv): boolean | undefined {
   const configuredValue =
     env.PLAYWRIGHT_REUSE_EXISTING_SERVER?.trim().toLowerCase();
 
@@ -146,7 +144,78 @@ export function shouldReuseExistingServer(
     return false;
   }
 
-  return !env.CI;
+  return undefined;
+}
+
+/**
+ * Reuse an already-running dev server unless CI; PLAYWRIGHT_REUSE_EXISTING_SERVER
+ * ("1"/"true"/"0"/"false") overrides in either direction.
+ */
+export function shouldReuseExistingServer(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return explicitServerReuse(env) ?? !env.CI;
+}
+
+export interface ReusableServer {
+  app: BoneyardSurface["app"];
+  port: number;
+  hostname: string;
+  settings: string;
+}
+
+export type CheckoutServerCheck = (server: ReusableServer) => string | null;
+
+export function checkoutServerProblem(server: ReusableServer): string | null {
+  if (process.env.TEST_WORKER_INDEX !== undefined || process.env.VITEST) {
+    return null;
+  }
+
+  const result = spawnSync(
+    process.execPath,
+    [
+      path.join(repositoryRoot, "tests", "e2e", "dev-server-lock.mjs"),
+      "--reuse",
+      server.app,
+      String(server.port),
+      server.hostname,
+      server.settings,
+    ],
+    { encoding: "utf-8", shell: false, timeout: 15_000 },
+  );
+
+  if (result.error) {
+    return `Could not check which checkout the server on ${server.hostname}:${server.port} belongs to: ${result.error.message}`;
+  }
+
+  return result.status === 0
+    ? null
+    : result.stderr.trim() ||
+        `tests/e2e/dev-server-lock.mjs --reuse exited ${result.status}`;
+}
+
+export function reuseExistingServerFor(
+  server: ReusableServer,
+  env: NodeJS.ProcessEnv = process.env,
+  check: CheckoutServerCheck = checkoutServerProblem,
+): boolean {
+  const explicit = explicitServerReuse(env);
+
+  if (explicit !== undefined) {
+    return explicit;
+  }
+
+  if (env.CI) {
+    return false;
+  }
+
+  const problem = check(server);
+
+  if (problem) {
+    throw new Error(problem);
+  }
+
+  return true;
 }
 
 /**
@@ -207,6 +276,7 @@ export function resolveSurfaceBaseUrl(
 export function defineBoneyardConfig(
   surface: BoneyardSurface,
   env: NodeJS.ProcessEnv = process.env,
+  checkServer: CheckoutServerCheck = checkoutServerProblem,
 ): PlaywrightTestConfig {
   const baseURL = resolveSurfaceBaseUrl(surface, env);
 
@@ -231,6 +301,7 @@ export function defineBoneyardConfig(
     env.E2E_AUTH_TENANT_ID || "00000000-0000-0000-0000-000000000001";
   // The E2E cookie is chosen by port for the default ports only.
   webServerEnv.ASYM_E2E_AUTH_SURFACE = surface.app;
+  const port = Number(new URL(baseURL).port) || surface.defaultPort;
 
   const config: PlaywrightTestConfig = {
     testDir: "./tests/e2e",
@@ -262,13 +333,22 @@ export function defineBoneyardConfig(
           // pick its own.
           command: devServerCommand(
             surface.app,
-            Number(new URL(baseURL).port) || surface.defaultPort,
+            port,
             surface.serverHostname,
             env,
           ),
           url: baseURL,
           env: webServerEnv,
-          reuseExistingServer: shouldReuseExistingServer(env),
+          reuseExistingServer: reuseExistingServerFor(
+            {
+              app: surface.app,
+              port,
+              hostname: surface.serverHostname,
+              settings: surface.baseUrlEnvVars[0] ?? "the base URL",
+            },
+            env,
+            checkServer,
+          ),
           timeout: DEFAULT_WEB_SERVER_TIMEOUT_MS,
         }
       : undefined,

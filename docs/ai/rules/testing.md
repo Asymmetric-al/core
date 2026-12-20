@@ -214,16 +214,40 @@ person's avatar on the stub's Storage
 (`SUPABASE_STUB_AVATAR_URL`), and needs no database. CI does not run it yet: it needs three extra
 production builds in a job of its own.
 
-## Working in parallel checkouts
+## Parallel worktrees
 
-Several agents may run in separate worktrees on one machine. Local Playwright
-reuses an already-running dev server unless `CI` is set, so a spec can pass
-against another checkout's server.
+Several agents may test in separate worktrees on one machine. Each worktree
+needs its own ports and names, set through these variables (often in that
+worktree's `.env.local`). Unset, each keeps the single-checkout default that
+CI uses.
 
-- Set `PLAYWRIGHT_REUSE_EXISTING_SERVER=0` to force this checkout's own server,
-  or give it distinct ports with `PLAYWRIGHT_PORT` and `PLAYWRIGHT_ADMIN_PORT`.
-- Point at a specific running app with `PLAYWRIGHT_BASE_URL` and
-  `PLAYWRIGHT_ADMIN_BASE_URL`, and say which checkout served it.
+| Used by                          | Variables                                                                                                         | Defaults                          |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Playwright dev servers           | `PLAYWRIGHT_PORT`, `PLAYWRIGHT_ADMIN_PORT`, `PLAYWRIGHT_BASE_URL`, `PLAYWRIGHT_{DONOR,ADMIN,MISSIONARY}_BASE_URL` | 3005, 3030                        |
+| Auth-mail journeys               | `AUTH_MAIL_DONOR_PORT`, `AUTH_MAIL_ADMIN_PORT`, `AUTH_MAIL_MISSIONARY_PORT`                                       | 3105, 3130, 4100                  |
+| `bun run dev:*`, `dev:workflows` | `CORE_DEV_ADMIN_PORT`, `CORE_DEV_DONOR_PORT`, `CORE_DEV_MISSIONARY_PORT`, `CORE_DEV_INNGEST_PORT`                 | 3030, 3000, 4000, Inngest's 8288  |
+| API contract stack               | `API_CONTRACT_NAME`, `API_CONTRACT_PG_PORT`, `API_CONTRACT_REST_PORT`                                             | `core-api-contract`, 54400, 54401 |
+| Base UI compliance fixture       | `BASE_UI_COMPLIANCE_PORT`                                                                                         | 5198                              |
+
+- Outside CI, Playwright reuses a server already on its port only when this
+  checkout's Next.js dev lock (`apps/<app>/.next/dev/lock`) names that server.
+  Otherwise it stops and names the variables to set.
+  `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` reuses the server anyway, for one you
+  started from this checkout, such as a production build; `=0` always starts
+  this checkout's own.
+- With several agents testing at once, cap Vitest with
+  `bun run test:unit -- --maxWorkers=N` or `CORE_VITEST_MAX_WORKERS=N`. Do not
+  use `VITEST_MAX_WORKERS`: it overrides the serial api-contract project.
+- The API contract stack keeps its Postgres on a tmpfs and removes its
+  containers with their volumes, so a run leaves no Docker volume behind.
+- `verify:supabase-migrations` refuses a database whose `public` schema already
+  holds tables, such as the shared local stack at `127.0.0.1:54322`. Give it a
+  new, empty database. Optional machine tooling outside this repository,
+  `core-wt testdb run -- bun run verify:supabase-migrations`, provides a
+  disposable one.
+- The strict local CMS run (`bun run test:e2e:cms:local`) and the CMS local
+  defaults follow loopback `PLAYWRIGHT_*`, `SUPABASE_DB_URL` and
+  `NEXT_PUBLIC_SUPABASE_URL` values and ignore hosted ones.
 - Keep artifacts apart with `PLAYWRIGHT_REPORT_DIR`.
 - A new worktree has no `node_modules`. Run `bun install` before relying on
   installed docs or pinned tools; until then `.next-docs/` is the Next.js

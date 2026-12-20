@@ -19,9 +19,11 @@ import { z } from "zod";
 import { INVALID_INDEX_PROBE } from "../../../scripts/lib/invalid-indexes.mjs";
 import { psqlConnection } from "../../../scripts/lib/psql.mjs";
 import {
+  EMPTY_TARGET_PROBE,
   HOSTED_ROLE,
   buildHostedRoleSetupStatement,
   buildHostedRoleUrl,
+  nonEmptyTargetProblem,
   runNosuperuserReplay,
 } from "../../../scripts/verify/supabase-migrations.mjs";
 import {
@@ -37,6 +39,12 @@ import { preMembershipCommandRows } from "../../fixtures/pre-membership-commands
 import { MIGRATION } from "../acceptance/issue-2256/harness";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
+
+const isEmptinessProbe = (args: string[]) =>
+  args.includes("-c") && args[args.indexOf("-c") + 1] === EMPTY_TARGET_PROBE;
+
+const isGateQuery = (args: string[]) =>
+  args.includes("-c") && !isEmptinessProbe(args);
 
 // AL-2674 council round 1 (F1): the totals the gate prints come from the
 // manifest, so a package that adds or drops a classified column touches no test.
@@ -567,6 +575,11 @@ if (mode === "invalid-index" && stdinSql && stdinSql.includes("-- invalid-index-
 if (!args.includes("-c")) process.exit(0);
 const data = JSON.parse(fs.readFileSync(${JSON.stringify(snapshot)}, "utf8"));
 const sql = args[args.indexOf("-c") + 1];
+if (sql.startsWith("-- migration-target-empty-probe:v1")) {
+  if (mode === "probe-failure") { console.error("Injected connection failure"); process.exit(2); }
+  console.log(mode === "not-empty" ? "t" : mode === "probe-garbled" ? "maybe" : "f");
+  process.exit(0);
+}
 if (mode === "query-failure") {
   console.error("Injected census query failure"); process.exit(9);
 }
@@ -705,17 +718,17 @@ describe(suite, () => {
         "-- CORE_POSTGRES_UPGRADE_READINESS_QUERY",
       );
 
-      const queryIndex = result.calls.findIndex((args: string[]) =>
-        args.includes("-c"),
-      );
+      const queryIndex = result.calls.findIndex(isGateQuery);
 
       expect(queryIndex).toBeGreaterThan(probeIndex);
       expect(result.stdout).toContain(
         "verify PostgreSQL upgrade preflight detects mixed-case callers",
       );
+      expect(isEmptinessProbe(result.calls[0] ?? [])).toBe(true);
+      expect(result.calls.filter(isEmptinessProbe)).toHaveLength(1);
       expect(
         result.calls
-          .slice(0, probeIndex)
+          .slice(1, probeIndex)
           .every((args: string[]) => args.includes("-f")),
       ).toBe(true);
       expect(
@@ -741,9 +754,7 @@ describe(suite, () => {
         .map((args: string[]) => /\d{14}_[^/\\]+\.sql$/.test(args.at(-1) ?? ""))
         .lastIndexOf(true);
 
-      const census = clean.calls.findIndex((args: string[]) =>
-        args.includes("-c"),
-      );
+      const census = clean.calls.findIndex(isGateQuery);
 
       expect(lastMigration).toBeGreaterThan(0);
       expect(probe).toBeGreaterThan(lastMigration);
@@ -754,9 +765,7 @@ describe(suite, () => {
       expect(failed.status).not.toBe(0);
       expect(failed.stderr).toContain("public.donors_city_idx");
       expect(failed.stdout).not.toContain("forward Supabase migrations");
-      expect(failed.calls.some((args: string[]) => args.includes("-c"))).toBe(
-        false,
-      );
+      expect(failed.calls.some(isGateQuery)).toBe(false);
     },
     VERIFIER_RUN_LIMIT.timeout,
   );
@@ -824,6 +833,23 @@ describe(suite, () => {
       expect(String(result.error)).toContain("ETIMEDOUT");
       expect(result.signal).toBe("SIGKILL");
       expect(Date.now() - started).toBeLessThan(20_000);
+    },
+  );
+
+  it.skipIf(process.platform === "win32").each([
+    ["not-empty", "already has tables in its public schema"],
+    ["probe-garbled", 'the probe answered "maybe"'],
+    ["probe-failure", "Injected connection failure"],
+  ])(
+    "refuses a target it cannot show is empty (%s) before any other SQL",
+    (mode, problem) => {
+      const result = runVerifier(mode);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(problem);
+      expect(result.calls).toHaveLength(1);
+      expect(isEmptinessProbe(result.calls[0] ?? [])).toBe(true);
+      expect(result.stdout).not.toContain("bootstrap Supabase");
     },
   );
 
@@ -1132,5 +1158,27 @@ describe(suite, () => {
 
     expect(bothFailStatus).toBe(7);
     expect(bothFailErrors.join("\n")).toContain("cleanup boom");
+  });
+});
+
+describe("the empty-target check", () => {
+  it("asks only whether public already holds a table", () => {
+    expect(EMPTY_TARGET_PROBE).toBe(
+      [
+        "-- migration-target-empty-probe:v1",
+        "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname = 'public');",
+      ].join("\n"),
+    );
+  });
+
+  it("goes on only when psql answers f", () => {
+    expect(nonEmptyTargetProblem("f\n")).toBeNull();
+    expect(nonEmptyTargetProblem("t\n")).toContain(
+      "already has tables in its public schema",
+    );
+    expect(nonEmptyTargetProblem("t")).toContain("127.0.0.1:54322");
+    expect(nonEmptyTargetProblem("")).toContain(
+      "Could not tell whether the target database is empty",
+    );
   });
 });

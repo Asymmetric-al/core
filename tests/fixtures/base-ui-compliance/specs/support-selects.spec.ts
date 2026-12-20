@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 
 import type { ConsoleMessage, Route } from "@playwright/test";
 
+import { requireBaseUrl } from "./test";
+
 const consoleMessageType = (message: ConsoleMessage) => message.type();
 
 function requireHeldRoute(route: Route | undefined): Route {
@@ -15,11 +17,13 @@ function requireHeldRoute(route: Route | undefined): Route {
 
 test("support intake validation/reset and server GET FormData", async ({
   page,
+  baseURL,
 }, testInfo) => {
   test.skip(
     testInfo.project.name !== "desktop-light",
     "One focused Chromium check for native form contracts.",
   );
+  const fixtureOrigin = new URL(requireBaseUrl(baseURL)).origin;
   const errors: string[] = [];
   const requests: unknown[] = [];
   let pendingRoute: Route | undefined;
@@ -33,7 +37,7 @@ test("support intake validation/reset and server GET FormData", async ({
     const url = new URL(route.request().url());
 
     if (
-      url.origin === "http://127.0.0.1:5198" &&
+      url.origin === fixtureOrigin &&
       url.pathname === "/api/admin/support/tickets"
     ) {
       requests.push(route.request().postDataJSON());
@@ -42,10 +46,7 @@ test("support intake validation/reset and server GET FormData", async ({
       return;
     }
 
-    if (
-      url.origin === "http://127.0.0.1:5198" &&
-      !url.pathname.startsWith("/api/")
-    ) {
+    if (url.origin === fixtureOrigin && !url.pathname.startsWith("/api/")) {
       await route.continue();
 
       return;
