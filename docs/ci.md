@@ -310,8 +310,9 @@ The lint stage runs the parts of `bun run lint` on what the push changed:
 
 It runs the whole `bun run lint` instead when the push changes
 `oxlint.config.mts`, `oxfmt.config.mts`, anything under `tooling/quality/` or
-`tooling/eslint-config/`, the root `package.json`, `bun.lock`, an ESLint
-configuration file or a `tsconfig*.json`, and when the branch diff is unknown
+`tooling/eslint-config/` or `tooling/typescript-config/`, any `package.json`,
+`bun.lock`, an ESLint configuration file (`*eslint*.config.*`, `.eslintrc*`,
+`.eslintignore`) or any `tsconfig*.json`, and when the branch diff is unknown
 or empty. A push that changes no JavaScript or TypeScript file and no UI
 bridge input skips lint. Required CI's `lint` job runs the whole-repository
 lint on every pull request.

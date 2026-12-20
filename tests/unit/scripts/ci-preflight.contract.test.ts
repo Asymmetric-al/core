@@ -932,19 +932,45 @@ describe("fast profile lint scoped to the change", () => {
       "package.json",
       "bun.lock",
       "apps/donor/eslint.config.mjs",
+      "apps/admin/eslint-ui.config.mjs",
+      "apps/admin/.eslintrc.cjs",
+      "apps/admin/.eslintignore",
       "apps/admin/tsconfig.json",
+      "apps/admin/tsconfig.app.strict.json",
       "tsconfig.root.json",
+      "tooling/typescript-config/base.json",
+      "apps/admin/package.json",
+      "packages/ui/package.json",
     ]) {
-      const lint = stage(fastStages(["apps/donor/app/page.tsx", file]), "lint");
-      expect(lint.script, file).toBe("lint");
-      expect(lint.runs, file).toBeUndefined();
-      expect(lint.skip, file).toBeUndefined();
+      for (const changed of [[file], ["apps/donor/app/page.tsx", file]]) {
+        const lint = stage(fastStages(changed), "lint");
+        expect(lint.script, file).toBe("lint");
+        expect(lint.runs, file).toBeUndefined();
+        expect(lint.skip, file).toBeUndefined();
+      }
     }
+  });
 
+  it("runs the UI bridge in every UI workspace when a packages/ui stylesheet is deleted", () => {
     expect(
-      stage(fastStages(["apps/admin/package.json", "apps/admin/a.ts"]), "lint")
-        .script,
-    ).toBeUndefined();
+      stage(
+        fastStages(["packages/ui/styles/globals.css"], () => false),
+        "lint",
+      ).runs,
+    ).toEqual([
+      {
+        args: [
+          "run",
+          "lint:ui",
+          "apps/admin",
+          "apps/donor",
+          "apps/missionary",
+          "apps/factory-console",
+          "packages/ui",
+          "packages/missionary",
+        ],
+      },
+    ]);
   });
 
   it("skips lint when the push changes nothing it lints", () => {

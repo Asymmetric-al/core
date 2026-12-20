@@ -338,12 +338,13 @@ const LINT_CONFIG_INPUTS = [
   "oxfmt.config.mts",
   "tooling/quality/",
   "tooling/eslint-config/",
-  "package.json",
+  "tooling/typescript-config/",
   "bun.lock",
-  /(?:^|\/)eslint\.config\.[cm]?[jt]s$/,
-  /(?:^|\/)\.eslintrc(?:\.[a-z]+)?$/,
+  /(?:^|\/)package\.json$/,
+  /(?:^|\/)[^/]*eslint[^/]*\.config\.[cm]?[jt]s$/,
+  /(?:^|\/)\.eslintrc(?:\.[^/]+)?$/,
   /(?:^|\/)\.eslintignore$/,
-  /(?:^|\/)tsconfig(?:\.[\w-]+)?\.json$/,
+  /(?:^|\/)tsconfig[^/]*\.json$/,
 ];
 
 const UI_SHARED_WORKSPACE = "packages/ui";
@@ -494,10 +495,11 @@ function fastLintStage(stage, changedFiles, exists) {
  * warning), the TanStack Query pass in the workspaces turbo finds affected,
  * and the UI bridge in each UI workspace whose code, stylesheets or
  * components.json changed (all of them for packages/ui). A change to lint
- * configuration, shared lint tooling, the lock, the root manifest or a
- * tsconfig (typed rules read it) lints the whole repository instead; a push
- * with nothing to lint skips the stage. The comment ratchet reads the whole
- * repository and runs in the CI lint job, so this profile leaves it out.
+ * configuration, shared lint or TypeScript tooling, the lock, any package
+ * manifest or any tsconfig (typed rules read them) lints the whole repository
+ * instead; a push with nothing to lint skips the stage. The comment ratchet
+ * reads the whole repository and runs in the CI lint job, so this profile
+ * leaves it out.
  */
 export function getFastStages({ changedFiles, exists = isExistingFile }) {
   const known = Array.isArray(changedFiles);
