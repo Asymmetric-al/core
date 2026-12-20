@@ -14,16 +14,15 @@ import {
   stubStripeAtTheNetwork,
 } from "./helpers/guest-giving";
 import type { GivingWorld } from "./helpers/guest-giving";
+import { releaseOrigin, WORDS } from "./helpers/public-release";
 import {
   checkoutTakes,
   closeFund,
   FRAME_WORDS,
-  releaseOrigin,
   restrictFrameWorker,
   seedFrameWorld,
-  WORDS,
-} from "./helpers/public-release";
-import type { FrameWorld } from "./helpers/public-release";
+} from "./helpers/public-site-frames";
+import type { FrameWorld } from "./helpers/public-site-frames";
 
 declare global {
   interface Window {
