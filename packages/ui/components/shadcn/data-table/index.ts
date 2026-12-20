@@ -79,10 +79,8 @@ export type {
   VirtualizationConfig,
   DataTableConfig,
   DataTableUrlStateConfig,
-  Column,
   ColumnDef,
   Row,
-  Table,
   ColumnSizingState,
   VisibilityState,
 } from "./types";

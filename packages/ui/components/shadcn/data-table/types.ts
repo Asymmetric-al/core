@@ -147,10 +147,8 @@ declare module "@tanstack/react-table" {
 }
 
 export type {
-  Column,
   ColumnDef,
   Row,
-  Table,
   ColumnSizingState,
   VisibilityState,
   ColumnFiltersState,

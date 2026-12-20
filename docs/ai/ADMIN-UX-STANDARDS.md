@@ -184,7 +184,7 @@ config={{
 }}
 ```
 
-Current CRM, Notes, and Relationships retain their explicit table-only mode and manual operations. Verify horizontal scrolling and action reachability instead of forcing cards onto every dense table.
+The CRM records, Notes, and Relationships grids supply mobile rows. The [CRM import batches table](<../../apps/admin/app/(app)/crm/imports/import-batch-panel.tsx>) stays in table mode. Check that it scrolls horizontally and that every action remains reachable on a narrow screen.
 
 ### Behavior and Columns
 

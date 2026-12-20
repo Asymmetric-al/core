@@ -39,7 +39,7 @@ The Mobilize pipeline no longer renders a table: it shows a "Pipeline not connec
 
 | Primitive        | Path                             | Notes                                                               |
 | ---------------- | -------------------------------- | ------------------------------------------------------------------- |
-| Data table stack | `components/shadcn/data-table/*` | Canonical table + responsive + wrapper + virtualization hook        |
+| Data table stack | `components/shadcn/data-table/*` | Table, responsive views and virtualization hook                     |
 | Data grid        | `components/shadcn/data-grid/*`  | TanStack Table + virtual; export policy decided in foundation phase |
 
 ## Shared data (`packages/database`)

@@ -2264,7 +2264,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/data-table/index.ts",
-      "sha256": "2531d1106f4faa1f5b371fff7a35fc983a73cc61150bcccb72c10cadcb7c69e3"
+      "sha256": "c086406010d4e3a562965972b1087ae6a7cc6954b4bba53576ba47f034698141"
     },
     {
       "path": "packages/ui/components/shadcn/dialog.tsx",
@@ -2628,7 +2628,7 @@
     },
     {
       "path": "tests/unit/scripts/shadcn-upstream-review.test.ts",
-      "sha256": "0c7c28406c7ae7ca9481654306ed7f5e7efd3dc2a93a62412b57f07953759aa9"
+      "sha256": "269288fda6e0eefa0589d0c24f60787f4f42572ec2d001f11db83f6c654d884f"
     }
   ],
   "sourceMappings": [
