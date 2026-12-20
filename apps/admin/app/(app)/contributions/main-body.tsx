@@ -1559,6 +1559,46 @@ function ContributionResultsGrid({
   );
 }
 
+// Skip link target: the first gift's open control, else the search box,
+// else the grid box itself (an empty workspace has nothing focusable).
+function skipToGifts(
+  event: MouseEvent<HTMLAnchorElement>,
+  frame: HTMLDivElement | null,
+) {
+  if (!frame) {
+    return;
+  }
+
+  event.preventDefault();
+
+  const target =
+    frame.querySelector<HTMLElement>(`[${DATA_GRID_ROW_PRIMARY_ATTRIBUTE}]`) ??
+    frame.querySelector<HTMLElement>('input[type="search"]') ??
+    frame;
+
+  frame.scrollIntoView?.({ block: "start" });
+  target.focus({ preventScroll: true });
+}
+
+export function ContributionJumpToGifts({
+  targetRef,
+}: {
+  targetRef: RefObject<HTMLDivElement | null>;
+}) {
+  return (
+    <ButtonLink
+      variant="outline"
+      size="sm"
+      className="self-start md:hidden"
+      href={`#${CONTRIBUTION_GIFTS_ID}`}
+      onClick={(event) => skipToGifts(event, targetRef.current)}
+    >
+      <ArrowDown aria-hidden="true" />
+      Jump to gifts
+    </ButtonLink>
+  );
+}
+
 export function ContributionsMainBody({
   data,
   isLoading,
@@ -1573,6 +1613,7 @@ export function ContributionsMainBody({
   showFreshness = false,
   onRefresh,
   initialNeedsAttentionKeys,
+  externalJumpTargetRef,
 }: {
   data: Contribution[];
   isLoading: boolean;
@@ -1607,11 +1648,13 @@ export function ContributionsMainBody({
   onRefresh?: () => void;
   /** Needs-attention kinds to filter to on arrival (`?attention=`). */
   initialNeedsAttentionKeys?: readonly string[];
+  externalJumpTargetRef?: RefObject<HTMLDivElement | null>;
 }) {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const gridState = useContributionGridState(initialNeedsAttentionKeys);
   const { setColumnFilters, setMoreFiltersOpen } = gridState;
-  const gridFrameRef = useRef<HTMLDivElement>(null);
+  const localGridFrameRef = useRef<HTMLDivElement>(null);
+  const gridFrameRef = externalJumpTargetRef ?? localGridFrameRef;
 
   const [pendingBulkReceiptRows, setPendingBulkReceiptRows] = useState<
     Contribution[]
@@ -1742,30 +1785,8 @@ export function ContributionsMainBody({
         target?.focus({ preventScroll: true });
       });
     },
-    [setColumnFilters, setMoreFiltersOpen],
+    [gridFrameRef, setColumnFilters, setMoreFiltersOpen],
   );
-
-  // Skip link target: the first gift's open control, else the search box,
-  // else the grid box itself (an empty workspace has nothing focusable).
-  const skipToGifts = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
-    const frame = gridFrameRef.current;
-
-    if (!frame) {
-      return;
-    }
-
-    event.preventDefault();
-
-    const target =
-      frame.querySelector<HTMLElement>(
-        `[${DATA_GRID_ROW_PRIMARY_ATTRIBUTE}]`,
-      ) ??
-      frame.querySelector<HTMLElement>('input[type="search"]') ??
-      frame;
-
-    frame.scrollIntoView?.({ block: "start" });
-    target.focus({ preventScroll: true });
-  }, []);
 
   const handleBulkReceiptDialogOpenChange = useCallback(
     (open: boolean) => {
@@ -1905,28 +1926,16 @@ export function ContributionsMainBody({
       {/* Needs attention, the summary and the grid toolbar put dozens of
           Tab stops before the first gift; this link jumps straight to it.
           Hidden until focused, so it never moves the layout. Below md the
-          visible link below replaces it. */}
+          visible Jump to gifts link replaces it. */}
       <a
         href={`#${CONTRIBUTION_GIFTS_ID}`}
-        onClick={skipToGifts}
+        onClick={(event) => skipToGifts(event, gridFrameRef.current)}
         className="pointer-events-none absolute top-0 left-0 z-50 rounded-md bg-background px-3 py-2 text-sm font-medium text-foreground opacity-0 shadow-md outline-none focus:pointer-events-auto focus:opacity-100 focus:ring-2 focus:ring-ring max-md:hidden"
       >
         Skip to gifts
       </a>
-      {summary.totalCount > 0 ? (
-        // Below md (phones and small tablets, where gifts show as cards)
-        // Needs attention and the summary stack above the gifts and push the
-        // first one below the fold; touch users get a visible way to them.
-        <ButtonLink
-          variant="outline"
-          size="sm"
-          className="self-start md:hidden"
-          href={`#${CONTRIBUTION_GIFTS_ID}`}
-          onClick={skipToGifts}
-        >
-          <ArrowDown aria-hidden="true" />
-          Jump to gifts
-        </ButtonLink>
+      {summary.totalCount > 0 && !externalJumpTargetRef ? (
+        <ContributionJumpToGifts targetRef={gridFrameRef} />
       ) : null}
       <BulkReceiptConfirmDialog
         batchMayBeSaved={bulkReceiptBatchLock === "held"}
