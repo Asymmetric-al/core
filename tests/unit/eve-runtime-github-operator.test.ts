@@ -624,8 +624,10 @@ describe("Eve runtime GitHub operator", () => {
       number: number,
       state: "closed" | "open",
       mergedAt: string | null = null,
+      base = "develop",
     ) {
       return {
+        base: { ref: base },
         html_url: `https://github.com/Asymmetric-al/core/pull/${number}`,
         merged_at: mergedAt,
         number,
@@ -712,6 +714,70 @@ describe("Eve runtime GitHub operator", () => {
 
       await expect(openPullRequest()).rejects.toThrow(
         "Pull request #99 on eve/issue-431-fix is merged. Eve does not reopen or replace a closed pull request.",
+      );
+    });
+
+    it("does not report an open pull request to another base as the requested one", async () => {
+      serveGithub(
+        [`GET ${repository}/issues/431`, pullsOnHead],
+        vi
+          .fn<() => Promise<Response>>()
+          .mockResolvedValueOnce(Response.json({}))
+          .mockResolvedValueOnce(
+            Response.json([
+              pullRequest(100, "open", null, "production"),
+              pullRequest(99, "closed"),
+            ]),
+          ),
+      );
+
+      await expect(openPullRequest()).rejects.toThrow(
+        "Pull request #99 on eve/issue-431-fix is closed. Eve does not reopen or replace a closed pull request.",
+      );
+    });
+
+    it("refuses to open a second pull request beside an open one to another base", async () => {
+      serveGithub(
+        [`GET ${repository}/issues/431`, pullsOnHead],
+        vi
+          .fn<() => Promise<Response>>()
+          .mockResolvedValueOnce(Response.json({}))
+          .mockResolvedValueOnce(
+            Response.json([pullRequest(100, "open", null, "production")]),
+          ),
+      );
+
+      await expect(openPullRequest()).rejects.toThrow(
+        "Pull request #100 on eve/issue-431-fix targets production, not develop. Eve does not reuse or retarget it.",
+      );
+    });
+
+    it("opens a pull request to the requested base when only another base's pull request was closed", async () => {
+      const fetchMock = vi
+        .fn<(url: string, init: RequestInit) => Promise<Response>>()
+        .mockResolvedValueOnce(Response.json({}))
+        .mockResolvedValueOnce(
+          Response.json([pullRequest(98, "closed", null, "production")]),
+        )
+        .mockResolvedValueOnce(
+          Response.json(pullRequest(101, "open"), { status: 201 }),
+        );
+
+      serveGithub(
+        [
+          `GET ${repository}/issues/431`,
+          pullsOnHead,
+          `POST ${repository}/pulls`,
+        ],
+        fetchMock,
+      );
+
+      await expect(openPullRequest()).resolves.toEqual({
+        resourceId: "101",
+        resourceUrl: "https://github.com/Asymmetric-al/core/pull/101",
+      });
+      expect(fetchMock.mock.calls[2]?.[1]?.body).toEqual(
+        expect.stringContaining('"base":"develop"'),
       );
     });
   });

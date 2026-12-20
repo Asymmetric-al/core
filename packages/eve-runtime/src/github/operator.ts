@@ -36,6 +36,7 @@ const createdResourceResponse = z.object({
 
 const listedPullRequestsResponse = z.array(
   createdResourceResponse.extend({
+    base: z.object({ ref: z.string() }),
     merged_at: z.string().nullish(),
     state: z.enum(["open", "closed"]),
   }),
@@ -249,24 +250,38 @@ async function openPullRequest(
     listedPullRequestsResponse,
   );
 
-  const openOnHead = existing.body.find(
+  const toRequestedBase = existing.body.filter(
+    (pullRequest) => pullRequest.base.ref === request.baseBranch,
+  );
+
+  const openToBase = toRequestedBase.find(
     (pullRequest) => pullRequest.state === "open",
   );
 
-  if (openOnHead !== undefined) {
+  if (openToBase !== undefined) {
     return {
-      resourceId: String(openOnHead.number),
-      resourceUrl: openOnHead.html_url,
+      resourceId: String(openToBase.number),
+      resourceUrl: openToBase.html_url,
     };
   }
 
-  const closedOnHead = existing.body.at(0);
+  const closedToBase = toRequestedBase.at(0);
 
-  if (closedOnHead !== undefined) {
-    const outcome = closedOnHead.merged_at ? "merged" : "closed";
+  if (closedToBase !== undefined) {
+    const outcome = closedToBase.merged_at ? "merged" : "closed";
 
     throw new Error(
-      `Pull request #${closedOnHead.number} on ${request.branch} is ${outcome}. Eve does not reopen or replace a closed pull request.`,
+      `Pull request #${closedToBase.number} on ${request.branch} is ${outcome}. Eve does not reopen or replace a closed pull request.`,
+    );
+  }
+
+  const openToOtherBase = existing.body.find(
+    (pullRequest) => pullRequest.state === "open",
+  );
+
+  if (openToOtherBase !== undefined) {
+    throw new Error(
+      `Pull request #${openToOtherBase.number} on ${request.branch} targets ${openToOtherBase.base.ref}, not ${request.baseBranch}. Eve does not reuse or retarget it.`,
     );
   }
 
