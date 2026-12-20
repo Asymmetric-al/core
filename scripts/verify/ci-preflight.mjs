@@ -204,6 +204,15 @@ const FAST_EXCLUDED = new Set([
 // Inputs every traced stage shares: the lock and runtime pin, any package
 // manifest (workspaces, scripts, dependency versions, and tooling options),
 // Oxfmt configuration, ignore policy and this selection code.
+const FORMAT_INPUTS = [
+  "oxfmt.config.mts",
+  "scripts/lib/format-options.mts",
+  "scripts/lib/format-source.mts",
+  ".prettierignore",
+  ".gitignore",
+  /(?:^|\/)\.editorconfig$/,
+];
+
 const SHARED_INPUTS = [
   "bun.lock",
   "bunfig.toml",
@@ -212,13 +221,13 @@ const SHARED_INPUTS = [
   "scripts/verify/ci-preflight.mjs",
   "scripts/verify/ci-build-policy.mjs",
   /(?:^|\/)package\.(?:json|yaml)$/,
-  "oxfmt.config.mts",
-  "scripts/lib/format-options.mts",
-  "scripts/lib/format-source.mts",
-  ".prettierignore",
-  ".gitignore",
-  /(?:^|\/)\.editorconfig$/,
+  ...FORMAT_INPUTS,
 ];
+
+const WORKSPACE_FILE = /^(?:apps|packages)\/[^/]+\//;
+
+const ROOT_PROGRAM_FILE =
+  /\.(?:[cm]?ts|tsx)$|(?:^|\/)tsconfig[^/]*\.json$|^tooling\/typescript-config\//;
 
 const PRD = "docs/prds/sitestacker-parity/";
 
@@ -422,6 +431,10 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
       }
 
       if (stage.id === "format") {
+        if (!scopeKnown || touchesInputs(changedFiles, FORMAT_INPUTS)) {
+          return stage;
+        }
+
         const files = changedFiles.filter((file) => exists(file));
 
         return files.length === 0
@@ -439,6 +452,10 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
       }
 
       if (stage.id === "typecheck") {
+        const programs = changedFiles.some(
+          (file) => !WORKSPACE_FILE.test(file) && ROOT_PROGRAM_FILE.test(file),
+        );
+
         return {
           id: stage.id,
           runs: [
@@ -446,6 +463,7 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
               args: ["run", "turbo", "run", stage.id, ...AFFECTED_FILTERS],
               env: { TURBO_SCM_BASE: "origin/develop" },
             },
+            ...(programs ? [{ args: ["run", "typecheck:programs"] }] : []),
           ],
         };
       }
